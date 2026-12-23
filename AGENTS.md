@@ -1,6 +1,6 @@
 # Zasady pracy
 
-Cel i granice programu opisuje [docs/PURPOSE.md](docs/PURPOSE.md). Nie dodawaj funkcji spoza niego bez decyzji właściciela.
+Cel i granice programu opisuje [docs/PURPOSE.md](docs/PURPOSE.md). Nie dodawaj funkcji spoza niego bez decyzji właściciela. Kolejność prac jest w [docs/PLAN.md](docs/PLAN.md); etap zaczyna się na polecenie właściciela.
 
 ## Źródła
 
@@ -15,7 +15,7 @@ Cel i granice programu opisuje [docs/PURPOSE.md](docs/PURPOSE.md). Nie dodawaj f
 - Program składa się z modułów opisanych w [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Moduł zależy tylko od `Core`, a łączy je `Host`. Pilnuje tego zestaw testów `Architecture`.
 - Gdy moduły muszą współpracować, dodaj kontrakt w `Core`. Bezpośrednia zależność między modułami wymaga zgody właściciela.
 - Nie dodawaj projektów do `src` bez zgody właściciela. Mniejsze tematy są folderami w istniejącym module.
-- Okna są tylko w `GUI`, `Themes` i `Host`.
+- Okna są tylko w `GUI`, `Themes` i `Host`. Kolory i style bierz z `Themes`, nie wpisuj ich w oknach.
 - Nową logikę silnika pokrywaj testem. Zgodność z grą deklaruj tylko wtedy, gdy ją porównano.
 - Ostrzeżenia kompilatora są błędami.
 

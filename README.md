@@ -1,6 +1,6 @@
 # SHANTIRI
 
-Narzędzie moderskie na Windows do zasobów Heroes V (ToE 3.1). Ma je przeglądać, pokazywać w 3D i składać z nich nowe obiekty. Zakres opisuje [cel programu](docs/PURPOSE.md).
+Narzędzie moderskie na Windows do zasobów Heroes V (ToE 3.1). Ma je przeglądać, pokazywać w 3D i składać z nich nowe obiekty. Zakres opisuje [cel programu](docs/PURPOSE.md), a kolejność prac [plan](docs/PLAN.md).
 
 Program powstaje od nowa. Źródłem prawdy o silniku są badania w [H5-Render](https://github.com/sylwki-stary/H5-Render).
 

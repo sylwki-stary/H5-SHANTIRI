@@ -36,15 +36,7 @@ Mniejsze tematy są folderami w module, na przykład `Render/Lighting`, a nie os
 
 [Projektant](PURPOSE.md) nie ma osobnego projektu. Opis składanego obiektu jest w `Core`, okna w `GUI`, podgląd w `Render`, a zapis kopii i moda w `Assets`.
 
-## Proponowana kolejność prac
-
-1. `Assets`: archiwa i mody, potem baza zasobów.
-2. `Assets`: modele i tekstury.
-3. `Render`: karta graficzna, scena, kamera i materiały.
-4. `Animation`: szkielety i klipy.
-5. `Render`: światło i efekty.
-6. Projektant: łączenie efektów, potem efekty jednostek i zapis moda.
-7. `Render`: teren i całe sceny.
+Kolejność prac jest w [PLAN.md](PLAN.md).
 
 ## Technologia
 
