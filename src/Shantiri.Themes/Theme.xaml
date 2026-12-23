@@ -1,8 +1,13 @@
-<!-- Jedyny plik, który wczytują okna. Zmiana motywu to zmiana pierwszego słownika. -->
+<!-- Cały motyw. Pierwszy słownik to kolory: motyw jasny podmieni tylko jego. -->
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
   <ResourceDictionary.MergedDictionaries>
     <ResourceDictionary Source="/Shantiri.Themes;component/Dark.xaml" />
     <ResourceDictionary Source="/Shantiri.Themes;component/Icons.xaml" />
-    <ResourceDictionary Source="/Shantiri.Themes;component/Controls.xaml" />
+    <ResourceDictionary Source="/Shantiri.Themes;component/Text.xaml" />
+    <ResourceDictionary Source="/Shantiri.Themes;component/Buttons.xaml" />
+    <ResourceDictionary Source="/Shantiri.Themes;component/Inputs.xaml" />
+    <ResourceDictionary Source="/Shantiri.Themes;component/Lists.xaml" />
+    <ResourceDictionary Source="/Shantiri.Themes;component/Popups.xaml" />
+    <ResourceDictionary Source="/Shantiri.Themes;component/Layout.xaml" />
   </ResourceDictionary.MergedDictionaries>
 </ResourceDictionary>

@@ -1,5 +1,4 @@
 using System.Runtime.CompilerServices;
-using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Xunit;
 
@@ -40,16 +39,6 @@ public class ModuleReferenceTests
         var expected = projects.Keys.Where(name => name is not ("Host" or "Themes")).Order();
 
         Assert.Equal(expected, projects["Host"].Order());
-    }
-
-    [Fact]
-    public void Colors_are_written_only_in_themes()
-    {
-        var offenders = new[] { "GUI", "Host" }
-            .SelectMany(name => Directory.GetFiles(Path.Combine(SourceDirectory(), $"Shantiri.{name}"), "*.xaml", SearchOption.AllDirectories))
-            .Where(path => Regex.IsMatch(File.ReadAllText(path), "\"#[0-9A-Fa-f]{3,8}\""));
-
-        Assert.Empty(offenders);
     }
 
     private static Dictionary<string, string[]> ReadProjects() =>

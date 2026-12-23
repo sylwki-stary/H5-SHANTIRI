@@ -8,6 +8,7 @@ public partial class MainWindow : Window
 {
     public MainWindow(CoreSession session)
     {
+        Theme.Apply(Application.Current);
         InitializeComponent();
         Shell = new ShellModel(session);
         DataContext = Shell;

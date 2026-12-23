@@ -4,28 +4,21 @@
         xmlns:local="clr-namespace:Shantiri.GUI"
         Width="1280" Height="800" MinWidth="1000" MinHeight="640"
         WindowStartupLocation="CenterScreen"
-        FontFamily="Segoe UI" FontSize="13" UseLayoutRounding="True"
-        Background="{DynamicResource WindowBackground}"
-        Foreground="{DynamicResource PrimaryText}">
+        Style="{DynamicResource AppWindow}">
   <Window.Resources>
-    <ResourceDictionary>
-      <ResourceDictionary.MergedDictionaries>
-        <ResourceDictionary Source="/Shantiri.Themes;component/Theme.xaml" />
-      </ResourceDictionary.MergedDictionaries>
-      <BooleanToVisibilityConverter x:Key="VisibleWhen" />
-      <local:ResourceKeyConverter x:Key="FromTheme" />
-      <DataTemplate x:Key="NavigationTemplate" DataType="{x:Type local:NavigationItem}">
-        <RadioButton GroupName="Views" Style="{DynamicResource NavigationItem}"
-                     Content="{Binding View.Title}" IsChecked="{Binding IsCurrent}">
-          <RadioButton.Tag>
-            <MultiBinding Converter="{StaticResource FromTheme}">
-              <Binding RelativeSource="{RelativeSource Self}" />
-              <Binding Path="View.Icon" />
-            </MultiBinding>
-          </RadioButton.Tag>
-        </RadioButton>
-      </DataTemplate>
-    </ResourceDictionary>
+    <BooleanToVisibilityConverter x:Key="VisibleWhen" />
+    <local:ResourceKeyConverter x:Key="FromTheme" />
+    <DataTemplate x:Key="NavigationTemplate" DataType="{x:Type local:NavigationItem}">
+      <RadioButton GroupName="Views" Style="{DynamicResource NavigationItem}"
+                   Content="{Binding View.Title}" IsChecked="{Binding IsCurrent}">
+        <RadioButton.Tag>
+          <MultiBinding Converter="{StaticResource FromTheme}">
+            <Binding RelativeSource="{RelativeSource Self}" />
+            <Binding Path="View.Icon" />
+          </MultiBinding>
+        </RadioButton.Tag>
+      </RadioButton>
+    </DataTemplate>
   </Window.Resources>
 
   <DockPanel>
@@ -47,7 +40,7 @@
             BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0"
             Visibility="{Binding IsChecked, ElementName=MessagesToggle, Converter={StaticResource VisibleWhen}}">
       <DockPanel>
-        <TextBlock DockPanel.Dock="Top" Text="Komunikaty" FontWeight="SemiBold" Margin="12,10,12,6" />
+        <TextBlock DockPanel.Dock="Top" Text="Komunikaty" Style="{DynamicResource Strong}" Margin="12,10,12,6" />
         <Grid>
           <TextBlock Text="Brak komunikatów." Margin="12,4">
             <TextBlock.Style>
@@ -68,7 +61,7 @@
                 <DataTemplate>
                   <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="12,5">
                     <DockPanel>
-                      <TextBlock x:Name="Kind" DockPanel.Dock="Left" Width="110" FontWeight="SemiBold" VerticalAlignment="Center"
+                      <TextBlock x:Name="Kind" DockPanel.Dock="Left" Width="110" Style="{DynamicResource Strong}" VerticalAlignment="Center"
                                  Text="Informacja" />
                       <Button x:Name="Show" DockPanel.Dock="Right" Content="Pokaż" Click="ShowMessageView" />
                       <TextBlock Text="{Binding Text}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,16,0" />
