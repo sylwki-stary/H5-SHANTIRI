@@ -233,7 +233,7 @@ internal sealed class AnimationPlayer(IAnimator? animator) : INotifyPropertyChan
 
     private void ShowTime()
     {
-        Pose = _content is { } content && _model is { } model ? animator?.GetPose(model, content, _clock.Time) : null;
+        Pose = _content is { } content && _model is { } model ? animator?.GetPose(model, content, _clock.Time, _clock.Repeats * _clock.Duration) : null;
         PropertyChanged?.Invoke(this, new(nameof(Pose)));
         PropertyChanged?.Invoke(this, new(nameof(Time)));
         PropertyChanged?.Invoke(this, new(nameof(TimeText)));

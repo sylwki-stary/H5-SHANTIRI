@@ -11,6 +11,11 @@ float3 IncidentShadow : register(c9);
 float3 Back : register(c10);          // światło na ścianie odwróconej od słońca
 float4 MaterialColor : register(c11); // w = 1: materiał świeci sam
 
+// Światła efektów. Część ruszana kośćmi ma jeden wspólny kierunek światła, a sztywna osobny dla każdego wierzchołka.
+float4 LitPart : register(c12);       // środek części i ćwierć kwadratu jej promienia, a przy sztywnej w = -1
+float4 PointPlaces[16] : register(c13); // w: odwrotność kwadratu zasięgu
+float4 PointColors[16] : register(c29); // sześciany kolorów
+
 struct Input
 {
     float3 position : POSITION;
@@ -35,7 +40,27 @@ struct Output
     Pixel pixel;
 };
 
-Output Vertex(Input v)
+// H5-Render: docs/pseudocode/lighting.md §4, VA 00CF9880 (siła światła) i 00CF8F30 (kolory dodają się jako sześciany)
+float3 FindPointLight(float3 position, float3 normal)
+{
+    float3 sum = 0;
+    for (int i = 0; i < 16; i++)
+    {
+        float3 delta = PointPlaces[i].xyz - (LitPart.w < 0 ? position : LitPart.xyz);
+        float square = dot(delta, delta);
+        float u = (square + max(LitPart.w, 0)) * PointPlaces[i].w;
+        float strength = 0.25 * max(0, 1 - u) / (64 * u + 0.25);
+        sum += PointColors[i].rgb * (strength * max(0, dot(normal, delta / sqrt(max(square, 0.000001)))));
+    }
+    return sum;
+}
+
+float3 AddPointLight(float3 color, float3 light)
+{
+    return pow(saturate(color * color * color + light), 1.0 / 3);
+}
+
+Output FindVertex(Input v, float3 pointLight)
 {
     Output o;
     float4 p = float4(v.position, 1);
@@ -49,10 +74,25 @@ Output Vertex(Input v)
     // 0.25 to tekstura bez zmian, bo wynik jest mnożony przez 4.
     lit = lerp(lit, 0.25, MaterialColor.w) * v.color.rgb;
     shadow = lerp(shadow, 0.25, MaterialColor.w) * v.color.rgb;
+    if (any(pointLight))
+    {
+        lit = AddPointLight(lit, pointLight);
+        shadow = AddPointLight(shadow, pointLight);
+    }
     o.pixel.lit = float4(lit * MaterialColor.rgb, saturate(4 * (shadow.r + shadow.g + shadow.b)));
     o.pixel.normal = v.normal;
     o.pixel.halfway = normalize(Eye - v.position) + ToSun;
     return o;
+}
+
+Output Vertex(Input v)
+{
+    return FindVertex(v, 0);
+}
+
+Output VertexWithLights(Input v)
+{
+    return FindVertex(v, FindPointLight(v.position, v.normal) * (1 - MaterialColor.w));
 }
 
 sampler2D Texture : register(s0);
@@ -85,4 +125,30 @@ float4 Gloss(Pixel p) : COLOR0
     float k = dot(GlossWeights.xyz, float3(a, a * a, a * a * a * a));
     float4 color = Plain(p);
     return float4((color.rgb + k * tex2D(Extra, p.uv).rgb * GlossColor) * p.lit.w, color.a);
+}
+
+// Cząsteczki efektów. H5-Render: docs/pseudocode/particle-shading.md
+struct SpriteCorner
+{
+    float4 position : POSITION;
+    float2 uv : TEXCOORD0;
+    float4 color : COLOR0;
+};
+
+float4 PictureColor : register(c0);   // kolor dymu w świetle sceny
+
+SpriteCorner SpriteVertex(float3 position : POSITION, float2 uv : TEXCOORD0, float4 color : COLOR0)
+{
+    SpriteCorner o;
+    float4 p = float4(position, 1);
+    o.position = float4(dot(ViewProjection[0], p), dot(ViewProjection[1], p), dot(ViewProjection[2], p), dot(ViewProjection[3], p));
+    o.uv = uv;
+    o.color = color;
+    return o;
+}
+
+float4 Sprite(float2 uv : TEXCOORD0, float4 color : COLOR0) : COLOR0
+{
+    float4 t = tex2D(Texture, uv);
+    return float4(saturate(t.rgb * PictureColor.rgb) * color.rgb, t.a) * color.a;
 }

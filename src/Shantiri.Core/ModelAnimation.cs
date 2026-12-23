@@ -11,16 +11,25 @@ public sealed record ModelAnimation(string Name, string Source, ResourceField Fi
 /// <param name="SpeedFactor">O ile gra przyspiesza klip.</param>
 /// <param name="MovementSpeed">O ile jednostek na sekundę klip przesuwa model do przodu. Zero, gdy klip gra w miejscu.</param>
 /// <param name="Problems">Czego podgląd nie pokazuje tak, jak gra.</param>
-public sealed record AnimationContent(ClipContent Clip, float SpeedFactor, float MovementSpeed, IReadOnlyList<string> Problems);
+public sealed record AnimationContent(ClipContent Clip, float SpeedFactor, float MovementSpeed, IReadOnlyList<string> Problems)
+{
+    /// <summary>Cząsteczki i światła, które grają razem z klipem, albo null.</summary>
+    public EffectContent? Effect { get; init; }
+}
 
 /// <summary>Poza modelu w jednej chwili animacji.</summary>
 /// <param name="Bones">Dla każdej kości ruch względem pozy z siatki. Puste, gdy klip nie porusza modelem.</param>
 /// <param name="Opacity">Krycie każdej części modelu, od 0 do 1.</param>
-public sealed record ModelPose(Matrix4x4[] Bones, float[] Opacity);
+public sealed record ModelPose(Matrix4x4[] Bones, float[] Opacity)
+{
+    public IReadOnlyList<ParticleSprite> Sprites { get; init; } = [];
+    public IReadOnlyList<PointLight> Lights { get; init; } = [];
+}
 
 /// <summary>Liczy pozy. Implementuje go moduł Animation. Można go wołać z dowolnego wątku.</summary>
 public interface IAnimator
 {
     /// <param name="time">Czas klipu w sekundach.</param>
-    ModelPose GetPose(ModelContent model, AnimationContent animation, float time);
+    /// <param name="passed">Czas klipu, który minął we wcześniejszych powtórzeniach. Efekty bez końca liczą go dalej, a pozostałe zaczynają od nowa.</param>
+    ModelPose GetPose(ModelContent model, AnimationContent animation, float time, float passed = 0);
 }

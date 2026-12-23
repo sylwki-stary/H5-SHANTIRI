@@ -234,12 +234,13 @@ internal sealed unsafe class GraphicsDevice : IDisposable
             ((delegate* unmanaged[Stdcall]<nint, uint, float*, uint, int>)_device.Method(method))(_device.Pointer, (uint)start, (float*)first, (uint)values.Length);
     }
 
-    public void Draw(ComObject vertices, int vertexSize, int vertexCount, ComObject indices, int triangleCount)
+    /// <param name="firstVertex">Wierzchołek, od którego liczą się numery w trójkątach.</param>
+    public void Draw(ComObject vertices, int vertexSize, int vertexCount, ComObject indices, int triangleCount, int firstVertex = 0)
     {
         ((delegate* unmanaged[Stdcall]<nint, uint, nint, uint, uint, int>)_device.Method(100))(_device.Pointer, 0, vertices.Pointer, 0, (uint)vertexSize);
         SetObject(104, indices);
         Check(((delegate* unmanaged[Stdcall]<nint, int, int, uint, uint, uint, uint, int>)_device.Method(82))(
-            _device.Pointer, TriangleList, 0, 0, (uint)vertexCount, 0, (uint)triangleCount), "rysowanie");
+            _device.Pointer, TriangleList, firstVertex, 0, (uint)vertexCount, 0, (uint)triangleCount), "rysowanie");
     }
 
     private static void Check(int result, string action)

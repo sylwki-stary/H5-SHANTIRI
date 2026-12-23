@@ -111,6 +111,37 @@ public sealed class ModelRendererTests
     public void Gloss_gets_sharper_with_the_factor(float factor, float dull, float medium, float sharp) =>
         Assert.Equal(new(dull, medium, sharp), LightConstants.GlossWeights(factor));
 
+    [Fact]
+    public void Particles_face_the_camera_from_the_farthest()
+    {
+        var view = ViewTransform.Create(Camera, Vector3.Zero, 2, 1); // prawo to X, góra to Z
+        var picture = CreatePicture([255, 255, 255, 255]);
+        var near = new ParticleSprite(picture, Vector3.Zero, new(2, 4), new(1, 0), MathF.PI / 2, 7, 0, 0, 0);
+
+        var quads = SpriteQuads.Create([near, near with { Position = new(0, 5, 0) }, near with { Position = new(0, 5.01f, 0), Priority = 2 }], view);
+
+        Assert.Equal([5, 4.99f, 0], quads.Depths.Select(depth => MathF.Round(depth, 3)));
+        // Pivot przesuwa o połowę boku w lewo, a potem wszystko obraca się o ćwierć obrotu, więc obrazek leży na boku.
+        Vector2[] expected = [new(2, -2), new(2, 0), new(-2, 0), new(-2, -2)];
+        for (var i = 0; i < 4; i++)
+            Assert.InRange(Vector2.Distance(expected[i], new(quads.Vertices[8 + i].Position.X, quads.Vertices[8 + i].Position.Z)), 0, 0.001f);
+        // Początek obrazka jest na dole, a rogi mają różną głębokość.
+        Assert.Equal([new(0.125f), new(0.875f, 0.125f), new(0.875f), new(0.125f, 0.875f)], quads.Vertices[8..].Select(vertex => vertex.Texture));
+        Assert.Equal([0.06f, -0.15f, 0.21f, -0.36f], quads.Vertices[8..].Select(vertex => MathF.Round(vertex.Position.Y, 3)));
+    }
+
+    [Fact]
+    public void Effect_lights_are_cubed_and_scaled_by_the_scene()
+    {
+        var points = LightConstants.CreatePoints([new(new(1, 2, 3), 2, new(0.5f, 1, 0))], new(2, 1, 1));
+
+        Assert.Equal(EffectContent.MaxLights * 2, points.Length);
+        Assert.Equal(new(1, 2, 3, 0.25f), points[0]);
+        Assert.Equal(new(1, 1, 0, 0), points[EffectContent.MaxLights]);
+        Assert.Equal(-1, LightConstants.CreateLitPart(default, Vector3.One, isAnimated: false).W);
+        Assert.Equal(0.75f, LightConstants.CreateLitPart(default, Vector3.One, isAnimated: true).W);
+    }
+
     // Rysowanie wymaga Windows. Poza nim test jest pominięty, a nie zaliczony.
     [Fact]
     public void Picture_shows_light_texture_and_background()
@@ -134,11 +165,32 @@ public sealed class ModelRendererTests
         Assert.Equal((51, 51, 51), Draw(new() { Texture = texture }, new([], [0])));
         Assert.Equal((51, 51, 51), Draw(new() { Texture = texture }, new([Matrix4x4.CreateTranslation(50, 0, 0)], [1])));
 
+        // Cząsteczka przed ścianą, za nią i w połowie przezroczysta. Obrazek ma wyzerowany brzeg, więc liczy się tylko jego środek.
+        var white = new ModelMaterial { Texture = texture, IsSelfLit = true };
+        Assert.Equal((200, 80, 0), Draw(white, Particle(-1, 0xFF00FF00)));
+        Assert.Equal((200, 0, 0), Draw(white, Particle(1, 0xFF00FF00)));
+        Assert.Equal((200, 40, 0), Draw(white, Particle(-1, 0x8000FF00)));
+        // Dym przyciemnia się razem ze światłem sceny.
+        Assert.Equal((200, 40, 0), Draw(white, Particle(-1, 0xFF00FF00, takesLightColor: true)));
+        // Czarna, nieprzezroczysta cząsteczka zasłania tło za częścią przezroczystą albo także tę część.
+        var glass = white with { Alpha = MaterialAlpha.Transparent, IsAdditive = true };
+        Assert.Equal((200, 0, 0), Draw(glass, Particle(1, 0xFF000000, cover: 255)));
+        Assert.Equal((0, 0, 0), Draw(glass, Particle(-1, 0xFF000000, cover: 255)));
+        // Światło efektu dodaje się do słońca jako sześcian: ściana ma (0,125; 0,125; 0,125), a światło 0,25 czerwieni z odległości 1.
+        var lamp = new ModelPose([], [1]) { Lights = [new(new(0, -1, 0), 1000, new(0, 0, 0.25f))] };
+        Assert.InRange(Draw(new() { Texture = texture }, lamp).Blue, 206, 210);
+        Assert.Equal(200, Draw(white, lamp).Blue);
+
+        ModelPose Particle(float y, uint color, bool takesLightColor = false, byte cover = 0) => new([], [1])
+        {
+            Sprites = [new(new(CreatePicture([80, 80, 80, cover]).Texture, takesLightColor), new(0, y, 0), new(2, 2), default, 0, color, 0, 0, 0)],
+        };
+
         (int Blue, int Green, int Red) Draw(ModelMaterial material, ModelPose? pose = null)
         {
             MeshVertex[] corners = [Corner(-1, -1), Corner(1, -1), Corner(1, 1), Corner(-1, 1)];
             var model = new ModelContent("test", [new(new(corners, [0, 1, 2, 0, 2, 3], new SkinWeights[4]), material)], new(-1, 0, -1), new(1, 0, 1), []);
-            var image = renderer.Draw(model, new(light, Camera, 64, 32, new(0.2f), pose));
+            var image = renderer.Draw(model, new(light with { Particles = new(0.125f) }, Camera, 64, 32, new(0.2f), pose));
             Assert.Equal((64, 32), (image.Width, image.Height));
             Assert.Equal(51, image.Pixels[0]);
             var middle = (16 * 64 + 32) * 4;
@@ -147,6 +199,9 @@ public sealed class ModelRendererTests
 
         static MeshVertex Corner(float x, float z) => new(new(x, 0, z), -Vector3.UnitY, default, default, uint.MaxValue);
     }
+
+    /// <summary>Obrazek 4 na 4 w jednym kolorze: niebieski, zielony, czerwony, krycie.</summary>
+    private static EffectPicture CreatePicture(byte[] color) => new(new([new(4, 4, [.. Enumerable.Repeat(color, 16).SelectMany(bytes => bytes)])], false, false), false);
 
     private static Vector2 Project(ViewTransform view, Vector3 point) => new Vector2(Row(view, 0, point), Row(view, 1, point)) / Row(view, 3, point);
 

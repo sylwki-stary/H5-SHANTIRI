@@ -74,7 +74,8 @@ public sealed class ModelRenderer : IModelRenderer
         private readonly List<ComObject> _shared = [];
         private readonly List<ComObject> _modelObjects = [];
         private readonly Dictionary<ModelTexture, ComObject> _textures = new(ReferenceEqualityComparer.Instance);
-        private readonly ComObject _white, _declaration, _vertexShader, _plain, _bump, _detail, _gloss;
+        private readonly ComObject _white, _declaration, _vertexShader, _litVertexShader, _plain, _bump, _detail, _gloss;
+        private readonly SpriteRenderer _sprites;
         private readonly int _samples;
         private ModelContent? _model;
         private ModelPose? _pose;
@@ -101,10 +102,12 @@ public sealed class ModelRenderer : IModelRenderer
                     VertexElement.End,
                 ]));
                 _vertexShader = Share(_device.CreateVertexShader(source, "Vertex"));
+                _litVertexShader = Share(_device.CreateVertexShader(source, "VertexWithLights"));
                 _plain = Share(_device.CreatePixelShader(source, "Plain"));
                 _bump = Share(_device.CreatePixelShader(source, "Bump"));
                 _detail = Share(_device.CreatePixelShader(source, "Detail"));
                 _gloss = Share(_device.CreatePixelShader(source, "Gloss"));
+                _sprites = new(_device, source);
             }
             catch
             {
@@ -123,6 +126,7 @@ public sealed class ModelRenderer : IModelRenderer
         {
             ReleaseModel();
             _canvas?.Dispose();
+            _sprites?.Dispose(); // Null, gdy karta odmówiła już w konstruktorze.
             foreach (var item in _shared)
                 item.Dispose();
             _device.Dispose();
@@ -143,11 +147,16 @@ public sealed class ModelRenderer : IModelRenderer
 
             var min = _parts.Aggregate(new Vector3(float.MaxValue), (corner, part) => Vector3.Min(corner, part.Min));
             var max = _parts.Aggregate(new Vector3(float.MinValue), (corner, part) => Vector3.Max(corner, part.Max));
+            var sprites = view.Pose?.Sprites ?? [];
+            foreach (var sprite in sprites)
+            {
+                var radius = new Vector3(SpriteQuads.GetRadius(sprite));
+                (min, max) = (Vector3.Min(min, sprite.Position - radius), Vector3.Max(max, sprite.Position + radius));
+            }
             var transform = ViewTransform.Create(view.Camera, (min + max) / 2, Vector3.Distance(min, max) / 2, (float)width / height);
             var light = LightConstants.Create(view.Light);
+            _sprites.Prepare(sprites, transform, view.Light.Particles);
             _device.Begin(_canvas.Target, _canvas.Depth, view.Background);
-            _device.SetVertexDeclaration(_declaration);
-            _device.SetVertexShader(_vertexShader);
             _device.SetVertexConstants(0,
             [
                 .. transform.Rows, new(transform.Eye, 1), new(light.ToSun, 0), new(light.Ambient, 0), new(light.Light, 0),
@@ -156,11 +165,29 @@ public sealed class ModelRenderer : IModelRenderer
             _device.SetPixelConstants(1, new Vector4(light.Gloss, 1));
             _device.Set(RenderState.Lighting, 0);
             _device.Set(RenderState.DepthTest, 1);
+            var pointLights = (view.Pose?.Lights ?? []).Where(point => point.Radius > 0).Take(EffectContent.MaxLights).ToArray();
+            _device.SetVertexConstants(13, LightConstants.CreatePoints(pointLights, view.Light.PointLights));
+            UseModelShader();
             var opacity = view.Pose?.Opacity ?? Array.ConvertAll(_parts, _ => 1f);
-            foreach (var (index, pass) in DrawOrder.SortParts(model.Parts, Array.ConvertAll(_parts, part => (part.Min + part.Max) / 2), opacity, transform.Forward))
+            var centers = Array.ConvertAll(_parts, part => (part.Min + part.Max) / 2);
+            foreach (var (index, pass) in DrawOrder.SortParts(model.Parts, centers, opacity, transform.Forward))
+            {
+                // Cząsteczki i części przezroczyste są w grze w jednej kolejce, od najdalszych.
+                if (model.Parts[index].Material.Alpha == MaterialAlpha.Transparent && _sprites.DrawFartherThan(DrawOrder.GetDepth(centers[index], transform.Forward)))
+                    UseModelShader();
+                if (pointLights.Length > 0)
+                    _device.SetVertexConstants(12, LightConstants.CreateLitPart(centers[index], _parts[index].Max - centers[index], model.Parts[index].Mesh.Skin.Length > 0));
                 DrawPart(model.Parts[index], _parts[index], opacity[index], pass, light, transform.Forward);
+            }
+            _sprites.DrawRest();
             _device.End();
             return _device.Read(_canvas.Target, _canvas.Resolved, _canvas.Readable, width, height);
+
+            void UseModelShader()
+            {
+                _device.SetVertexDeclaration(_declaration);
+                _device.SetVertexShader(pointLights.Length > 0 ? _litVertexShader : _vertexShader);
+            }
         }
 
         private void DrawPart(ModelPart part, PartBuffers buffers, float opacity, PartPass pass, LightConstants light, Vector3 forward)

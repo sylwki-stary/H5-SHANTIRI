@@ -22,6 +22,7 @@ internal static class StartupSmoke
     private const string TestTexture = "Units/test.dds";
     private const string TestGeometry = "bin/Geometries/00000000-0000-0000-0000-000000000001";
     private const string TestClip = "bin/animations/00000000-0000-0000-0000-000000000002";
+    private const string TestParticles = "bin/Effects/00000000-0000-0000-0000-000000000003";
 
     public static void Run(Application app, Func<string, CoreSession> createSession, string marker)
     {
@@ -38,7 +39,15 @@ internal static class StartupSmoke
                   <Size><x>1</x><y>2</y></Size>
                   <Geometry href="#n:inline(Geometry)" id="g"><Geometry><uid>00000000-0000-0000-0000-000000000001</uid><NumMeshes>1</NumMeshes></Geometry></Geometry>
                   <Animations>
-                    <Item href="#n:inline(BasicSkelAnim)" id="b"><BasicSkelAnim><uid>00000000-0000-0000-0000-000000000002</uid></BasicSkelAnim></Item>
+                    <Item href="#n:inline(BasicSkelAnim)" id="b"><BasicSkelAnim>
+                      <uid>00000000-0000-0000-0000-000000000002</uid>
+                      <Effect href="#n:inline(Effect)" id="e"><Effect><Instances>
+                        <Item href="#n:inline(ParticleInstance)" id="i"><ParticleInstance>
+                          <Particle href="#n:inline(Particle)" id="p"><Particle><uid>00000000-0000-0000-0000-000000000003</uid></Particle></Particle>
+                          <Textures><Item href="#n:inline(Texture)" id="t"><Texture><DestName href="test.dds"/></Texture></Item></Textures>
+                        </ParticleInstance></Item>
+                      </Instances></Effect></Effect>
+                    </BasicSkelAnim></Item>
                   </Animations>
                   <Materials>
                     <Item href="#n:inline(Material)" id="a"><Material><Texture href="/brak.xdb#xpointer(/Texture)"/></Material></Item>
@@ -49,6 +58,7 @@ internal static class StartupSmoke
             AddBytes(TestTexture, CreateTexture());
             AddBytes(TestGeometry, CreateGeometry());
             AddBytes(TestClip, CreateClip());
+            AddBytes(TestParticles, CreateParticles());
 
             void AddBytes(string name, byte[] content)
             {
@@ -78,7 +88,7 @@ internal static class StartupSmoke
                 await VisitAllViews(window);
                 session.SetGameFolder(game);
                 await session.LibraryLoading;
-                if (session.Library is not { Files.Count: 5, HasLinks: true } library || library.GetMissing(library.GetFile(TestObject)!).Count != 1)
+                if (session.Library is not { Files.Count: 6, HasLinks: true } library || library.GetMissing(library.GetFile(TestObject)!).Count != 1)
                     errors.WriteLine("Nie odczytano archiwum utworzonego na próbę.");
                 await VisitAllViews(window);
                 foreach (var (view, path) in new[]
@@ -139,6 +149,8 @@ internal static class StartupSmoke
         await Task.Delay(1000);
         if (Find<Slider>(window).First(slider => slider.Name == "Timeline") is not { Value: > 0, Maximum: 60 })
             errors.WriteLine("Animacja się nie odtwarza.");
+        if (Find<ModelViewport>(window).FirstOrDefault() is not { Pose.Sprites.Count: 1, HasImage: true })
+            errors.WriteLine("Podgląd nie pokazuje efektu animacji.");
     }
 
     /// <summary>Plik Granny z minutowym klipem bez ruchu kości, w jednej niespakowanej sekcji.</summary>
@@ -157,6 +169,20 @@ internal static class StartupSmoke
             .. Convert.FromHexString("b867b0caf86db10f84728c7e5e19001e"), .. new byte[16],
             .. header.Concat(section).SelectMany(BitConverter.GetBytes), .. data, .. links.SelectMany(BitConverter.GetBytes),
         ];
+    }
+
+    /// <summary>Nagranie z jedną cząsteczką, która przez cały czas stoi w miejscu.</summary>
+    private static byte[] CreateParticles()
+    {
+        byte[][] keys = [new byte[14], new byte[6], [0, 0, .. BitConverter.GetBytes(1f), .. BitConverter.GetBytes(1f)], [0, 0, 255, 255, 255, 255], new byte[4]];
+        var (lists, at) = (new List<byte>(), 12 + 34);
+        foreach (var key in keys)
+        {
+            lists.AddRange([1, 0, .. BitConverter.GetBytes(at)]);
+            at += key.Length;
+        }
+        byte[] content = [.. BitConverter.GetBytes(60f), .. BitConverter.GetBytes(30f), 1, 0, 0, 0, 0, 0, 0xFF, 0x7F, .. lists, .. keys.SelectMany(key => key)];
+        return [.. BitConverter.GetBytes(content.Length), .. content];
     }
 
     /// <summary>Siatka z jednym trójkątem, w blokach: numer, długość razy dwa, treść.</summary>

@@ -103,6 +103,19 @@ public sealed class ModelTests : IDisposable
     }
 
     [Fact]
+    public void Black_particle_and_lamp_colors_become_neutral()
+    {
+        AddText("plain.xdb", "<AmbientLight><LightColor><x>1</x><y>1</y><z>1</z></LightColor><Whitening>false</Whitening></AmbientLight>");
+        AddText("smoke.xdb", "<AmbientLight><ParticlesColor><x>0.1</x><y>0</y><z>0</z></ParticlesColor></AmbientLight>");
+        var library = _game.Load();
+
+        var plain = library.ReadLight(library.GetFile("plain.xdb")!);
+
+        Assert.Equal((Vector3.One, new Vector3(0.25f), Vector3.One), (plain.Light, plain.Particles, plain.PointLights));
+        Assert.Equal(new Vector3(0.1f, 0, 0), library.ReadLight(library.GetFile("smoke.xdb")!).Particles);
+    }
+
+    [Fact]
     public void Missing_skeleton_is_reported_and_rigid_meshes_lose_their_bones()
     {
         AddGeometry("<NumMeshes>1</NumMeshes><MeshNames><Item>Flag</Item></MeshNames><MeshAnimated><Item>false</Item></MeshAnimated>", 1);
