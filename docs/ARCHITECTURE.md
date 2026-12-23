@@ -22,15 +22,19 @@ GUI nie zna modułów. Dostaje je przez kontrakty z `Core`.
 
 ## Moduły
 
-Każdy moduł zależy tylko od `Core`. Współpracują przez kontrakty z `Core`: `Assets` czyta dane, `Animation` liczy położenia kości, a `Render` rysuje. Teraz moduły mają tylko opis. Rozdziały są w `docs/engine` w H5-Render.
+Każdy moduł zależy tylko od `Core`. Współpracują przez kontrakty z `Core`: `Assets` czyta i zapisuje dane, `Animation` liczy położenia kości, a `Render` rysuje. Teraz moduły mają tylko opis. Rozdziały są w `docs/engine` w H5-Render.
 
 | Moduł | Odpowiedzialność | Rozdziały badań |
 |---|---|---|
-| `Assets` | archiwa gry i mody, baza zasobów XDB, odczyt modeli, tekstur, szkieletów, klipów i terenu | `02-files.md`, `03-database.md`, `04-serializer.md`, `05-ndb-classes.md`, `06-geometry.md` |
+| `Assets` | archiwa gry i mody, baza zasobów XDB, odczyt modeli, tekstur, szkieletów, klipów i terenu, zapis kopii i modów | `02-files.md`, `03-database.md`, `04-serializer.md`, `05-ndb-classes.md`, `06-geometry.md` |
 | `Animation` | odtwarzanie klipów, położenia kości, zegary animacji | `07-animation.md` |
 | `Render` | karta graficzna, scena, kamera, materiały, światło, efekty, teren i klatka | od `08-parts.md` do `16-camera.md` |
 
 Mniejsze tematy są folderami w module, na przykład `Render/Lighting`, a nie osobnymi projektami. Nowy projekt w `src` wymaga decyzji właściciela, bo każdy to kolejny plik DLL.
+
+## Projektant i edycja
+
+[Projektant](PURPOSE.md) nie ma osobnego projektu. Opis składanego obiektu jest w `Core`, okna w `GUI`, podgląd w `Render`, a zapis kopii i moda w `Assets`.
 
 ## Proponowana kolejność prac
 
@@ -38,7 +42,9 @@ Mniejsze tematy są folderami w module, na przykład `Render/Lighting`, a nie os
 2. `Assets`: modele i tekstury.
 3. `Render`: karta graficzna, scena, kamera i materiały.
 4. `Animation`: szkielety i klipy.
-5. `Render`: światło, efekty i teren.
+5. `Render`: światło i efekty.
+6. Projektant: łączenie efektów, potem efekty jednostek i zapis moda.
+7. `Render`: teren i całe sceny.
 
 ## Technologia
 

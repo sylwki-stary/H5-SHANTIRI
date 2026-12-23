@@ -1,12 +1,12 @@
 # SHANTIRI
 
-Program na Windows do przeglądania i odtwarzania zasobów Heroes V (ToE 3.1): plików gry, modeli, materiałów, animacji i efektów.
+Narzędzie moderskie na Windows do zasobów Heroes V (ToE 3.1). Ma je przeglądać, pokazywać w 3D i składać z nich nowe obiekty. Zakres opisuje [cel programu](docs/PURPOSE.md).
 
 Program powstaje od nowa. Źródłem prawdy o silniku są badania w [H5-Render](https://github.com/sylwki-stary/H5-Render).
 
 ## Stan
 
-Jest szkielet: okno z listą modułów, moduły bez logiki, testy i skrypty. Funkcji przeglądarki jeszcze nie ma.
+Jest szkielet: okno z listą modułów, moduły bez logiki, testy i skrypty. Żadna z planowanych funkcji jeszcze nie działa.
 
 Program jest do użytku własnego: bez podpisywania i bez publicznych wydań.
 

@@ -1,5 +1,7 @@
 # Zasady pracy
 
+Cel i granice programu opisuje [docs/PURPOSE.md](docs/PURPOSE.md). Nie dodawaj funkcji spoza niego bez decyzji właściciela.
+
 ## Źródła
 
 - Źródłem prawdy o silniku jest [H5-Render](https://github.com/sylwki-stary/H5-Render) w wersji przypiętej w [docs/SOURCES.md](docs/SOURCES.md).
