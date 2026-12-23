@@ -66,9 +66,7 @@ internal sealed record ContentPreview(TextureImage? Texture, string Facts, IRead
                 files.Add(own);
             foreach (var field in root.Fields.Where(field => depth > 0 && field.Name is "Model" or "Geometry" or "Skeleton"))
             {
-                var part = field.Object
-                    ?? (field.Link is { IsMissing: false, File: { Extension: ".xdb" } file } link ? library.ReadObject(file, link.ObjectId) : null);
-                if (part is not null)
+                if (library.ReadObject(field) is { } part)
                     files.AddRange(FindFiles(library, part, depth - 1, problems));
             }
         }
@@ -84,8 +82,8 @@ internal sealed record ContentPreview(TextureImage? Texture, string Facts, IRead
         TextureContent texture => $"{texture.Width} × {texture.Height}, {texture.Format}, {ResourceText.Count(texture.Levels, "poziom", "poziomy", "poziomów")}",
         GeometryContent geometry => string.Join(", ",
                 ResourceText.Count(geometry.Meshes.Count, "siatka", "siatki", "siatek"),
-                Vertices(geometry.Meshes.Sum(mesh => mesh.Parts.Sum(part => part.Vertices))),
-                Triangles(geometry.Meshes.Sum(mesh => mesh.Parts.Sum(part => part.Triangles))))
+                Vertices(geometry.Meshes.Sum(mesh => mesh.Parts.Sum(part => part.Vertices.Length))),
+                Triangles(geometry.Meshes.Sum(mesh => mesh.Parts.Sum(part => part.Indices.Length / 3))))
             + $"\nWymiary: {geometry.Max.X - geometry.Min.X:N2} × {geometry.Max.Y - geometry.Min.Y:N2} × {geometry.Max.Z - geometry.Min.Z:N2}",
         SkeletonContent skeleton => ResourceText.Count(skeleton.Bones.Count, "kość", "kości", "kości"),
         ClipContent clip => $"{clip.Duration:N2} s, {ResourceText.Count(clip.Tracks, "ścieżka kości", "ścieżki kości", "ścieżek kości")}, "
@@ -104,7 +102,7 @@ internal sealed record ContentPreview(TextureImage? Texture, string Facts, IRead
         // Każda część siatki ma własny materiał.
         GeometryContent geometry => geometry.Meshes.SelectMany((mesh, m) => mesh.Parts
             .Select((part, p) => new FieldRow($"Część {p + 1}",
-                $"{Vertices(part.Vertices)}, {Triangles(part.Triangles)}{(part.IsSkinned ? ", porusza się z kośćmi" : "")}", 2, false))
+                $"{Vertices(part.Vertices.Length)}, {Triangles(part.Indices.Length / 3)}{(part.IsSkinned ? ", porusza się z kośćmi" : "")}", 2, false))
             .Prepend(new($"Siatka {m + 1}", "", 1, false))),
         SkeletonContent skeleton => skeleton.Bones.Select(bone =>
             new FieldRow(bone.Name, bone.Parent < 0 ? "kość główna" : $"pod kością {skeleton.Bones[bone.Parent].Name}", 1, false)),

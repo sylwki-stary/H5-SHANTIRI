@@ -114,6 +114,13 @@ internal sealed class ResourceLibrary : IResourceLibrary
         return new ObjectReader(GetFile).Read(file, stream, id);
     }
 
+    public ResourceObject? ReadObject(ResourceField? field) => field?.Object
+        ?? (field?.Link is { IsMissing: false, File: { Extension: ".xdb" } file } link ? ReadObject(file, link.ObjectId) : null);
+
+    public ModelContent? ReadModel(ResourceFile file, ResourceObject source) => new ModelReader(this).Read(file, source);
+
+    public SceneLight ReadLight(ResourceFile file) => LightReader.Read(file.Name, ReadObject(file));
+
     public ResourceContent? ReadContent(ResourceFile file, int textureSize)
     {
         Func<byte[], ResourceContent>? read = file.Extension == ".dds" ? bytes => DdsReader.Read(bytes, textureSize)
@@ -121,9 +128,12 @@ internal sealed class ResourceLibrary : IResourceLibrary
             : IsInside(file.Folder, "bin/Skeletons") ? GrannyReader.ReadSkeleton
             : IsInside(file.Folder, "bin/Animations") ? GrannyReader.ReadClip
             : null;
-        if (read is null)
-            return null;
+        return read is null ? null : Read(file, read);
+    }
 
+    /// <summary>Wczytuje cały plik i oddaje go czytnikowi. Każdy błąd w danych kończy się tym samym wyjątkiem.</summary>
+    public T Read<T>(ResourceFile file, Func<byte[], T> read)
+    {
         using var stream = Open(file, file.Winner);
         var bytes = new byte[stream.Length];
         stream.ReadExactly(bytes);
@@ -144,13 +154,9 @@ internal sealed class ResourceLibrary : IResourceLibrary
         {
             if (source.ContentFile is { Extension: ".dds" } found)
                 return found;
-            var field = source.Fields.FirstOrDefault(field => field.Name == "Texture");
-            if (field?.Object is { } inline)
-                source = inline;
-            else if (field?.Link is { IsMissing: false, File: { Extension: ".xdb" } file } link)
-                source = ReadObject(file, link.ObjectId);
-            else
+            if (ReadObject(source.Find("Texture")) is not { } texture)
                 return null;
+            source = texture;
         }
         return null;
     }

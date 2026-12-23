@@ -37,6 +37,10 @@ public interface IResourceLibrary
     /// <exception cref="InvalidDataException">Plik nie zawiera takiego obiektu.</exception>
     ResourceObject ReadObject(ResourceFile file, string? id = null);
 
+    /// <summary>Obiekt zapisany w polu albo wskazany przez nie. Null, gdy pole nie prowadzi do obiektu albo gra go nie ma.</summary>
+    /// <exception cref="InvalidDataException">Wskazany plik nie zawiera takiego obiektu.</exception>
+    ResourceObject? ReadObject(ResourceField? field);
+
     /// <summary>Czyta teksturę DDS, siatkę, szkielet albo klip animacji. Dla innych plików zwraca null.</summary>
     /// <param name="textureSize">Wystarczy najmniejszy poziom tekstury, którego dłuższy bok ma co najmniej tyle pikseli.</param>
     /// <exception cref="InvalidDataException">Plik jest uszkodzony albo ma format, którego gra nie obsługuje.</exception>
@@ -44,6 +48,17 @@ public interface IResourceLibrary
 
     /// <summary>Plik DDS, który widać na obiekcie: na teksturze albo na czymś z polem Texture, na przykład na materiale.</summary>
     ResourceFile? FindTexture(ResourceObject source);
+
+    /// <summary>
+    /// Składa model z siatki, materiałów i tekstur. Obiekt może być modelem, siatką albo czymś, co wskazuje model, na przykład postacią.
+    /// Dla innych obiektów zwraca null.
+    /// </summary>
+    /// <exception cref="InvalidDataException">Model nie ma siatki, którą da się narysować.</exception>
+    ModelContent? ReadModel(ResourceFile file, ResourceObject source);
+
+    /// <summary>Światło z pliku z obiektem AmbientLight.</summary>
+    /// <exception cref="InvalidDataException">Plik nie zawiera światła.</exception>
+    SceneLight ReadLight(ResourceFile file);
 
     /// <summary>
     /// Czyta wszystkie pliki XDB i tworzy spis, który zna ich typy i powiązania. Działa długo, więc wołaj poza wątkiem okna.

@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Runtime.InteropServices;
 
 namespace Shantiri.Assets.Content;
 
@@ -37,15 +38,19 @@ internal readonly struct TaggedBlock(ReadOnlyMemory<byte> data)
         }
     }
 
-    // H5-Render: docs/pseudocode/geometry.md, "Kolekcje": wektor liczb to liczba elementów (1) i surowe dane (2).
-    public int CountElements(byte tag, int elementSize)
+    /// <summary>Tablica liczb albo struktur bez wskaźników. Pusta, gdy bloku nie ma.</summary>
+    // H5-Render: docs/pseudocode/geometry.md, "Kolekcje": liczba elementów (1) i surowe dane (2).
+    public ReadOnlySpan<T> ReadVector<T>(byte tag) where T : unmanaged
     {
         if (Find(tag) is not { } vector || vector.Find(1) is not { } count)
-            return 0;
+            return [];
         var elements = BinaryPrimitives.ReadInt32LittleEndian(count.Data);
-        if (elements < 0 || elements > 0 && (vector.Find(2)?.Data.Length ?? 0) < (long)elements * elementSize)
-            throw new InvalidDataException("Plik ma mniej danych, niż zapowiada.");
-        return elements;
+        if (elements == 0)
+            return [];
+        var data = MemoryMarshal.Cast<byte, T>(vector.Find(2) is { } block ? block.Data : []);
+        return elements < 0 || elements > data.Length
+            ? throw new InvalidDataException("Plik ma mniej danych, niż zapowiada.")
+            : data[..elements];
     }
 
     private static (byte Tag, int Size, int Start) ReadHeader(ReadOnlySpan<byte> block)

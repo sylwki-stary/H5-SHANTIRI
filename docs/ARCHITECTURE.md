@@ -32,7 +32,7 @@ GUI nie zna modułów. Dostaje je przez kontrakty z `Core`.
 
 ## Moduły
 
-Każdy moduł zależy tylko od `Core`. Współpracują przez kontrakty z `Core`: `Assets` czyta i zapisuje dane, `Animation` liczy położenia kości, a `Render` rysuje. `Animation` i `Render` mają na razie tylko opis. Rozdziały są w `docs/engine` w H5-Render.
+Każdy moduł zależy tylko od `Core`. Współpracują przez kontrakty z `Core`: `Assets` czyta i zapisuje dane, `Animation` liczy położenia kości, a `Render` rysuje. `Animation` ma na razie tylko opis. Rozdziały są w `docs/engine` w H5-Render.
 
 | Moduł | Odpowiedzialność | Rozdziały badań |
 |---|---|---|
@@ -61,9 +61,17 @@ Mniejsze tematy są folderami w module, na przykład `Render/Lighting`, a nie os
 ## Zawartość plików
 
 - **Kontrakt** jest w `Core/ResourceContent.cs`, a odczyt w `Assets/Content`. `ReadContent` czyta tekstury DDS, siatki, szkielety i klipy animacji. Rodzaj pliku BIN wynika z katalogu.
-- **Na razie opis, nie geometria.** Siatki, szkielety i klipy podają liczby, nazwy i wymiary. Wierzchołki i klatki dojdą z podglądem 3D w etapach 4a i 4b.
+- **Klipy to na razie opis.** Szkielety i klipy podają liczby i nazwy, a siatki także wierzchołki i trójkąty. Klatki dojdą w etapie 4b.
 - **Miniatury powstają w tle.** `Thumbnail` czyta najmniejszy wystarczający poziom tekstury i pamięta kilkaset ostatnich. `TilePanel` tworzy tylko widoczne kafelki.
 - **Bez kanału alfa.** Miniatury i inspektor pokazują sam kolor, bo w teksturach modeli alfa często nie oznacza przezroczystości. Widok Obiekt ma do tego przełącznik.
+
+## Podgląd 3D
+
+- **Kontrakt** jest w `Core/ModelContent.cs`. `ReadModel` w `Assets` składa siatkę, materiały i tekstury w `ModelContent`, a `IModelRenderer` z `Render` zamienia go na obraz. Host przekazuje go przez `CoreSession.Renderer`.
+- **Rysowanie do pamięci.** `Render` nie zna WPF: oddaje piksele, a `GUI/Views/ModelViewport.cs` je pokazuje i obsługuje mysz. Obraz powstaje tylko wtedy, gdy coś się zmieni.
+- **Braki są wypisane.** Wszystko, czego podgląd nie pokazuje tak, jak gra, trafia do `ModelContent.Problems` i na ekran.
+- **Wzory koloru** są w `Render/Models/Model.hlsl`, a kolejność rysowania w `DrawOrder.cs`. Program karty jest kompilowany przy pierwszym rysowaniu.
+- **Test rysowania** działa tylko w Windows. Gdzie indziej jest pomijany.
 
 ## Projektant i edycja
 
@@ -73,4 +81,6 @@ Kolejność prac jest w [PLAN.md](PLAN.md).
 
 ## Technologia
 
-WPF i .NET 10 przejęto z dawnego programu. Program korzysta z .NET zainstalowanego w systemie. Biblioteka graficzna nie jest wybrana: dawny program używał DirectX 11, oryginalna gra używa Direct3D 9.
+WPF i .NET 10 przejęto z dawnego programu. Program korzysta z .NET zainstalowanego w systemie.
+
+Grafika to Direct3D 9Ex, bo tego API używa gra: te same tryby mieszania, test przezroczystości i filtry tekstur. Program woła je bezpośrednio (`Render/Device`), bez dodatkowej biblioteki i pliku DLL. Potrzebne `d3d9.dll` i `d3dcompiler_47.dll` są częścią Windows.

@@ -12,5 +12,6 @@
     <Project Path="tests/Shantiri.Architecture.Tests/Shantiri.Architecture.Tests.csproj" />
     <Project Path="tests/Shantiri.Assets.Tests/Shantiri.Assets.Tests.csproj" />
     <Project Path="tests/Shantiri.Core.Tests/Shantiri.Core.Tests.csproj" />
+    <Project Path="tests/Shantiri.Render.Tests/Shantiri.Render.Tests.csproj" />
   </Folder>
 </Solution>

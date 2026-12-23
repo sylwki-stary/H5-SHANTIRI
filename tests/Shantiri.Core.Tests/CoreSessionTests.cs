@@ -178,6 +178,9 @@ public sealed class CoreSessionTests : IDisposable
         public Stream Open(ResourceFile file, ResourceVersion version) => throw new NotSupportedException();
         public ResourceFile? GetFile(string path) => null;
         public ResourceObject ReadObject(ResourceFile file, string? id) => throw new NotSupportedException();
+        public ResourceObject? ReadObject(ResourceField? field) => null;
+        public ModelContent? ReadModel(ResourceFile file, ResourceObject source) => null;
+        public SceneLight ReadLight(ResourceFile file) => SceneLight.Default;
         public ResourceContent? ReadContent(ResourceFile file, int textureSize) => null;
         public ResourceFile? FindTexture(ResourceObject source) => null;
         public Func<IResourceLibrary>? CreateLinks { get; init; }

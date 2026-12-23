@@ -6,12 +6,15 @@ using Shantiri.Assets.Files;
 using Shantiri.Core;
 using Shantiri.GUI;
 using Shantiri.Render;
+using Shantiri.Render.Models;
 
 namespace Shantiri.Host;
 
 /// <summary>Jedyne miejsce, w którym moduły są łączone w program.</summary>
 public partial class App : Application
 {
+    private static readonly ModelRenderer Renderer = new();
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
@@ -24,10 +27,16 @@ public partial class App : Application
         new MainWindow(CreateSession(Path.Combine(AppContext.BaseDirectory, "Data"))).Show();
     }
 
+    protected override void OnExit(ExitEventArgs e)
+    {
+        Renderer.Dispose();
+        base.OnExit(e);
+    }
+
     private static CoreSession CreateSession(string dataDirectory) => new(
     [
         new AssetsModule(),
         new AnimationModule(),
         new RenderModule(),
-    ], new SettingsStore(dataDirectory), new GameFileReader());
+    ], new SettingsStore(dataDirectory), new GameFileReader(), Renderer);
 }

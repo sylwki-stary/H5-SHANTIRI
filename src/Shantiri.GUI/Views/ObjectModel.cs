@@ -93,6 +93,10 @@ internal sealed class PartNode : INotifyPropertyChanged
     public ContentPreview? ReadPreview(ResourceObject? root) =>
         File is null || IsMissing || _library is null ? null : ContentPreview.Read(_library, File, root);
 
+    /// <summary>Model, który jest tą częścią albo do niej należy. Czyta pliki, więc wołaj poza wątkiem okna.</summary>
+    /// <param name="root">Wynik <see cref="ReadAsync"/>.</param>
+    public ModelContent? ReadModel(ResourceObject? root) => root is null || _library is null ? null : _library.ReadModel(File!, root);
+
     private async void LoadChildren()
     {
         _isLoaded = true;
@@ -202,6 +206,7 @@ internal sealed class ObjectModel : INotifyPropertyChanged
     private readonly CoreSession _session;
     private IResourceLibrary? _library;
     private string? _path;
+    private ModelContent? _rootModel;
 
     public ObjectModel(CoreSession session)
     {
@@ -221,9 +226,38 @@ internal sealed class ObjectModel : INotifyPropertyChanged
     public PartDetails? Details { get; private set; }
 
     /// <summary>Tekstura zaznaczonej części albo null.</summary>
-    public BitmapSource? Image => Details?.Preview?.Texture is { } texture ? ContentPreview.CreateImage(texture, ShowsAlpha) : null;
-    public bool HasImage => Details?.Preview is { HasTexture: true };
-    public string PreviewTitle => HasImage ? "Podgląd tekstury" : "Podgląd 3D";
+    public BitmapSource? Image => HasImage ? ContentPreview.CreateImage(Details!.Preview!.Texture!, ShowsAlpha) : null;
+    public bool HasImage { get; private set; }
+
+    /// <summary>Model zaznaczonej części, a gdy ona go nie ma, całego otwartego obiektu.</summary>
+    public ModelContent? Model { get; private set; }
+    public bool HasModel => Model is not null && !HasImage;
+    public string ModelProblems => Model is null ? "" : string.Join('\n', Model.Problems);
+    public IModelRenderer? Renderer => _session.Renderer;
+
+    /// <summary>Dlaczego nie ma czego pokazać.</summary>
+    public string PreviewNote { get; private set; } = "";
+    public string PreviewTitle => HasImage ? "Podgląd tekstury" : HasModel ? $"Podgląd 3D: {Model!.Name}" : "Podgląd 3D";
+
+    /// <summary>Światła z gry. Bez spisu typów jest tylko jedno, wbudowane.</summary>
+    public IReadOnlyList<LightChoice> Lights { get; private set; } = [LightChoice.BuiltIn];
+
+    public LightChoice SelectedLight
+    {
+        get;
+        set
+        {
+            // Przy wymianie listy pole wyboru zgłasza na chwilę brak wyboru.
+            if (value is null)
+                return;
+            field = value;
+            PropertyChanged?.Invoke(this, new(nameof(SelectedLight)));
+            ReadLight(value);
+        }
+    } = LightChoice.BuiltIn;
+
+    public SceneLight Light { get; private set; } = SceneLight.Default;
+    public string LightProblem { get; private set; } = "";
 
     public bool ShowsAlpha
     {
@@ -240,13 +274,16 @@ internal sealed class ObjectModel : INotifyPropertyChanged
 
     public void Open(string? path)
     {
+        if (_library != _session.Library)
+            FindLights(_session.Library);
         (_library, _path) = (_session.Library, path);
         var file = path is null ? null : _library?.GetFile(path);
         EmptyText = path is null ? "Wybierz w zasobach plik, na przykład postać, model albo teksturę, i otwórz go."
             : _session.IsLibraryLoading ? "Wczytywanie spisu plików…"
             : $"Gra nie ma już pliku {path}.";
         Roots = file is null ? [] : [new(_library!, file) { IsExpanded = true, IsSelected = true }];
-        Details = null;
+        (Details, Model, _rootModel, HasImage) = (null, null, null, false);
+        PreviewNote = IsEmpty ? "Tu pojawi się model otwartego obiektu." : "Wczytywanie…";
         PropertyChanged?.Invoke(this, new(null));
         if (!IsEmpty)
             Select(Roots[0]);
@@ -255,18 +292,76 @@ internal sealed class ObjectModel : INotifyPropertyChanged
     public async void Select(PartNode node)
     {
         PartDetails details;
+        ResourceObject? root = null;
         try
         {
-            var root = await node.ReadAsync();
+            root = await node.ReadAsync();
             details = await Task.Run(() => new PartDetails(node, root, node.ReadPreview(root), null));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             details = new(node, null, null, e.Message);
         }
+
+        ModelContent? model = null;
+        var note = "Ten obiekt nie ma modelu.";
+        try
+        {
+            model = await Task.Run(() => node.ReadModel(root));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            note = $"Nie da się pokazać modelu. {e.Message}";
+        }
+        if (Roots.Contains(node))
+            _rootModel = model;
         if (!node.IsSelected)
             return; // W tym czasie zaznaczono co innego.
-        Details = details;
+        (Details, Model, PreviewNote) = (details, model ?? _rootModel, note);
+        HasImage = model is null && details.Preview is { HasTexture: true };
         PropertyChanged?.Invoke(this, new(null));
     }
+
+    private void FindLights(IResourceLibrary? library)
+    {
+        var chosen = SelectedLight.File?.Path;
+        var files = library is { HasLinks: true } ? library.Find(new() { ObjectType = "AmbientLight" }).Files : [];
+        Lights = files.Count == 0 ? [LightChoice.BuiltIn] : [.. files.Select(file => new LightChoice(file))];
+        SelectedLight = Lights.FirstOrDefault(light => light.File is { } file && file.Path == chosen)
+            ?? Lights.FirstOrDefault(light => light.File is { Name: "0_Default_AmbientLight.xdb" })
+            ?? Lights[0];
+    }
+
+    private async void ReadLight(LightChoice choice)
+    {
+        var library = _session.Library;
+        var (light, problem) = (SceneLight.Default, "");
+        if (choice.File is { } file && library is not null)
+        {
+            try
+            {
+                light = await Task.Run(() => library.ReadLight(file));
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                problem = $"Nie odczytano światła {choice.Name}, więc użyto wbudowanego. {e.Message}";
+            }
+        }
+        if (choice != SelectedLight)
+            return;
+        (Light, LightProblem) = (light, problem);
+        PropertyChanged?.Invoke(this, new(nameof(Light)));
+        PropertyChanged?.Invoke(this, new(nameof(LightProblem)));
+    }
+}
+
+/// <summary>Światło do wyboru: plik z gry albo wbudowane, gdy plików nie ma.</summary>
+internal sealed record LightChoice(ResourceFile? File)
+{
+    public static LightChoice BuiltIn { get; } = new((ResourceFile?)null);
+
+    public string Name => File is null ? SceneLight.Default.Name : Path.GetFileNameWithoutExtension(File.Name);
+
+    /// <summary>Tekst na liście wyboru.</summary>
+    public override string ToString() => Name;
 }

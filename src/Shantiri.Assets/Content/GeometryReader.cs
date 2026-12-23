@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using Shantiri.Core;
@@ -8,6 +9,10 @@ namespace Shantiri.Assets.Content;
 // H5-Render: docs/pseudocode/geometry.md, VA 00AA8BA0 (plik), 008F47B0 (siatka), 008F3D10 (część).
 internal static class GeometryReader
 {
+    // Kanał z kolorem wierzchołka. Badania nie znalazły modelu, który go ma.
+    private const int ColorChannel = 0xD;
+    private const float TextureScale = 1 / 2048f;
+
     public static GeometryContent Read(byte[] file)
     {
         var (min, max) = (new Vector3(float.MaxValue), new Vector3(float.MinValue));
@@ -15,16 +20,60 @@ internal static class GeometryReader
         foreach (var mesh in TaggedBlock.OpenFile(file).Find(2)?.FindAll(1) ?? [])
         {
             var parts = new List<MeshPart>();
-            foreach (var part in mesh.FindAll(1))
+            foreach (var block in mesh.FindAll(1))
             {
-                var positions = part.CountElements(2, 12);
-                if (positions > 0)
-                    foreach (var position in MemoryMarshal.Cast<byte, Vector3>(part.Find(2)!.Value.Find(2)!.Value.Data)[..positions])
-                        (min, max) = (Vector3.Min(min, position), Vector3.Max(max, position));
-                parts.Add(new(part.CountElements(3, 20), part.CountElements(7, 6), part.CountElements(4, 24) > 0));
+                var part = ReadPart(block);
+                foreach (var vertex in part.Vertices)
+                    (min, max) = (Vector3.Min(min, vertex.Position), Vector3.Max(max, vertex.Position));
+                parts.Add(part);
             }
             meshes.Add(new(parts));
         }
         return min.X > max.X ? new(meshes, default, default) : new(meshes, min, max);
     }
+
+    private static MeshPart ReadPart(TaggedBlock part)
+    {
+        var positions = part.ReadVector<Vector3>(2);
+        var packed = part.ReadVector<PackedVertex>(3);
+        var remap = part.ReadVector<ushort>(5);
+        var colors = ReadColors(part);
+        if (remap.Length != packed.Length || colors.Length > 0 && colors.Length != packed.Length)
+            throw new InvalidDataException("Tablice wierzchołków mają różne długości.");
+
+        var vertices = new MeshVertex[packed.Length];
+        for (var i = 0; i < vertices.Length; i++)
+        {
+            var vertex = packed[i];
+            vertices[i] = new(positions[remap[i]], UnpackDirection(vertex.Normal),
+                new Vector2(vertex.U1, vertex.V1) * TextureScale, new Vector2(vertex.U2, vertex.V2) * TextureScale,
+                colors.Length > 0 ? colors[i] : uint.MaxValue);
+        }
+
+        var indices = MemoryMarshal.Cast<Triangle, ushort>(part.ReadVector<Triangle>(7)).ToArray();
+        return indices.Any(index => index >= vertices.Length)
+            ? throw new InvalidDataException("Trójkąt wskazuje wierzchołek, którego nie ma.")
+            : new(vertices, indices, part.ReadVector<SkinRecord>(4).Length > 0);
+    }
+
+    private static ReadOnlySpan<uint> ReadColors(TaggedBlock part)
+    {
+        foreach (var channel in part.Find(8)?.FindAll(1) ?? [])
+            if (channel.Find(2) is { } id && BinaryPrimitives.ReadInt32LittleEndian(id.Data) == ColorChannel)
+                return channel.ReadVector<uint>(3);
+        return [];
+    }
+
+    // Bajty leżą w kolejności z, y, x.
+    private static Vector3 UnpackDirection(uint packed) =>
+        (new Vector3(packed >> 16 & 255, packed >> 8 & 255, packed & 255) - new Vector3(128)) / 127;
+
+    [StructLayout(LayoutKind.Sequential, Pack = 1)]
+    private readonly record struct PackedVertex(short U1, short V1, short U2, short V2, uint Normal, uint Tangent, uint Binormal);
+
+    [StructLayout(LayoutKind.Sequential, Pack = 1)]
+    private readonly record struct Triangle(ushort A, ushort B, ushort C);
+
+    [StructLayout(LayoutKind.Sequential, Size = 24)]
+    private readonly record struct SkinRecord;
 }

@@ -19,6 +19,7 @@ internal static class StartupSmoke
 {
     private const string TestObject = "Units/Test.(Model).xdb";
     private const string TestTexture = "Units/test.dds";
+    private const string TestGeometry = "bin/Geometries/00000000-0000-0000-0000-000000000001";
 
     public static void Run(Application app, Func<string, CoreSession> createSession, string marker)
     {
@@ -33,14 +34,21 @@ internal static class StartupSmoke
             Add(TestObject, """
                 <Model>
                   <Size><x>1</x><y>2</y></Size>
+                  <Geometry href="#n:inline(Geometry)" id="g"><Geometry><uid>00000000-0000-0000-0000-000000000001</uid><NumMeshes>1</NumMeshes></Geometry></Geometry>
                   <Materials>
                     <Item href="#n:inline(Material)" id="a"><Material><Texture href="/brak.xdb#xpointer(/Texture)"/></Material></Item>
                     <Item href="/test.txt"/>
                   </Materials>
                 </Model>
                 """);
-            using (var texture = archive.CreateEntry(TestTexture).Open())
-                texture.Write(CreateTexture());
+            AddBytes(TestTexture, CreateTexture());
+            AddBytes(TestGeometry, CreateGeometry());
+
+            void AddBytes(string name, byte[] content)
+            {
+                using var file = archive.CreateEntry(name).Open();
+                file.Write(content);
+            }
 
             void Add(string name, string content)
             {
@@ -64,7 +72,7 @@ internal static class StartupSmoke
                 await VisitAllViews(window);
                 session.SetGameFolder(game);
                 await session.LibraryLoading;
-                if (session.Library is not { Files.Count: 3, HasLinks: true } library || library.GetMissing(library.GetFile(TestObject)!).Count != 1)
+                if (session.Library is not { Files.Count: 4, HasLinks: true } library || library.GetMissing(library.GetFile(TestObject)!).Count != 1)
                     errors.WriteLine("Nie odczytano archiwum utworzonego na próbę.");
                 await VisitAllViews(window);
                 foreach (var (view, path) in new[]
@@ -72,6 +80,8 @@ internal static class StartupSmoke
                 {
                     window.Shell.Show(view, path);
                     await Task.Delay(500); // Plik jest czytany w tle.
+                    if ((view, path) == (ViewIds.GameObject, TestObject))
+                        await CheckModel(window, errors);
                 }
                 var tiles = Find<ToggleButton>(window).First(button => button.Name == "TilesToggle");
                 tiles.IsChecked = true;
@@ -94,6 +104,30 @@ internal static class StartupSmoke
             app.Shutdown(passed ? 0 : 1);
         };
         window.Show();
+    }
+
+    /// <summary>Pierwsze rysowanie przygotowuje kartę graficzną, więc trwa dłużej.</summary>
+    private static async Task CheckModel(MainWindow window, StringWriter errors)
+    {
+        ModelViewport? viewport = null;
+        for (var i = 0; i < 40 && viewport is not { HasImage: true } and not { Problem.Length: > 0 }; i++)
+        {
+            await Task.Delay(250);
+            viewport = Find<ModelViewport>(window).FirstOrDefault();
+        }
+        if (viewport is not { HasImage: true })
+            errors.WriteLine($"Podgląd 3D nie pokazał modelu. {viewport?.Problem}");
+    }
+
+    /// <summary>Siatka z jednym trójkątem, w blokach: numer, długość razy dwa, treść.</summary>
+    private static byte[] CreateGeometry()
+    {
+        byte[] positions = [.. new float[] { 0, 0, 0, 1, 0, 0, 0, 0, 1 }.SelectMany(BitConverter.GetBytes)];
+        byte[] part = [.. Vector(2, 3, positions), .. Vector(3, 3, new byte[60]), .. Vector(5, 3, [0, 0, 1, 0, 2, 0]), .. Vector(7, 1, [0, 0, 1, 0, 2, 0])];
+        return Block(1, Block(2, Block(1, Block(1, part))));
+
+        static byte[] Vector(byte tag, int count, byte[] data) => Block(tag, [.. Block(1, BitConverter.GetBytes(count)), .. Block(2, data)]);
+        static byte[] Block(byte tag, byte[] data) => [tag, .. BitConverter.GetBytes(data.Length * 2 | 1), .. data];
     }
 
     /// <summary>Tekstura DDS o boku 2 pikseli, 32 bity na piksel.</summary>

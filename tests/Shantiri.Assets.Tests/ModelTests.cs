@@ -1,0 +1,126 @@
+using System.Numerics;
+using Shantiri.Core;
+using Xunit;
+using static Shantiri.Assets.Tests.ContentTests;
+
+namespace Shantiri.Assets.Tests;
+
+public sealed class ModelTests : IDisposable
+{
+    private readonly GameFixture _game = new();
+
+    public void Dispose() => _game.Dispose();
+
+    [Fact]
+    public void Parts_take_materials_in_order_and_the_last_one_repeats()
+    {
+        AddGeometry("<NumMeshes>2</NumMeshes><MaterialQuantities><Item>2</Item><Item>1</Item></MaterialQuantities>", 2, 1);
+        AddModel("<Item href=\"a.xdb#xpointer(/Material)\"/><Item href=\"b.xdb#xpointer(/Material)\"/>");
+        AddText("a.xdb", "<Material><Priority>1</Priority></Material>");
+        AddText("b.xdb", "<Material><Priority>2</Priority></Material>");
+
+        var model = Read("model.xdb");
+
+        Assert.Equal([1, 2, 2], model.Parts.Select(part => part.Material.Priority));
+        Assert.Equal((new Vector3(0, 0, 0), new Vector3(1, 1, 0)), (model.Min, model.Max));
+        Assert.Empty(model.Problems);
+    }
+
+    [Fact]
+    public void Model_is_found_through_other_objects()
+    {
+        AddGeometry("<NumMeshes>1</NumMeshes>", 1);
+        AddModel("");
+        AddText("unit.xdb", "<Character><Model href=\"/model.xdb#xpointer(/Model)\"/></Character>");
+        AddText("loop.xdb", "<Character><Model href=\"/loop.xdb#xpointer(/Character)\"/></Character>");
+
+        Assert.Equal("model.xdb", Read("unit.xdb").Name);
+        // Bez materiału gra rysuje część na szaro.
+        Assert.Equal(new Vector3(0.8f), Read("geometry.xdb").Parts[0].Material.Color);
+        var library = _game.Load();
+        Assert.Null(library.ReadModel(library.GetFile("loop.xdb")!, library.ReadObject(library.GetFile("loop.xdb")!)));
+    }
+
+    [Fact]
+    public void Material_fields_and_textures_are_read()
+    {
+        AddGeometry("<NumMeshes>1</NumMeshes>", 1);
+        AddModel("""
+            <Item href="#n:inline(Material)" id="m"><Material>
+              <Texture href="/t.xdb#xpointer(/Texture)"/><Gloss href="/t.xdb#xpointer(/Texture)"/><SpecFactor>12.5</SpecFactor>
+              <AlphaMode>AM_ALPHA_TEST</AlphaMode><LightingMode>L_SELFILLUM</LightingMode><Is2Sided>true</Is2Sided><AddPlaced>true</AddPlaced>
+              <TranslucentColor><x>0.5</x><y>0</y><z>1</z></TranslucentColor>
+            </Material></Item>
+            """);
+        AddText("t.xdb", "<Texture><DestName href=\"t.dds\"/><AddrType>WRAP_X</AddrType></Texture>");
+        _game.AddLoose("t.dds", Dds(2, 2, 1, 32, 0xFF00, new byte[16]));
+
+        var material = Read("model.xdb").Parts[0].Material;
+
+        Assert.Equal((true, false), (material.Texture!.WrapX, material.Texture.WrapY));
+        Assert.Same(material.Texture, material.Gloss);
+        Assert.Null(material.Bump);
+        Assert.Equal((12.5f, 5f, MaterialAlpha.Test), (material.SpecFactor, material.DetailScale, material.Alpha));
+        Assert.Equal((true, true, true, new Vector3(0.5f, 0, 1)), (material.IsSelfLit, material.IsTwoSided, material.IsAdditive, material.Translucency));
+    }
+
+    [Fact]
+    public void Everything_the_preview_cannot_show_is_reported()
+    {
+        AddGeometry("<NumMeshes>1</NumMeshes><MeshWindAffected><Item>true</Item></MeshWindAffected>", 1);
+        AddModel("<Item href=\"a.xdb#xpointer(/Material)\"/>");
+        AddText("a.xdb", """
+            <Material><Texture href="/brak.xdb#xpointer(/Texture)"/><MetalMirror>0.5</MetalMirror><FloatParam>1</FloatParam><Effect>M_WATER</Effect></Material>
+            """);
+
+        var problems = Read("model.xdb").Problems;
+
+        Assert.Equal(5, problems.Count);
+        Assert.Contains("Nie odczytano tekstury: a.xdb, pole Texture.", problems);
+        Assert.Contains(problems, problem => problem.Contains("M_WATER"));
+    }
+
+    [Fact]
+    public void Model_without_a_usable_mesh_is_an_error()
+    {
+        AddText("model.xdb", "<Model><Geometry href=\"/brak.xdb#xpointer(/Geometry)\"/></Model>");
+        Assert.Throws<InvalidDataException>(() => Read("model.xdb"));
+        AddText("geometry.xdb", "<Geometry><uid>00000000-0000-0000-0000-000000000001</uid><NumMeshes>1</NumMeshes></Geometry>");
+        Assert.Throws<InvalidDataException>(() => Read("geometry.xdb"));
+    }
+
+    [Fact]
+    public void Light_is_read_only_from_a_light_file()
+    {
+        AddText("light.xdb", "<AmbientLight><LightColor><x>0.1</x><y>0.2</y><z>0.3</z></LightColor><Pitch>35</Pitch><Yaw>-40</Yaw></AmbientLight>");
+        AddText("other.xdb", "<Material/>");
+        var library = _game.Load();
+
+        var light = library.ReadLight(library.GetFile("light.xdb")!);
+
+        Assert.Equal((new Vector3(0.1f, 0.2f, 0.3f), Vector3.Zero, 35f, -40f), (light.Light, light.Shade, light.Pitch, light.Yaw));
+        Assert.Throws<InvalidDataException>(() => library.ReadLight(library.GetFile("other.xdb")!));
+    }
+
+    private ModelContent Read(string path)
+    {
+        var library = _game.Load();
+        return library.ReadModel(library.GetFile(path)!, library.ReadObject(library.GetFile(path)!))!;
+    }
+
+    private void AddText(string path, string content) => _game.AddLoose(path, content, GameFixture.New);
+
+    private void AddModel(string materials) =>
+        AddText("model.xdb", $"<Model><Materials>{materials}</Materials><Geometry href=\"/geometry.xdb#xpointer(/Geometry)\"/></Model>");
+
+    /// <summary>Siatki o podanych liczbach części. Każda część to jeden trójkąt.</summary>
+    private void AddGeometry(string fields, params int[] parts)
+    {
+        AddText("geometry.xdb", $"<Geometry><uid>00000000-0000-0000-0000-000000000001</uid>{fields}</Geometry>");
+        var part = Block(1, [
+            .. Vector(2, 3, Floats(0, 0, 0, 1, 0, 0, 0, 1, 0)), .. Vector(3, 3, new byte[60]),
+            .. Vector(5, 3, [0, 0, 1, 0, 2, 0]), .. Vector(7, 1, [0, 0, 1, 0, 2, 0])]);
+        var meshes = parts.SelectMany(count => Block(1, [.. Enumerable.Repeat(part, count).SelectMany(bytes => bytes)]));
+        _game.AddLoose("bin/Geometries/00000000-0000-0000-0000-000000000001", Envelope(Block(2, [.. meshes])));
+    }
+}

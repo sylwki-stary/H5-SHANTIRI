@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Numerics;
 using Shantiri.Core;
 
 namespace Shantiri.Assets.Content;
@@ -11,6 +12,23 @@ internal static class DdsReader
 
     public static TextureContent Read(byte[] file, int wantedSize)
     {
+        var (format, levels) = FindLevels(file);
+        // Od największego poziomu w dół, dopóki obraz nie jest mniejszy, niż trzeba.
+        var wanted = levels.FindLast(level => Math.Max(level.Width, level.Height) >= wantedSize) ?? levels[0];
+        return new(levels[0].Width, levels[0].Height, format.Name, levels.Count, format.Decode(file, wanted));
+    }
+
+    /// <summary>Poziomy, których używa gra. Najmniejsze pomija.</summary>
+    // H5-Render: docs/engine/09-materials.md, VA 00A9D010
+    public static IReadOnlyList<TextureImage> ReadLevels(byte[] file)
+    {
+        var (format, levels) = FindLevels(file);
+        var used = BitOperations.Log2((uint)Math.Min(levels[0].Width, levels[0].Height)) - (format.BytesPerBlock > 0 ? 2 : 0);
+        return [.. levels.Take(Math.Max(1, used)).Select(level => format.Decode(file, level))];
+    }
+
+    private static (Format Format, List<Level> Levels) FindLevels(byte[] file)
+    {
         if (file.Length < DataStart || U32(file, 0) != 0x20534444) // "DDS "
             throw new InvalidDataException("To nie jest plik DDS.");
         var (height, width, mips) = (U32(file, 12), U32(file, 16), U32(file, 28));
@@ -18,32 +36,31 @@ internal static class DdsReader
             throw new InvalidDataException("Tekstura ma nieprawidłowy rozmiar.");
 
         var format = FindFormat(file);
-        var levels = 0;
+        var levels = new List<Level>();
         var (w, h) = ((int)width, (int)height);
-        TextureImage? image = null;
-        for (long at = DataStart; levels < Math.Max(1, mips);)
+        for (long at = DataStart; levels.Count < Math.Max(1, mips);)
         {
             var size = format.SizeOf(w, h);
             if (at + size > file.Length)
                 break;
-            // Od największego poziomu w dół, dopóki obraz nie jest mniejszy, niż trzeba.
-            if (image is null || Math.Max(w, h) >= wantedSize)
-                image = new(w, h, format.Decode(file.AsSpan((int)at, (int)size), w, h));
-            levels++;
+            levels.Add(new(w, h, (int)at, (int)size));
             at += size;
             if (w == 1 && h == 1)
                 break;
             (w, h) = (Math.Max(1, w / 2), Math.Max(1, h / 2));
         }
-        return image is null
-            ? throw new InvalidDataException("Plik DDS jest krótszy, niż wynika z rozmiaru tekstury.")
-            : new((int)width, (int)height, format.Name, levels, image);
+        return levels.Count == 0 ? throw new InvalidDataException("Plik DDS jest krótszy, niż wynika z rozmiaru tekstury.") : (format, levels);
     }
+
+    private sealed record Level(int Width, int Height, int Start, int Size);
 
     private delegate byte[] Decoder(ReadOnlySpan<byte> data, int width, int height);
 
-    private sealed record Format(string Name, Decoder Decode, int BytesPerPixel, int BytesPerBlock = 0)
+    private sealed record Format(string Name, Decoder Decoder, int BytesPerPixel, int BytesPerBlock = 0)
     {
+        public TextureImage Decode(byte[] file, Level level) =>
+            new(level.Width, level.Height, Decoder(file.AsSpan(level.Start, level.Size), level.Width, level.Height));
+
         // Poziomy mniejsze od bloku zajmują cały blok. Gra takich nie czyta (H5-Render: docs/engine/09c-textures-detail.md, VA 00A9D010).
         public long SizeOf(int width, int height) =>
             BytesPerBlock > 0 ? (width + 3L) / 4 * ((height + 3L) / 4) * BytesPerBlock : (long)width * height * BytesPerPixel;

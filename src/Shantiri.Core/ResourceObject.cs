@@ -8,6 +8,9 @@ public sealed record ResourceObject(string Type, ResourceKind Kind, string? Id, 
 {
     /// <summary>Plik z danymi tego obiektu, na przykład DDS tekstury albo BIN siatki. Null, gdy obiekt go nie ma albo brakuje go w grze.</summary>
     public ResourceFile? ContentFile => Fields.FirstOrDefault(item => item.Name is "DestName" or "uid")?.Link?.File;
+
+    /// <summary>Pole o tej nazwie albo null, gdy w pliku go nie ma.</summary>
+    public ResourceField? Find(string name) => Fields.FirstOrDefault(field => field.Name == name);
 }
 
 /// <param name="Name">Nazwa pola. Elementy tablic nazywają się Item.</param>
