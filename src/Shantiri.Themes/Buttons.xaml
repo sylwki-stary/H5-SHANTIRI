@@ -118,6 +118,29 @@
     </Setter>
   </Style>
 
+  <!-- Część ścieżki folderów, ze strzałką na końcu. -->
+  <Style x:Key="Crumb" TargetType="Button">
+    <Setter Property="Foreground" Value="{DynamicResource PrimaryText}" />
+    <Setter Property="FocusVisualStyle" Value="{DynamicResource FocusFrameInside}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <StackPanel Orientation="Horizontal">
+            <Border x:Name="Frame" Background="Transparent" CornerRadius="3" Padding="7,3">
+              <ContentPresenter />
+            </Border>
+            <Path Data="M0,0 L4,4 L0,8" Stroke="{DynamicResource SecondaryText}" StrokeThickness="1.5" VerticalAlignment="Center" />
+          </StackPanel>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Frame" Property="Background" Value="{DynamicResource Hover}" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
   <!-- Pozycja nawigacji: Tag to ikona, Content to nazwa. -->
   <Style x:Key="NavigationItem" TargetType="RadioButton">
     <Setter Property="Foreground" Value="{DynamicResource SecondaryText}" />

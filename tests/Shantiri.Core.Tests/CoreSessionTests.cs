@@ -93,6 +93,52 @@ public sealed class CoreSessionTests : IDisposable
         Assert.Equal(MessageSeverity.Warning, Assert.Single(session.Messages.Items).Severity);
     }
 
+    [Fact]
+    public async Task Library_is_loaded_for_a_good_folder_and_removed_with_it()
+    {
+        var library = new FakeLibrary(["Pominięto zly.pak"]);
+        var session = CreateSession(new FakeReader(() => library));
+
+        session.SetGameFolder(_folder.CreateGame());
+        await session.LibraryLoading;
+        Assert.Same(library, session.Library);
+        Assert.Equal("Pominięto zly.pak", Assert.Single(session.Messages.Items).Text);
+
+        session.SetGameFolder(null);
+        await session.LibraryLoading;
+        Assert.Null(session.Library);
+        Assert.DoesNotContain(session.Messages.Items, message => message.Text.Contains("zly.pak"));
+    }
+
+    [Fact]
+    public async Task Failed_reading_is_reported_instead_of_a_crash()
+    {
+        var session = CreateSession(new FakeReader(() => throw new IOException("dysk")));
+
+        session.SetGameFolder(_folder.CreateGame());
+        await session.LibraryLoading;
+
+        Assert.Null(session.Library);
+        Assert.Contains("dysk", Assert.Single(session.Messages.Items).Text);
+    }
+
+    private CoreSession CreateSession(IResourceReader reader) =>
+        new([], new SettingsStore(Path.Combine(_folder.Path, "Data")), reader);
+
+    private sealed class FakeReader(Func<IResourceLibrary> load) : IResourceReader
+    {
+        public IResourceLibrary Load(GameFolder game, CancellationToken cancellation) => load();
+    }
+
+    private sealed record FakeLibrary(IReadOnlyList<string> Problems) : IResourceLibrary
+    {
+        public IReadOnlyList<ResourceSource> Sources => [];
+        public IReadOnlyList<ResourceFile> Files => [];
+        public IReadOnlyList<string> GetFolders(ResourceSource? source, string folder) => [];
+        public ResourceResult Find(ResourceQuery query, CancellationToken cancellation) => throw new NotSupportedException();
+        public Stream Open(ResourceFile file, ResourceVersion version) => throw new NotSupportedException();
+    }
+
     private CoreSession CreateSession(params IShantiriModule[] modules) =>
         new(modules, new SettingsStore(Path.Combine(_folder.Path, "Data")));
 

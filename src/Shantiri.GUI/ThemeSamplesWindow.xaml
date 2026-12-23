@@ -35,6 +35,7 @@
                     ToolTip="Naprzód" AutomationProperties.Name="Naprzód" />
             <Button Style="{DynamicResource IconButton}" Tag="{DynamicResource IconUp}"
                     ToolTip="Folder wyżej" AutomationProperties.Name="Folder wyżej" />
+            <Button Style="{DynamicResource Crumb}" Content="Ścieżka" Margin="12,0,0,0" />
           </StackPanel>
 
           <TextBlock Text="Pola i wybór" Style="{DynamicResource SectionHeading}" />

@@ -31,7 +31,7 @@ GUI nie zna modułów. Dostaje je przez kontrakty z `Core`.
 
 ## Moduły
 
-Każdy moduł zależy tylko od `Core`. Współpracują przez kontrakty z `Core`: `Assets` czyta i zapisuje dane, `Animation` liczy położenia kości, a `Render` rysuje. Teraz moduły mają tylko opis. Rozdziały są w `docs/engine` w H5-Render.
+Każdy moduł zależy tylko od `Core`. Współpracują przez kontrakty z `Core`: `Assets` czyta i zapisuje dane, `Animation` liczy położenia kości, a `Render` rysuje. `Animation` i `Render` mają na razie tylko opis. Rozdziały są w `docs/engine` w H5-Render.
 
 | Moduł | Odpowiedzialność | Rozdziały badań |
 |---|---|---|
@@ -40,6 +40,14 @@ Każdy moduł zależy tylko od `Core`. Współpracują przez kontrakty z `Core`:
 | `Render` | karta graficzna, scena, kamera, materiały, światło, efekty, teren i klatka | od `08-parts.md` do `16-camera.md` |
 
 Mniejsze tematy są folderami w module, na przykład `Render/Lighting`, a nie osobnymi projektami. Nowy projekt w `src` wymaga decyzji właściciela, bo każdy to kolejny plik DLL.
+
+## Pliki gry
+
+- **Kontrakt** jest w `Core/ResourceLibrary.cs`, a odczyt w `Assets/Files`. `CoreSession` wczytuje spis w tle po wskazaniu folderu i udostępnia go jako `Library`.
+- **Spis jest niezmienny.** Zawiera wszystkie wersje każdego pliku, od wygrywającej. Odświeżenie tworzy nowy spis. Archiwa otwiera się tylko na czas czytania, więc program ich nie blokuje.
+- **Własny czytnik ZIP.** `ZipArchive` z .NET odrzuca `data.pak`, bo plików jest więcej, niż mieści licznik w ZIP.
+- **Rodzaj zasobu** pochodzi z nazwy pliku. Pewny typ da odczyt XDB z etapu 3b.
+- **Bez podpiętego moda.** Program pokazuje stan gry uruchomionej zwyczajnie. Mod podpięty przez edytor wygrywa zawsze, ale tego trybu jeszcze nie ma.
 
 ## Projektant i edycja
 

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Windows;
 using System.Windows.Threading;
 using Shantiri.Core;
@@ -8,7 +9,7 @@ using Shantiri.GUI;
 namespace Shantiri.Host;
 
 /// <summary>
-/// Test startu z TEST_SHANTIRI.cmd: otwiera okno, każdy widok i wzornik motywu, bez folderu gry i z pustym folderem utworzonym na próbę.
+/// Test startu z TEST_SHANTIRI.cmd: otwiera okno, każdy widok i wzornik motywu, bez folderu gry i z folderem gry utworzonym na próbę.
 /// Znacznik powstaje tylko wtedy, gdy wszystko się wczytało. Ustawień użytkownika test nie czyta ani nie zmienia.
 /// </summary>
 internal static class StartupSmoke
@@ -20,7 +21,14 @@ internal static class StartupSmoke
             Directory.Delete(work, recursive: true);
         var game = Path.Combine(work, "game");
         Directory.CreateDirectory(Path.Combine(game, "data"));
-        File.WriteAllBytes(Path.Combine(game, "data", "empty.pak"), []);
+        using (var archive = ZipFile.Open(Path.Combine(game, "data", "test.pak"), ZipArchiveMode.Create))
+        {
+            foreach (var name in new[] { "test.txt", "Units/Test.(Model).xdb" })
+            {
+                using var file = new StreamWriter(archive.CreateEntry(name).Open());
+                file.Write("test");
+            }
+        }
 
         // Błędne powiązanie w XAML nie zgłasza wyjątku, tylko wpis w śladzie WPF.
         var errors = new StringWriter();
@@ -36,6 +44,9 @@ internal static class StartupSmoke
             {
                 await VisitAllViews(window);
                 session.SetGameFolder(game);
+                await session.LibraryLoading;
+                if (session.Library is not { Files.Count: 2 })
+                    errors.WriteLine("Nie odczytano archiwum utworzonego na próbę.");
                 await VisitAllViews(window);
                 await OpenThemeSamples(window);
             }

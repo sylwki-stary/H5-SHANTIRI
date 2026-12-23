@@ -1,0 +1,449 @@
+using System.ComponentModel;
+using System.Runtime.CompilerServices;
+using Shantiri.Core;
+
+namespace Shantiri.GUI.Views;
+
+/// <summary>Miejsce w przeglądarce: całość gry (Source równe null) albo jedno źródło, i folder w nim.</summary>
+internal sealed record ResourceLocation(ResourceSource? Source, string Folder)
+{
+    public static string RootName(ResourceSource? source) => source?.Name ?? "Zasoby gry";
+
+    public string Name => Folder.Length == 0 ? RootName(Source) : Folder[(Folder.LastIndexOf('/') + 1)..];
+
+    public ResourceLocation? Parent => Folder.Length == 0 ? null
+        : this with { Folder = Folder.Contains('/') ? Folder[..Folder.LastIndexOf('/')] : "" };
+
+    public ResourceLocation Child(string name) => this with { Folder = Folder.Length == 0 ? name : $"{Folder}/{name}" };
+
+    /// <summary>Droga od korzenia do tego miejsca, razem z nim.</summary>
+    public IEnumerable<ResourceLocation> Path => (Parent?.Path ?? []).Append(this);
+}
+
+/// <summary>Gałąź drzewa. Podfoldery powstają dopiero wtedy, gdy drzewo o nie zapyta.</summary>
+internal sealed class FolderNode(ResourceLocation location, IResourceLibrary library) : INotifyPropertyChanged
+{
+    private IReadOnlyList<FolderNode>? _children;
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public ResourceLocation Location => location;
+    public string Name => location.Name;
+    public string Icon => location.Folder.Length > 0 ? "IconFolder" : location.Source is null ? "IconAssets" : "IconArchive";
+
+    public IReadOnlyList<FolderNode> Children => _children ??=
+        [.. library.GetFolders(location.Source, location.Folder).Select(name => new FolderNode(location.Child(name), library))];
+
+    public bool IsExpanded
+    {
+        get;
+        set
+        {
+            field = value;
+            PropertyChanged?.Invoke(this, new(nameof(IsExpanded)));
+        }
+    }
+
+    public bool IsSelected
+    {
+        get;
+        set
+        {
+            field = value;
+            PropertyChanged?.Invoke(this, new(nameof(IsSelected)));
+        }
+    }
+}
+
+/// <summary>Wiersz listy: folder (File równe null) albo plik.</summary>
+/// <param name="Detail">Folder pliku, tylko w wynikach szukania.</param>
+internal sealed record ResourceRow(ResourceLocation Location, ResourceFile? File, string? Detail)
+{
+    public string Name => File?.Name ?? Location.Name;
+    public string Icon => File is null ? "IconFolder" : ResourceText.Icon(File.Kind);
+    public string Kind => File is null ? "Folder" : ResourceText.Kind(File.Kind);
+    public string Source => File?.Winner.Source.Name ?? "";
+    public string Versions => File?.Versions.Count.ToString() ?? "";
+    public string Size => File is null ? "" : ResourceText.Size(File.Winner.Size);
+}
+
+/// <summary>Pozycja listy filtra. Równość zależy tylko od wartości, więc nowa liczba plików nie gubi wyboru.</summary>
+internal sealed class FilterOption(string label, object? value)
+{
+    public object? Value => value;
+    public override string ToString() => label;
+    public override bool Equals(object? other) => other is FilterOption option && Equals(option.Value, value);
+    public override int GetHashCode() => value?.GetHashCode() ?? 0;
+}
+
+internal sealed class FilterChoice(string anyLabel, Action changed) : INotifyPropertyChanged
+{
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public IReadOnlyList<FilterOption> Options { get; private set; } = [new(anyLabel, null)];
+
+    public FilterOption Selected
+    {
+        get;
+        set
+        {
+            // Lista rozwijana podaje null, gdy właśnie wymienia pozycje.
+            if (value is null || field.Equals(value))
+                return;
+            field = value;
+            PropertyChanged?.Invoke(this, new(null));
+            changed();
+        }
+    } = new(anyLabel, null);
+
+    public bool IsActive => Selected.Value is not null;
+
+    public void Clear() => Selected = Options[0];
+
+    public void Show<T>(IReadOnlyDictionary<T, int> counts, Func<T, string> label) where T : notnull
+    {
+        var options = counts
+            .Select(entry => (Text: label(entry.Key), entry.Key, entry.Value))
+            // Wybrana wartość zostaje na liście, nawet gdy nic już do niej nie pasuje.
+            .Concat(Selected.Value is T chosen && !counts.ContainsKey(chosen) ? [(label(chosen), chosen, 0)] : [])
+            .OrderBy(entry => entry.Text, StringComparer.CurrentCultureIgnoreCase)
+            .Select(entry => new FilterOption($"{entry.Text} ({entry.Value:N0})", entry.Key));
+        Options = [new(anyLabel, null), .. options];
+        PropertyChanged?.Invoke(this, new(nameof(Options)));
+    }
+}
+
+/// <summary>Stan przeglądarki: miejsce, historia, filtry, wynik i zaznaczenie.</summary>
+internal sealed class AssetsModel : INotifyPropertyChanged
+{
+    private readonly CoreSession _session;
+    private readonly Stack<ResourceLocation> _back = [];
+    private readonly Stack<ResourceLocation> _forward = [];
+    private IResourceLibrary? _library;
+    private CancellationTokenSource _searching = new();
+    private bool _quiet;
+    private string? _pathToSelect;
+
+    public AssetsModel(CoreSession session)
+    {
+        _session = session;
+        Kind = new("Rodzaj: wszystkie", Refresh);
+        Extension = new("Typ pliku: wszystkie", Refresh);
+        Winner = new("Źródło: wszystkie", Refresh);
+        Size = new("Rozmiar: dowolny", Refresh);
+        session.PropertyChanged += (_, _) => TakeLibrary();
+        TakeLibrary();
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public IReadOnlyList<FolderNode> Roots { get; private set; } = [];
+    public ResourceLocation Location { get; private set; } = new(null, "");
+    public IReadOnlyList<ResourceLocation> Crumbs => [.. Location.Path];
+    public bool CanGoBack => _back.Count > 0;
+    public bool CanGoForward => _forward.Count > 0;
+    public bool CanGoUp => Location.Parent is not null;
+
+    public FilterChoice Kind { get; }
+    public FilterChoice Extension { get; }
+    public FilterChoice Winner { get; }
+    public FilterChoice Size { get; }
+
+    public string Text
+    {
+        get;
+        set => Change(ref field, value);
+    } = "";
+
+    /// <summary>0: folder i podfoldery, 1: całe źródło.</summary>
+    public int Scope
+    {
+        get;
+        set => Change(ref field, value);
+    }
+
+    public bool ManyVersions
+    {
+        get;
+        set => Change(ref field, value);
+    }
+
+    public ResourceOrder Order { get; private set; }
+    public bool Descending { get; private set; }
+
+    public IReadOnlyList<ResourceRow> Rows { get; private set; } = [];
+    public string Status { get; private set; } = "";
+    public string? EmptyText { get; private set; }
+    public bool CanClear => CreateQuery().IsSearch;
+
+    public ResourceRow? Selected
+    {
+        get;
+        set
+        {
+            field = value;
+            Notify(nameof(Selected));
+            Notify(nameof(Details));
+            Notify(nameof(CanOpenSelected));
+        }
+    }
+
+    public bool CanOpenSelected => Selected is { } row && (row.File is null || CanClear);
+
+    public ResourceDetails Details => new(Selected, Location, _library);
+
+    public void GoTo(ResourceLocation location)
+    {
+        if (location == Location)
+            return;
+        _back.Push(Location);
+        _forward.Clear();
+        MoveTo(location);
+    }
+
+    public void GoBack() => Step(_back, _forward);
+
+    public void GoForward() => Step(_forward, _back);
+
+    public void GoUp()
+    {
+        if (Location.Parent is { } parent)
+            GoTo(parent);
+    }
+
+    /// <summary>Otwiera folder albo pokazuje znaleziony plik w jego folderze.</summary>
+    public void Open(ResourceRow row)
+    {
+        if (row.File is null)
+            GoTo(row.Location);
+        else if (CreateQuery().IsSearch)
+        {
+            _pathToSelect = row.File.Path;
+            var elsewhere = row.Location != Location;
+            ClearFilters(refresh: !elsewhere);
+            GoTo(row.Location);
+        }
+    }
+
+    public void ClearFilters() => ClearFilters(refresh: true);
+
+    public void SearchEverywhere() => Scope = 1;
+
+    public void Reload() => _session.RefreshGameFolder();
+
+    public void SortBy(ResourceOrder order)
+    {
+        Descending = order == Order && !Descending;
+        Order = order;
+        Notify(nameof(Order));
+        Refresh();
+    }
+
+    private void ClearFilters(bool refresh)
+    {
+        _quiet = true;
+        Text = "";
+        Scope = 0;
+        ManyVersions = false;
+        Kind.Clear();
+        Extension.Clear();
+        Winner.Clear();
+        Size.Clear();
+        _quiet = false;
+        if (refresh)
+            Refresh();
+    }
+
+    private void Step(Stack<ResourceLocation> from, Stack<ResourceLocation> to)
+    {
+        if (!from.TryPop(out var location))
+            return;
+        to.Push(Location);
+        MoveTo(location);
+    }
+
+    private void MoveTo(ResourceLocation location)
+    {
+        Location = location;
+        SelectInTree();
+        Notify(null);
+        Refresh();
+    }
+
+    private void TakeLibrary()
+    {
+        if (_library == _session.Library && _library is not null)
+            return;
+        _library = _session.Library;
+        // Nowy spis ma nowe źródła, także przy tej samej grze. Zostajemy w tym samym folderze, jeśli nadal istnieje.
+        ResourceSource? FindSource(ResourceSource? old) => _library?.Sources.FirstOrDefault(source => source == old);
+        var stays = _library is not null && Exists(Location);
+        if (_library is not null)
+        {
+            if (!stays)
+                Location = new(FindSource(Location.Source), "");
+            Keep(_back);
+            Keep(_forward);
+        }
+        Roots = _library is null ? [] :
+            [.. _library.Sources.Prepend<ResourceSource?>(null).Select(source => new FolderNode(new(source, ""), _library))];
+        if (Roots.Count > 0)
+            Roots[0].IsExpanded = true;
+        SelectInTree();
+        Notify(null);
+        Refresh();
+    }
+
+    private bool Exists(ResourceLocation location) =>
+        (location.Source is null || _library!.Sources.Contains(location.Source))
+        && (location.Parent is not { } parent
+            || _library!.GetFolders(parent.Source, parent.Folder).Contains(location.Name, StringComparer.OrdinalIgnoreCase));
+
+    private void Keep(Stack<ResourceLocation> history)
+    {
+        ResourceLocation[] existing = [.. history.Reverse().Where(Exists)];
+        history.Clear();
+        foreach (var location in existing)
+            history.Push(location);
+    }
+
+    private void SelectInTree()
+    {
+        var node = Roots.FirstOrDefault(root => root.Location.Source == Location.Source);
+        foreach (var step in Location.Path.Skip(1))
+        {
+            if (node is null)
+                return;
+            node.IsExpanded = true;
+            node = node.Children.FirstOrDefault(child => child.Name.Equals(step.Name, StringComparison.OrdinalIgnoreCase));
+        }
+        if (node is not null)
+            node.IsSelected = true;
+    }
+
+    private ResourceQuery CreateQuery() => new()
+    {
+        Source = Location.Source,
+        Folder = Location.Folder,
+        WholeSource = Scope == 1,
+        Text = Text,
+        Kind = (ResourceKind?)Kind.Selected.Value,
+        Extension = (string?)Extension.Selected.Value,
+        Winner = (ResourceSource?)Winner.Selected.Value,
+        Size = (ResourceSize?)Size.Selected.Value,
+        ManyVersions = ManyVersions,
+        Order = Order,
+        Descending = Descending,
+    };
+
+    /// <summary>Szuka w tle. Nowsze zapytanie zastępuje poprzednie, a do tego czasu widać stary wynik.</summary>
+    private async void Refresh()
+    {
+        if (_quiet)
+            return;
+        _searching.Cancel();
+        _searching = new();
+        var cancellation = _searching.Token;
+        if (_library is not { } library)
+        {
+            Rows = [];
+            Selected = null;
+            (Status, EmptyText) = ("", _session.IsLibraryLoading ? "Wczytywanie spisu plików…" : "Nie udało się odczytać plików gry.");
+            Notify(null);
+            return;
+        }
+
+        var (query, location) = (CreateQuery(), Location);
+        ResourceResult result;
+        ResourceRow[] rows;
+        try
+        {
+            (result, rows) = await Task.Run(() =>
+            {
+                var found = library.Find(query, cancellation);
+                return (found, CreateRows(found, query, location));
+            }, cancellation);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        if (cancellation.IsCancellationRequested)
+            return;
+
+        var selectedPath = _pathToSelect ?? Selected?.File?.Path;
+        _pathToSelect = null;
+        Rows = rows;
+        Selected = selectedPath is null ? null : rows.FirstOrDefault(row => row.File?.Path == selectedPath);
+        Kind.Show(result.Kinds, ResourceText.Kind);
+        Extension.Show(result.Extensions, ResourceText.Extension);
+        Winner.Show(result.Winners, source => source.Name);
+        Size.Show(result.Sizes, ResourceText.SizeRange);
+        Status = query.IsSearch
+            ? $"Znaleziono {ResourceText.Files(result.Files.Count)} z {result.SearchedCount:N0} {Where(query, location)}"
+            : string.Join(", ", new[]
+            {
+                result.Folders.Count > 0 ? ResourceText.Folders(result.Folders.Count) : null,
+                ResourceText.Files(result.Files.Count),
+            }.OfType<string>());
+        EmptyText = rows.Length > 0 ? null : query.IsSearch ? "Nic nie pasuje do wyszukiwania i filtrów." : "Ten folder jest pusty.";
+        Notify(null);
+    }
+
+    private static string Where(ResourceQuery query, ResourceLocation location) =>
+        query.WholeSource || location.Folder.Length == 0
+            ? location.Source is null ? "w całej grze" : $"w źródle {location.Source.Name}"
+            : "w tym folderze i podfolderach";
+
+    private static ResourceRow[] CreateRows(ResourceResult result, ResourceQuery query, ResourceLocation location) =>
+    [
+        .. result.Folders.Select(name => new ResourceRow(location.Child(name), null, null)),
+        .. result.Files.Select(file => query.IsSearch
+            ? new ResourceRow(new(location.Source, file.Folder), file, file.Folder)
+            : new ResourceRow(location, file, null)),
+    ];
+
+    private void Change<T>(ref T field, T value, [CallerMemberName] string name = "")
+    {
+        if (EqualityComparer<T>.Default.Equals(field, value))
+            return;
+        field = value;
+        Notify(name);
+        Refresh();
+    }
+
+    private void Notify(string? name) => PropertyChanged?.Invoke(this, new(name)); // null: wszystkie właściwości
+}
+
+/// <summary>Treść inspektora dla zaznaczonego wiersza albo bieżącego folderu.</summary>
+internal sealed class ResourceDetails(ResourceRow? row, ResourceLocation location, IResourceLibrary? library)
+{
+    private readonly ResourceLocation _folder = row?.Location ?? location;
+
+    public bool IsFile => row?.File is not null;
+    public string Name => row?.Name ?? location.Name;
+    public string Kind => row?.Kind ?? (location.Folder.Length > 0 ? "Folder" : location.Source is null ? "Wszystkie źródła razem" : "Źródło");
+    public string? Path => row?.File?.Path ?? (_folder.Folder.Length > 0 ? _folder.Folder : _folder.Source?.Path);
+
+    public string? FolderContent => IsFile || library is null ? null
+        : $"{ResourceText.Files(library.Find(new() { Source = _folder.Source, Folder = _folder.Folder }).SearchedCount)} razem z podfolderami";
+
+    public object[] Versions => row?.File is not { } file ? [] :
+    [
+        .. file.Versions.Select((version, index) => new
+        {
+            version.Source.Name,
+            IsWinner = index == 0,
+            Info = $"{version.Modified?.ToString("d MMM yyyy, HH:mm:ss") ?? "bez daty"}, {ResourceText.Size(version.Size)}",
+        }),
+    ];
+
+    // H5-Render: docs/engine/02-files.md, sekcja 3 i tabela rang.
+    public string? Reason => row?.File?.Versions switch
+    {
+        null => null,
+        { Count: 1 } => "To jedyna wersja tego pliku.",
+        var versions when versions[0].DosTime == versions[1].DosTime => "Daty są równe. Wygrywa wersja, którą gra wczytuje wcześniej.",
+        _ => "Wygrywa najnowsza data.",
+    };
+}

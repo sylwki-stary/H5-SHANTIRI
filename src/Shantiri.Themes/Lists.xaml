@@ -14,7 +14,8 @@
         <ControlTemplate TargetType="ListBox">
           <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
                   BorderThickness="{TemplateBinding BorderThickness}">
-            <ScrollViewer Focusable="False" Padding="{TemplateBinding Padding}">
+            <ScrollViewer Focusable="False" Padding="{TemplateBinding Padding}"
+                          CanContentScroll="{TemplateBinding ScrollViewer.CanContentScroll}">
               <ItemsPresenter />
             </ScrollViewer>
           </Border>
@@ -63,7 +64,8 @@
         <ControlTemplate TargetType="ListView">
           <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
                   BorderThickness="{TemplateBinding BorderThickness}">
-            <ScrollViewer Style="{DynamicResource {x:Static GridView.GridViewScrollViewerStyleKey}}" Focusable="False" Padding="{TemplateBinding Padding}">
+            <ScrollViewer Style="{DynamicResource {x:Static GridView.GridViewScrollViewerStyleKey}}" Focusable="False" Padding="{TemplateBinding Padding}"
+                          CanContentScroll="{TemplateBinding ScrollViewer.CanContentScroll}">
               <ItemsPresenter />
             </ScrollViewer>
           </Border>
@@ -138,15 +140,16 @@
     <Setter Property="Foreground" Value="{DynamicResource PrimaryText}" />
     <Setter Property="BorderThickness" Value="0" />
     <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-    <Setter Property="VirtualizingPanel.IsVirtualizing" Value="True" />
-    <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling" />
-    <Setter Property="ScrollViewer.CanContentScroll" Value="True" />
+    <!-- Drzewo tworzy tylko rozwinięte gałęzie. Bez wirtualizacji przewija się płynnie i da się w nim pokazać dowolny folder. -->
+    <Setter Property="VirtualizingPanel.IsVirtualizing" Value="False" />
+    <Setter Property="ScrollViewer.CanContentScroll" Value="False" />
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="TreeView">
           <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
                   BorderThickness="{TemplateBinding BorderThickness}">
-            <ScrollViewer Focusable="False" Padding="{TemplateBinding Padding}">
+            <ScrollViewer Focusable="False" Padding="{TemplateBinding Padding}"
+                          CanContentScroll="{TemplateBinding ScrollViewer.CanContentScroll}">
               <ItemsPresenter />
             </ScrollViewer>
           </Border>
