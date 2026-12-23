@@ -1,6 +1,22 @@
+<!-- Tylko kolory. Motyw jasny będzie drugim plikiem z tymi samymi kluczami. -->
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <SolidColorBrush x:Key="WindowBackground" Color="#1E1F22" />
+  <SolidColorBrush x:Key="PanelBackground" Color="#26282C" />
+  <SolidColorBrush x:Key="FrameBackground" Color="#17181A" />
+  <SolidColorBrush x:Key="Line" Color="#3D4046" />
   <SolidColorBrush x:Key="PrimaryText" Color="#E6E6E6" />
-  <SolidColorBrush x:Key="SecondaryText" Color="#A0A3A8" />
+  <SolidColorBrush x:Key="SecondaryText" Color="#ADB1B7" />
+  <SolidColorBrush x:Key="Accent" Color="#8FBCE8" />
+  <SolidColorBrush x:Key="AccentHover" Color="#B5D4F2" />
+  <SolidColorBrush x:Key="AccentText" Color="#12181E" />
+  <SolidColorBrush x:Key="Selection" Color="#33414F" />
+  <SolidColorBrush x:Key="Hover" Color="#303338" />
+  <SolidColorBrush x:Key="ButtonBackground" Color="#33363B" />
+  <SolidColorBrush x:Key="ButtonHover" Color="#3E4248" />
+  <SolidColorBrush x:Key="ButtonBorder" Color="#4A4E55" />
+  <SolidColorBrush x:Key="FieldBorder" Color="#5A5F67" />
+  <SolidColorBrush x:Key="SuccessText" Color="#8CCB9B" />
+  <SolidColorBrush x:Key="WarningText" Color="#E8BC6E" />
+  <SolidColorBrush x:Key="ErrorText" Color="#F29488" />
 </ResourceDictionary>

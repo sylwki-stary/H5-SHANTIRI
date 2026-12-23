@@ -1,0 +1,35 @@
+<!-- Układ z makiety. Puste panele wypełnia etap 3a z docs/PLAN.md. -->
+<UserControl x:Class="Shantiri.GUI.Views.AssetsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="1" />
+      <RowDefinition />
+    </Grid.RowDefinitions>
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="270" MinWidth="160" />
+      <ColumnDefinition Width="4" />
+      <ColumnDefinition MinWidth="280" />
+      <ColumnDefinition Width="4" />
+      <ColumnDefinition Width="320" MinWidth="200" />
+    </Grid.ColumnDefinitions>
+    <HeaderedContentControl Grid.ColumnSpan="5" Header="Ścieżka, wyszukiwanie i filtry" Style="{DynamicResource Panel}">
+      <TextBlock Text="Pasek ścieżki, szukanie i zestaw filtrów. Etap 3a." Style="{DynamicResource Secondary}" />
+    </HeaderedContentControl>
+    <Border Grid.Row="1" Grid.ColumnSpan="5" Background="{DynamicResource Line}" />
+    <HeaderedContentControl Grid.Row="2" Header="Foldery" Style="{DynamicResource Panel}">
+      <TextBlock Text="Drzewo folderów z archiwów gry i modów. Etap 3a." Style="{DynamicResource Secondary}" />
+    </HeaderedContentControl>
+    <GridSplitter Grid.Row="2" Grid.Column="1" />
+    <HeaderedContentControl Grid.Row="2" Grid.Column="2" Header="Zawartość" Style="{DynamicResource Panel}"
+                            Background="{DynamicResource WindowBackground}">
+      <TextBlock Text="Pliki i podfoldery wybranego folderu albo wyniki szukania. Etap 3a." Style="{DynamicResource Secondary}" />
+    </HeaderedContentControl>
+    <GridSplitter Grid.Row="2" Grid.Column="3" />
+    <HeaderedContentControl Grid.Row="2" Grid.Column="4" Header="Inspektor" Style="{DynamicResource Panel}">
+      <TextBlock Text="Pochodzenie pliku, jego wersje i powód, dla którego jedna wygrywa. Etap 3a." Style="{DynamicResource Secondary}" />
+    </HeaderedContentControl>
+  </Grid>
+</UserControl>

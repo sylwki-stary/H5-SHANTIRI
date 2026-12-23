@@ -1,0 +1,9 @@
+<!-- Ikony konturowe w polu 24 x 24. -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Geometry x:Key="IconStart">M3,12 L12,4 l9,8 M6,10 v10 h12 V10 M10,20 v-6 h4 v6</Geometry>
+  <Geometry x:Key="IconAssets">M3,6 h7 l2,2 h9 v11 H3 z</Geometry>
+  <Geometry x:Key="IconObject">M12,3 l8,4.5 v9 L12,21 l-8,-4.5 v-9 z M4,7.5 l8,4.5 l8,-4.5 M12,12 v9</Geometry>
+  <Geometry x:Key="IconDesigner">M3,12 h8 v8 H3 z M13,12 h8 v8 h-8 z M8,4 h8 v8 H8 z</Geometry>
+  <Geometry x:Key="IconSettings">M4,7 h9 M19,7 h1 M4,17 h1 M11,17 h9 M13,7 a3,3 0 1 0 6,0 a3,3 0 1 0 -6,0 M5,17 a3,3 0 1 0 6,0 a3,3 0 1 0 -6,0</Geometry>
+</ResourceDictionary>

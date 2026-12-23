@@ -1,0 +1,8 @@
+<!-- Jedyny plik, który wczytują okna. Zmiana motywu to zmiana pierwszego słownika. -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
+  <ResourceDictionary.MergedDictionaries>
+    <ResourceDictionary Source="/Shantiri.Themes;component/Dark.xaml" />
+    <ResourceDictionary Source="/Shantiri.Themes;component/Icons.xaml" />
+    <ResourceDictionary Source="/Shantiri.Themes;component/Controls.xaml" />
+  </ResourceDictionary.MergedDictionaries>
+</ResourceDictionary>

@@ -1,0 +1,177 @@
+<!-- Style kontrolek. Kolory przez DynamicResource, żeby motyw dało się podmienić. -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Style x:Key="FocusFrame" TargetType="Control">
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate>
+          <Rectangle Margin="-2" Stroke="{DynamicResource Accent}" StrokeThickness="2" RadiusX="4" RadiusY="4" />
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key="FocusFrameInside" TargetType="Control">
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate>
+          <Rectangle Margin="1" Stroke="{DynamicResource Accent}" StrokeThickness="2" />
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style x:Key="Heading" TargetType="TextBlock">
+    <Setter Property="FontSize" Value="20" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style x:Key="SectionHeading" TargetType="TextBlock">
+    <Setter Property="FontSize" Value="16" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Margin" Value="0,0,0,8" />
+  </Style>
+  <Style x:Key="Secondary" TargetType="TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource SecondaryText}" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+  </Style>
+
+  <ControlTemplate x:Key="ButtonTemplate" TargetType="ButtonBase">
+    <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+            BorderThickness="1" CornerRadius="4" Padding="{TemplateBinding Padding}">
+      <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+    </Border>
+  </ControlTemplate>
+  <Style TargetType="Button">
+    <Setter Property="Background" Value="{DynamicResource ButtonBackground}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource ButtonBorder}" />
+    <Setter Property="Foreground" Value="{DynamicResource PrimaryText}" />
+    <Setter Property="Padding" Value="12,4" />
+    <Setter Property="MinHeight" Value="30" />
+    <Setter Property="FocusVisualStyle" Value="{StaticResource FocusFrame}" />
+    <Setter Property="Template" Value="{StaticResource ButtonTemplate}" />
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter Property="Background" Value="{DynamicResource ButtonHover}" />
+      </Trigger>
+      <Trigger Property="IsEnabled" Value="False">
+        <Setter Property="Opacity" Value="0.5" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+  <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+    <Setter Property="Background" Value="{DynamicResource Accent}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+    <Setter Property="Foreground" Value="{DynamicResource AccentText}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter Property="Background" Value="{DynamicResource AccentHover}" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+  <Style TargetType="ToggleButton">
+    <Setter Property="Background" Value="{DynamicResource ButtonBackground}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource ButtonBorder}" />
+    <Setter Property="Foreground" Value="{DynamicResource PrimaryText}" />
+    <Setter Property="Padding" Value="12,2" />
+    <Setter Property="FocusVisualStyle" Value="{StaticResource FocusFrame}" />
+    <Setter Property="Template" Value="{StaticResource ButtonTemplate}" />
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter Property="Background" Value="{DynamicResource ButtonHover}" />
+      </Trigger>
+      <Trigger Property="IsChecked" Value="True">
+        <Setter Property="Background" Value="{DynamicResource Selection}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+
+  <!-- Pozycja nawigacji: Tag to ikona, Content to nazwa. -->
+  <Style x:Key="NavigationItem" TargetType="RadioButton">
+    <Setter Property="Foreground" Value="{DynamicResource SecondaryText}" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="FocusVisualStyle" Value="{StaticResource FocusFrameInside}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="RadioButton">
+          <Border x:Name="Frame" Background="Transparent" Padding="4,10">
+            <StackPanel>
+              <Viewbox Width="22" Height="22">
+                <Canvas Width="24" Height="24">
+                  <Path Data="{TemplateBinding Tag}" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.6"
+                        StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                </Canvas>
+              </Viewbox>
+              <ContentPresenter HorizontalAlignment="Center" Margin="0,4,0,0" />
+            </StackPanel>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter Property="Foreground" Value="{DynamicResource PrimaryText}" />
+            </Trigger>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter Property="Foreground" Value="{DynamicResource PrimaryText}" />
+              <Setter TargetName="Frame" Property="Background" Value="{DynamicResource Selection}" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style TargetType="TextBox">
+    <Setter Property="Background" Value="{DynamicResource FrameBackground}" />
+    <Setter Property="Foreground" Value="{DynamicResource PrimaryText}" />
+    <Setter Property="CaretBrush" Value="{DynamicResource PrimaryText}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="TextBox">
+          <Border x:Name="Frame" Background="{TemplateBinding Background}" BorderBrush="{DynamicResource FieldBorder}"
+                  BorderThickness="1" CornerRadius="4" Padding="6,4" MinHeight="30">
+            <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center" />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource Accent}" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style x:Key="Card" TargetType="Border">
+    <Setter Property="Background" Value="{DynamicResource PanelBackground}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="16" />
+  </Style>
+  <Style x:Key="Metric" TargetType="TextBlock">
+    <Setter Property="FontSize" Value="32" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+
+  <!-- Panel widoku: nagłówek i treść. Szerokość ustala widok, a użytkownik zmienia ją rozdzielaczem. -->
+  <Style x:Key="Panel" TargetType="HeaderedContentControl">
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="Background" Value="{DynamicResource PanelBackground}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="HeaderedContentControl">
+          <DockPanel Background="{TemplateBinding Background}">
+            <ContentPresenter DockPanel.Dock="Top" ContentSource="Header" Margin="12,10,12,6"
+                              TextElement.FontWeight="SemiBold" />
+            <ContentPresenter Margin="12,0,12,12" />
+          </DockPanel>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style TargetType="GridSplitter">
+    <Setter Property="Background" Value="{DynamicResource Line}" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="VerticalAlignment" Value="Stretch" />
+    <Setter Property="FocusVisualStyle" Value="{StaticResource FocusFrame}" />
+  </Style>
+</ResourceDictionary>

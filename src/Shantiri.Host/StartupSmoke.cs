@@ -1,0 +1,64 @@
+using System.Diagnostics;
+using System.IO;
+using System.Windows;
+using System.Windows.Threading;
+using Shantiri.Core;
+using Shantiri.GUI;
+
+namespace Shantiri.Host;
+
+/// <summary>
+/// Test startu z TEST_SHANTIRI.cmd: otwiera okno i każdy widok, bez folderu gry i z pustym folderem utworzonym na próbę.
+/// Znacznik powstaje tylko wtedy, gdy wszystko się wczytało. Ustawień użytkownika test nie czyta ani nie zmienia.
+/// </summary>
+internal static class StartupSmoke
+{
+    public static void Run(Application app, Func<string, CoreSession> createSession, string marker)
+    {
+        var work = marker + ".work";
+        if (Directory.Exists(work))
+            Directory.Delete(work, recursive: true);
+        var game = Path.Combine(work, "game");
+        Directory.CreateDirectory(Path.Combine(game, "data"));
+        File.WriteAllBytes(Path.Combine(game, "data", "empty.pak"), []);
+
+        // Błędne powiązanie w XAML nie zgłasza wyjątku, tylko wpis w śladzie WPF.
+        var errors = new StringWriter();
+        PresentationTraceSources.Refresh();
+        PresentationTraceSources.DataBindingSource.Switch.Level = SourceLevels.Error;
+        PresentationTraceSources.DataBindingSource.Listeners.Add(new TextWriterTraceListener(errors));
+
+        var session = createSession(Path.Combine(work, "Data"));
+        var window = new MainWindow(session);
+        window.Loaded += async (_, _) =>
+        {
+            try
+            {
+                await VisitAllViews(window);
+                session.SetGameFolder(game);
+                await VisitAllViews(window);
+            }
+            catch (Exception e)
+            {
+                errors.WriteLine(e);
+            }
+
+            var passed = errors.ToString().Length == 0;
+            if (passed)
+                File.WriteAllText(marker, "SHANTIRI_STARTUP_PASS");
+            else
+                File.WriteAllText(marker + ".errors.txt", errors.ToString());
+            app.Shutdown(passed ? 0 : 1);
+        };
+        window.Show();
+    }
+
+    private static async Task VisitAllViews(MainWindow window)
+    {
+        foreach (var view in ViewCatalog.All)
+        {
+            window.Shell.Navigate(view.Id);
+            await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+        }
+    }
+}

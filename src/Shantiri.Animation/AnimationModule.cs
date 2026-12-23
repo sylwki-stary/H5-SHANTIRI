@@ -10,4 +10,8 @@ public sealed class AnimationModule : IShantiriModule
     [
         "07-animation.md",
     ];
+    public IReadOnlyList<ModuleFeature> Features { get; } =
+    [
+        new("Odtwarzanie animacji", "4b"),
+    ];
 }
