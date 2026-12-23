@@ -13,7 +13,7 @@ public sealed class RenderModule : IShantiriModule
     ];
     public IReadOnlyList<ModuleFeature> Features { get; } =
     [
-        new("Podgląd 3D", "4a"),
+        new("Podgląd 3D", "4a", IsReady: true),
         new("Efekty w podglądzie", "4c"),
     ];
 }

@@ -53,6 +53,16 @@ public sealed class ContentTests
         Assert.Equal((width, height), (texture.Image.Width, texture.Image.Height));
     }
 
+    [Theory]
+    [InlineData("DXT1", 3)]
+    [InlineData(null, 5)]
+    public void Model_uses_only_the_levels_that_the_game_uses(string? code, int expected)
+    {
+        var file = code is null ? Dds(32, 32, 6, 32, 0xFF00, new byte[1365 * 4]) : Dds(32, 32, 6, code, new byte[87 * 8]);
+
+        Assert.Equal(Enumerable.Range(0, expected).Select(level => 32 >> level), DdsReader.ReadLevels(file).Select(level => level.Width));
+    }
+
     [Fact]
     public void Truncated_texture_keeps_the_complete_levels()
     {
@@ -65,16 +75,30 @@ public sealed class ContentTests
     {
         var part = Block(1, [
             .. Vector(2, 2, [.. Floats(1, 2, 3), .. Floats(-1, 5, 0)]),
-            .. Vector(3, 3, new byte[60]),
+            // UV 1 i -0,5, druga para 0,5 i 0, normalna wzdłuż Y: bajty z, y, x.
+            .. Vector(3, 3, [.. new byte[20], 0, 8, 0, 0xFC, 0, 4, 0, 0, 128, 255, 128, 0, .. new byte[8], .. new byte[20]]),
             .. Vector(4, 2, new byte[48]),
-            .. Vector(7, 1, new byte[6])]);
+            .. Vector(5, 3, [0, 0, 1, 0, 0, 0]),
+            .. Vector(7, 1, [0, 0, 1, 0, 2, 0]),
+            .. Block(8, [.. Block(2, [1, 0, 0, 0]), .. Block(1, [.. Block(2, [0xD, 0, 0, 0]), .. Vector(3, 3, [.. new byte[4], 1, 2, 3, 4, .. new byte[4]])])])]);
         var file = Envelope(Block(2, [.. Block(2, [2, 0, 0, 0]), .. Block(1, part), .. Block(1, [.. part, .. part])]));
 
         var geometry = GeometryReader.Read(file);
 
         Assert.Equal([1, 2], geometry.Meshes.Select(mesh => mesh.Parts.Count));
-        Assert.Equal(new MeshPart(3, 1, true), geometry.Meshes[0].Parts[0]);
         Assert.Equal((new Vector3(-1, 2, 0), new Vector3(1, 5, 3)), (geometry.Min, geometry.Max));
+        var first = geometry.Meshes[0].Parts[0];
+        Assert.True(first.IsSkinned);
+        Assert.Equal([0, 1, 2], first.Indices);
+        Assert.Equal(new(new(-1, 5, 0), Vector3.UnitY, new(1, -0.5f), new(0.5f, 0), 0x04030201), first.Vertices[1]);
+    }
+
+    [Fact]
+    public void Triangles_have_to_point_at_existing_vertices()
+    {
+        var part = Block(1, [
+            .. Vector(2, 1, new byte[12]), .. Vector(3, 1, new byte[20]), .. Vector(5, 1, new byte[2]), .. Vector(7, 1, [0, 0, 0, 0, 1, 0])]);
+        Assert.Throws<InvalidDataException>(() => GeometryReader.Read(Envelope(Block(2, Block(1, part)))));
     }
 
     [Fact]
@@ -168,7 +192,7 @@ public sealed class ContentTests
     private static byte[] Dds(int width, int height, int mips, string code, byte[] data) =>
         Dds(width, height, mips, 4, BitConverter.ToInt32(Encoding.ASCII.GetBytes(code)), 0, 0, data);
 
-    private static byte[] Dds(int width, int height, int mips, int bits, int green, byte[] data) =>
+    internal static byte[] Dds(int width, int height, int mips, int bits, int green, byte[] data) =>
         Dds(width, height, mips, 0x41, 0, bits, green, data);
 
     private static byte[] Dds(int width, int height, int mips, int flags, int code, int bits, int green, byte[] data)
@@ -180,15 +204,15 @@ public sealed class ContentTests
         return [.. header, .. data];
     }
 
-    private static byte[] Envelope(byte[] root) => [.. Block(4, [4, 0, 0, 0]), .. Block(1, root), .. Block(0, []), .. Block(2, [])];
+    internal static byte[] Envelope(byte[] root) => [.. Block(4, [4, 0, 0, 0]), .. Block(1, root), .. Block(0, []), .. Block(2, [])];
 
-    private static byte[] Block(byte tag, byte[] data) => data.Length < 128
+    internal static byte[] Block(byte tag, byte[] data) => data.Length < 128
         ? [tag, (byte)(data.Length * 2), .. data]
         : [tag, .. BitConverter.GetBytes(data.Length * 2 | 1), .. data];
 
-    private static byte[] Vector(byte tag, int count, byte[] data) => Block(tag, [.. Block(1, BitConverter.GetBytes(count)), .. Block(2, data)]);
+    internal static byte[] Vector(byte tag, int count, byte[] data) => Block(tag, [.. Block(1, BitConverter.GetBytes(count)), .. Block(2, data)]);
 
-    private static byte[] Floats(params float[] values) => [.. values.SelectMany(BitConverter.GetBytes)];
+    internal static byte[] Floats(params float[] values) => [.. values.SelectMany(BitConverter.GetBytes)];
 
     /// <summary>Plik Granny z jedną niespakowaną sekcją. Korzeń zaczyna się od zera.</summary>
     private sealed class GrannyFile

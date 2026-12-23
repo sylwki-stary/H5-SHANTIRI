@@ -1,0 +1,235 @@
+using System.Numerics;
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Shantiri.Core;
+
+namespace Shantiri.GUI.Views;
+
+/// <summary>
+/// Podgląd modelu. Lewy przycisk myszy obraca, prawy przesuwa, kółko zbliża, a dwuklik wraca do początku.
+/// To samo robią strzałki, strzałki z klawiszem Shift, plus i minus oraz Home.
+/// Rysuje tylko wtedy, gdy coś się zmieni, i poza wątkiem okna.
+/// </summary>
+public sealed class ModelViewport : FrameworkElement
+{
+    // H5-Render: docs/pseudocode/camera.md. Kąt 35 stopni gra daje kamerom modeli i scen.
+    private const float FieldOfView = 35;
+    private const float StartYaw = 30, StartPitch = -15;
+    private const float DegreesPerPixel = 0.5f, KeyStep = 10, ZoomStep = 1.15f;
+    private const float MaxPitch = 89, MaxZoom = 40, MinZoom = 0.2f;
+
+    public static readonly DependencyProperty RendererProperty = Register<IModelRenderer>(nameof(Renderer), view => view.Redraw());
+    public static readonly DependencyProperty LightProperty = Register<SceneLight>(nameof(Light), view => view.Redraw());
+    public static readonly DependencyProperty ModelProperty = Register<ModelContent>(nameof(Model), view => view.ResetCamera());
+    public static readonly DependencyProperty BackgroundProperty = Register<SolidColorBrush>(nameof(Background), view => view.Redraw());
+    private static readonly DependencyPropertyKey ProblemKey = DependencyProperty.RegisterReadOnly(
+        nameof(Problem), typeof(string), typeof(ModelViewport), new(""));
+    public static readonly DependencyProperty ProblemProperty = ProblemKey.DependencyProperty;
+
+    private float _yaw = StartYaw, _pitch = StartPitch, _zoom = 1;
+    private Vector3 _target;
+    private Point _mouse;
+    private WriteableBitmap? _image;
+    private bool _isDrawing, _isOutdated;
+
+    public ModelViewport()
+    {
+        (Focusable, ClipToBounds, Cursor) = (true, true, Cursors.SizeAll);
+        SizeChanged += (_, _) => Redraw();
+        IsVisibleChanged += (_, _) => Redraw();
+    }
+
+    public IModelRenderer? Renderer { get => (IModelRenderer?)GetValue(RendererProperty); set => SetValue(RendererProperty, value); }
+    public SceneLight? Light { get => (SceneLight?)GetValue(LightProperty); set => SetValue(LightProperty, value); }
+    public ModelContent? Model { get => (ModelContent?)GetValue(ModelProperty); set => SetValue(ModelProperty, value); }
+    public SolidColorBrush? Background { get => (SolidColorBrush?)GetValue(BackgroundProperty); set => SetValue(BackgroundProperty, value); }
+
+    /// <summary>Dlaczego nie udało się narysować modelu. Puste, gdy wszystko działa.</summary>
+    public string Problem => (string)GetValue(ProblemProperty);
+
+    /// <summary>Czy widać narysowany model.</summary>
+    public bool HasImage => _image is not null;
+
+    public void ResetCamera()
+    {
+        (_yaw, _pitch, _zoom) = (StartYaw, StartPitch, 1);
+        _target = Model is { } model ? (model.Min + model.Max) / 2 : default;
+        Redraw();
+    }
+
+    protected override void OnRender(DrawingContext context)
+    {
+        // Tło jest potrzebne także po to, żeby mysz działała poza modelem.
+        context.DrawRectangle(Background, null, new(RenderSize));
+        if (_image is not null)
+            context.DrawImage(_image, new(RenderSize));
+    }
+
+    protected override void OnMouseDown(MouseButtonEventArgs e)
+    {
+        Focus();
+        if (e.ClickCount == 2 && e.ChangedButton == MouseButton.Left)
+            ResetCamera();
+        _mouse = e.GetPosition(this);
+        CaptureMouse();
+        e.Handled = true;
+    }
+
+    protected override void OnMouseUp(MouseButtonEventArgs e)
+    {
+        if (e.LeftButton == MouseButtonState.Released && e.RightButton == MouseButtonState.Released)
+            ReleaseMouseCapture();
+        e.Handled = true;
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        if (!IsMouseCaptured)
+            return;
+        var position = e.GetPosition(this);
+        var (x, y) = ((float)(position.X - _mouse.X), (float)(position.Y - _mouse.Y));
+        _mouse = position;
+        if (e.RightButton == MouseButtonState.Pressed)
+            Move(x, y);
+        else if (e.LeftButton == MouseButtonState.Pressed)
+            Turn(-x * DegreesPerPixel, -y * DegreesPerPixel);
+    }
+
+    protected override void OnMouseWheel(MouseWheelEventArgs e)
+    {
+        Zoom(e.Delta / 120f);
+        e.Handled = true;
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        var moves = Keyboard.Modifiers == ModifierKeys.Shift;
+        var (x, y) = e.Key switch
+        {
+            Key.Left => (-KeyStep, 0f),
+            Key.Right => (KeyStep, 0f),
+            Key.Up => (0f, -KeyStep),
+            Key.Down => (0f, KeyStep),
+            _ => (0f, 0f),
+        };
+        if (x != 0 || y != 0)
+        {
+            if (moves)
+                Move(x, y);
+            else
+                Turn(-x, -y);
+        }
+        else if (e.Key is Key.Add or Key.OemPlus)
+            Zoom(1);
+        else if (e.Key is Key.Subtract or Key.OemMinus)
+            Zoom(-1);
+        else if (e.Key == Key.Home)
+            ResetCamera();
+        else
+            return;
+        e.Handled = true;
+    }
+
+    private void Turn(float yaw, float pitch)
+    {
+        _yaw = (_yaw + yaw) % 360;
+        _pitch = Math.Clamp(_pitch + pitch, -MaxPitch, MaxPitch);
+        Redraw();
+    }
+
+    /// <summary>Przesuwa model o tyle pikseli, w płaszczyźnie obrazu.</summary>
+    private void Move(float x, float y)
+    {
+        if (ActualHeight < 1)
+            return;
+        var unitsPerPixel = 2 * FindDistance() * MathF.Tan(FieldOfView * MathF.PI / 360) / (float)ActualHeight;
+        var (yawSin, yawCos) = MathF.SinCos(_yaw * MathF.PI / 180);
+        var (pitchSin, pitchCos) = MathF.SinCos(_pitch * MathF.PI / 180);
+        var right = new Vector3(yawCos, yawSin, 0);
+        var up = new Vector3(yawSin * pitchSin, -yawCos * pitchSin, pitchCos);
+        _target += (up * y - right * x) * unitsPerPixel;
+        Redraw();
+    }
+
+    private void Zoom(float steps)
+    {
+        _zoom = Math.Clamp(_zoom * MathF.Pow(ZoomStep, steps), MinZoom, MaxZoom);
+        Redraw();
+    }
+
+    /// <summary>Odległość, z której cały model mieści się w obrazie, podzielona przez przybliżenie.</summary>
+    private float FindDistance()
+    {
+        var radius = Model is { } model ? Math.Max(Vector3.Distance(model.Min, model.Max) / 2, 0.001f) : 1;
+        var half = MathF.Tan(FieldOfView * MathF.PI / 360) * (float)Math.Min(1, ActualWidth / Math.Max(1, ActualHeight));
+        return radius / MathF.Sin(MathF.Atan(half)) / _zoom;
+    }
+
+    private async void Redraw()
+    {
+        // Podczas rysowania liczy się tylko to, że trzeba je powtórzyć z najnowszym ustawieniem.
+        _isOutdated = true;
+        if (_isDrawing)
+            return;
+        _isDrawing = true;
+        try
+        {
+            while (_isOutdated)
+            {
+                _isOutdated = false;
+                await DrawAsync();
+            }
+        }
+        finally
+        {
+            _isDrawing = false;
+        }
+    }
+
+    private async Task DrawAsync()
+    {
+        if (!IsVisible || ActualWidth < 1 || ActualHeight < 1)
+            return;
+        if (Model is not { } model || Light is not { } light || Renderer is not { } renderer)
+        {
+            Show(null, "");
+            return;
+        }
+
+        var scale = VisualTreeHelper.GetDpi(this);
+        var color = Background?.Color ?? default;
+        var view = new ModelView(light, new(_target, FindDistance(), _yaw, _pitch, FieldOfView),
+            (int)Math.Ceiling(ActualWidth * scale.DpiScaleX), (int)Math.Ceiling(ActualHeight * scale.DpiScaleY), new Vector3(color.R, color.G, color.B) / 255);
+        try
+        {
+            Show(await Task.Run(() => renderer.Draw(model, view)), "");
+        }
+        catch (RenderException e)
+        {
+            Show(null, e.Message);
+        }
+        catch (ObjectDisposedException)
+        {
+            // Program się zamyka.
+        }
+    }
+
+    private void Show(TextureImage? image, string problem)
+    {
+        if (image is null)
+            _image = null;
+        else
+        {
+            if (_image is null || _image.PixelWidth != image.Width || _image.PixelHeight != image.Height)
+                _image = new(image.Width, image.Height, 96, 96, PixelFormats.Bgr32, null);
+            _image.WritePixels(new(0, 0, image.Width, image.Height), image.Pixels, image.Width * 4, 0);
+        }
+        SetValue(ProblemKey, problem);
+        InvalidateVisual();
+    }
+
+    private static DependencyProperty Register<T>(string name, Action<ModelViewport> changed) => DependencyProperty.Register(
+        name, typeof(T), typeof(ModelViewport), new((sender, _) => changed((ModelViewport)sender)));
+}

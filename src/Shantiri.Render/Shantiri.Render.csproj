@@ -1,8 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
+    <!-- Direct3D 9 jest wołany bezpośrednio, bez dodatkowej biblioteki. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Shantiri.Core/Shantiri.Core.csproj" />
+    <EmbeddedResource Include="Models/Model.hlsl" LogicalName="Model.hlsl" />
+    <InternalsVisibleTo Include="Shantiri.Render.Tests" />
   </ItemGroup>
 </Project>

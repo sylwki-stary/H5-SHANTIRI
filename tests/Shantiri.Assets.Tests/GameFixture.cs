@@ -28,6 +28,8 @@ internal sealed class GameFixture : IDisposable
         return full;
     }
 
+    public void AddLoose(string path, byte[] content) => File.WriteAllBytes(Prepare(System.IO.Path.Combine("data", path)), content);
+
     public void AddLoose(string path, string content, DateTime time)
     {
         var full = Prepare(System.IO.Path.Combine("data", path));

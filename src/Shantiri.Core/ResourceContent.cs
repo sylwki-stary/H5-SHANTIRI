@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.InteropServices;
 
 namespace Shantiri.Core;
 
@@ -19,8 +20,16 @@ public sealed record GeometryContent(IReadOnlyList<MeshInfo> Meshes, Vector3 Min
 /// <param name="Parts">Po jednej części na materiał.</param>
 public sealed record MeshInfo(IReadOnlyList<MeshPart> Parts);
 
+/// <param name="Indices">Numery wierzchołków, po trzy na trójkąt.</param>
 /// <param name="IsSkinned">Położenia wierzchołków zależą od kości.</param>
-public sealed record MeshPart(int Vertices, int Triangles, bool IsSkinned);
+public sealed record MeshPart(MeshVertex[] Vertices, ushort[] Indices, bool IsSkinned);
+
+/// <summary>Wierzchołek w pozie zapisanej w pliku.</summary>
+/// <param name="Texture">Współrzędne tekstury głównej.</param>
+/// <param name="Texture2">Współrzędne drugiej tekstury.</param>
+/// <param name="Color">Mnoży światło. Bajty od najmłodszego: niebieski, zielony, czerwony, krycie.</param>
+[StructLayout(LayoutKind.Sequential)]
+public readonly record struct MeshVertex(Vector3 Position, Vector3 Normal, Vector2 Texture, Vector2 Texture2, uint Color);
 
 public sealed record SkeletonContent(string Name, IReadOnlyList<Bone> Bones) : ResourceContent;
 

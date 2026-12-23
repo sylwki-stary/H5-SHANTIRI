@@ -24,6 +24,8 @@ public partial class ObjectView : UserControl, IResourceView
             Model.Select(node);
     }
 
+    private void ResetCamera(object sender, RoutedEventArgs e) => Viewport.ResetCamera();
+
     private void OpenAssets(object sender, RoutedEventArgs e) => Shell.Navigate(ViewIds.Assets);
 
     private void ShowInAssets(object sender, RoutedEventArgs e)
