@@ -119,17 +119,21 @@ internal sealed class ResourceLibrary : IResourceLibrary
 
     public ModelContent? ReadModel(ResourceFile file, ResourceObject source)
     {
+        if (EffectReader.HasStage(source))
+            return new EffectReader(this).ReadStage(source, file.Name);
         if (source.Type is not ("AnimSet" or "BasicSkelAnim"))
-            return new ModelReader(this).Read(file, source);
+            return new ModelReader(this).Read(file.Name, source);
         foreach (var (user, owner) in new AnimationReader(this).FindOwners(file))
-            if (new ModelReader(this).Read(user, owner) is { } model)
+            if (new ModelReader(this).Read(user.Name, owner) is { } model)
                 return model;
         return null;
     }
 
     public IReadOnlyList<ModelAnimation> FindAnimations(ResourceFile file, ResourceObject source) => new AnimationReader(this).Find(file, source);
 
-    public AnimationContent ReadAnimation(ModelAnimation animation) => new AnimationReader(this).Read(animation);
+    public AnimationContent ReadAnimation(ModelAnimation animation, IReadOnlyList<EffectPart>? parts) => new AnimationReader(this).Read(animation, parts);
+
+    public EffectBlocks? ReadEffect(ResourceObject source, string name) => new EffectReader(this).ReadBlocks(source, name);
 
     public SceneLight ReadLight(ResourceFile file) => LightReader.Read(file.Name, ReadObject(file));
 

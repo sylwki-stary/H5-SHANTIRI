@@ -6,9 +6,10 @@ namespace Shantiri.Animation.Clips;
 /// <summary>Ruch kości jednego modelu w jednym klipie. Pamięta policzone położenia, bo cząsteczki pytają o te same chwile wiele razy.</summary>
 // H5-Render: docs/pseudocode/granny-sampling.md §1 i §5 (granny2.dll 50008820, 5003ECC0). Klip pasuje do kości modelu po dokładnej
 // nazwie. Kości bez ścieżki zostają w pozie spoczynkowej modelu, a ścieżki bez kości nic nie robią.
-internal sealed class BoneMotion(SkeletonContent skeleton, AnimationContent animation)
+/// <param name="speed">Prędkość, z jaką klip sam przesuwa model.</param>
+internal sealed class BoneMotion(SkeletonContent skeleton, ClipContent clip, float speed)
 {
-    private readonly Dictionary<string, BoneTrack> _tracks = animation.Clip.Tracks.DistinctBy(track => track.Bone).ToDictionary(track => track.Bone);
+    private readonly Dictionary<string, BoneTrack> _tracks = clip.Tracks.DistinctBy(track => track.Bone).ToDictionary(track => track.Bone);
     private readonly Dictionary<(int Bone, float Time), Matrix4x4> _places = [];
 
     /// <summary>Dla każdej kości ruch względem pozy z siatki.</summary>
@@ -29,10 +30,10 @@ internal sealed class BoneMotion(SkeletonContent skeleton, AnimationContent anim
         if (_places.TryGetValue((index, time), out var known))
             return known;
         var bone = skeleton.Bones[index];
-        var local = ToMatrix(_tracks.TryGetValue(bone.Name, out var track) ? Sample(track, time, ClipAnimator.FindFrame(animation.Clip, time)) : bone.Rest);
+        var local = ToMatrix(_tracks.TryGetValue(bone.Name, out var track) ? Sample(track, time, ClipAnimator.FindFrame(clip, time)) : bone.Rest);
         // Klip chodu sam przesuwa model w stronę -Y. Gra cofa go o tyle samo, bo po mapie przesuwa cały obiekt, więc w podglądzie idzie w miejscu.
         // H5-Render: docs/pseudocode/animation.md, VA 00892080. W grze dzieje się tak tylko na trasie, a tu przy każdym klipie z tą prędkością.
-        var place = local * (bone.Parent < 0 ? Matrix4x4.CreateTranslation(0, time * animation.MovementSpeed, 0) : GetPlace(bone.Parent, time));
+        var place = local * (bone.Parent < 0 ? Matrix4x4.CreateTranslation(0, time * speed, 0) : GetPlace(bone.Parent, time));
         _places.Add((index, time), place);
         return place;
     }

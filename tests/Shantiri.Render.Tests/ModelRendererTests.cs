@@ -70,15 +70,36 @@ public sealed class ModelRendererTests
         var turn = Matrix4x4.CreateRotationZ(MathF.PI / 2);
         Matrix4x4[] bones = [Matrix4x4.Identity, Matrix4x4.CreateTranslation(0, 0, 3), turn * Matrix4x4.CreateTranslation(0, 1, 0)];
 
-        var moved = Skinning.Move(new([vertex, vertex, vertex], [], skin), bones);
+        var moved = Skinning.Move(new([vertex, vertex, vertex], [], skin), bones, Matrix4x4.Identity);
 
         AssertNear(new(1, 0, 3), moved[0].Position);
+        AssertNear(new(1, 5, 3), Skinning.Move(new([vertex], [], skin[..1]), bones, Matrix4x4.CreateTranslation(0, 5, 0))[0].Position);
         AssertNear(new(0.5f, 1, 0), moved[1].Position);
         AssertNear(Vector3.Normalize(new(255, 1, 0)), moved[1].Normal);
         AssertNear(new(0, 2, 0), moved[2].Position);
         Assert.Equal(7u, moved[2].Color);
 
         static void AssertNear(Vector3 expected, Vector3 actual) => Assert.InRange(Vector3.Distance(expected, actual), 0, 0.0001f);
+    }
+
+    [Fact]
+    public void Clouds_keep_their_place_while_fading()
+    {
+        ModelMaterial[] materials = [new() { Alpha = MaterialAlpha.Overlay, IsClouds = true, Priority = 1 }, new() { Alpha = MaterialAlpha.Overlay }];
+        var parts = Array.ConvertAll(materials, material => new ModelPart(new([], [], []), material));
+
+        Assert.Equal([0, 1], DrawOrder.SortParts(parts, new Vector3[2], [0.5f, 0.5f], Vector3.UnitY).Select(draw => draw.Part));
+    }
+
+    [Fact]
+    public void Textures_spin_around_the_middle_or_slide()
+    {
+        Assert.Equal(new(1, 0, 0, 0), TextureMotion.Create(new(), 5));
+        Assert.Equal(new(1, 0, 0, 0.5f), TextureMotion.Create(new() { Scroll = 0.5f }, 3));
+
+        // Ćwierć obrotu: środek zostaje, a wszystkie cztery liczby są skończone i małe.
+        var turn = TextureMotion.Create(new() { Spin = MathF.PI }, 0.5f);
+        Assert.InRange(Vector4.Distance(new(0, 1, 1, 0), turn), 0, 0.0001f);
     }
 
     [Fact]
@@ -181,6 +202,21 @@ public sealed class ModelRendererTests
         Assert.InRange(Draw(new() { Texture = texture }, lamp).Blue, 206, 210);
         Assert.Equal(200, Draw(white, lamp).Blue);
 
+        // Model efektu stoi przed ścianą, ma własne miejsce, pozę i krycie. Sam też jest widoczny, kiedy obiekt nie ma części.
+        Assert.Equal((0, 200, 0), Draw(white, Extra(-1, 1)));
+        Assert.Equal((200, 0, 0), Draw(white, Extra(1, 1)));
+        Assert.Equal((200, 0, 0), Draw(white, Extra(-1, 0)));
+        Assert.Equal((0, 200, 0), Draw(new(), Extra(-1, 1) with { Opacity = [0] }));
+
+        // Chmury mieszają się kryciem tekstury i przesuwają ją z czasem.
+        ModelTexture half = new([new(1, 1, [200, 0, 0, 128])], true, true);
+        Assert.InRange(Draw(new() { Texture = half, Alpha = MaterialAlpha.Overlay, IsClouds = true }).Blue, 120, 130);
+
+        ModelPose Extra(float y, float opacity) => new([], [1])
+        {
+            Models = [new(CreateWall(new() { Texture = new([new(1, 1, [0, 200, 0, 255])], false, false), IsSelfLit = true }), Matrix4x4.CreateTranslation(0, y, 0), new([], [opacity]))],
+        };
+
         ModelPose Particle(float y, uint color, bool takesLightColor = false, byte cover = 0) => new([], [1])
         {
             Sprites = [new(new(CreatePicture([80, 80, 80, cover]).Texture, takesLightColor), new(0, y, 0), new(2, 2), default, 0, color, 0, 0, 0)],
@@ -188,13 +224,17 @@ public sealed class ModelRendererTests
 
         (int Blue, int Green, int Red) Draw(ModelMaterial material, ModelPose? pose = null)
         {
-            MeshVertex[] corners = [Corner(-1, -1), Corner(1, -1), Corner(1, 1), Corner(-1, 1)];
-            var model = new ModelContent("test", [new(new(corners, [0, 1, 2, 0, 2, 3], new SkinWeights[4]), material)], new(-1, 0, -1), new(1, 0, 1), []);
-            var image = renderer.Draw(model, new(light with { Particles = new(0.125f) }, Camera, 64, 32, new(0.2f), pose));
+            var image = renderer.Draw(CreateWall(material), new(light with { Particles = new(0.125f) }, Camera, 64, 32, new(0.2f), pose));
             Assert.Equal((64, 32), (image.Width, image.Height));
             Assert.Equal(51, image.Pixels[0]);
             var middle = (16 * 64 + 32) * 4;
             return (image.Pixels[middle], image.Pixels[middle + 1], image.Pixels[middle + 2]);
+        }
+
+        static ModelContent CreateWall(ModelMaterial material)
+        {
+            MeshVertex[] corners = [Corner(-1, -1), Corner(1, -1), Corner(1, 1), Corner(-1, 1)];
+            return new("test", [new(new(corners, [0, 1, 2, 0, 2, 3], new SkinWeights[4]), material)], new(-1, 0, -1), new(1, 0, 1), []);
         }
 
         static MeshVertex Corner(float x, float z) => new(new(x, 0, z), -Vector3.UnitY, default, default, uint.MaxValue);

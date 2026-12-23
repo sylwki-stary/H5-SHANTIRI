@@ -87,11 +87,17 @@ Mniejsze tematy są folderami w module, na przykład `Render/Lighting`, a nie os
 - **Tylko czas decyduje o obrazie.** Program nie pamięta poprzedniej klatki, więc animację z efektem można przewijać w obie strony.
 - **Powtórzenia.** Efekt z końcem rusza od nowa razem z klipem, a efekt bez końca trwa dalej. Dlatego zegar liczy powtórzenia.
 - **Jedna kolejność.** Cząsteczki i części przezroczyste są rysowane razem, od najdalszych. Pilnuje tego `ModelRenderer`, a `SpriteRenderer` rysuje same cząsteczki.
+- **Modele w efekcie** mają własny klip, opóźnienie i liczbę powtórzeń. `ModelRenderer` rysuje je razem z obiektem jako jedną scenę, więc kolejność części jest wspólna.
+- **Efekt otwarty osobno** dostaje pustą scenę: `ModelContent` bez części, tylko z pudełkiem dla kamery. Dzięki temu gra tym samym odtwarzaczem co animacja postaci.
+- **Animacja modelu z efektu** jest zapisana w efekcie, a nie w modelu. Dlatego `AnimationReader` szuka jej w plikach, które używają modelu.
+- **Ruch tekstury** liczy `Render/Models/TextureMotion.cs`, niezależnie od animacji.
 - **Światła efektu** dodają się do światła sceny w programie wierzchołków, najwyżej 16 naraz.
 
 ## Projektant i edycja
 
 [Projektant](PURPOSE.md) nie ma osobnego projektu. Opis składanego obiektu jest w `Core`, okna w `GUI`, podgląd w `Render`, a zapis kopii i moda w `Assets`.
+
+Składany obiekt opisuje niezmienny `ObjectDesign`. Każda zmiana tworzy nowy opis, dlatego cofanie to powrót do poprzedniego. Efekty rozkłada na klocki `Assets`, a podgląd dostaje klocki zamiast efektu z gry. Zmiana klocka nie przerywa animacji.
 
 Kolejność prac jest w [PLAN.md](PLAN.md).
 

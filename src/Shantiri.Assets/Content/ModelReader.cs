@@ -14,19 +14,20 @@ internal sealed class ModelReader(ResourceLibrary library)
     private readonly Dictionary<string, ModelTexture?> _textures = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, List<string>> _problems = [];
 
-    public ModelContent? Read(ResourceFile file, ResourceObject source)
+    /// <param name="name">Nazwa pliku, w którym jest obiekt.</param>
+    public ModelContent? Read(string name, ResourceObject source)
     {
         for (var step = 0; step < MaxDepth; step++)
         {
             if (source.Type == "Geometry")
-                return Read(file.Name, source, [], null);
+                return Read(name, source, [], null);
             if (source.Type == "Model")
                 return library.ReadObject(source.Find("Geometry")) is { } geometry
-                    ? Read(file.Name, geometry, source.Items("Materials"), ReadSkeleton(source))
+                    ? Read(name, geometry, source.Items("Materials"), ReadSkeleton(source))
                     : throw new InvalidDataException("Model nie ma siatki.");
             if (source.Find("Model") is not { } field || library.ReadObject(field) is not { } next)
                 return null;
-            (file, source) = (field.Link?.File ?? file, next);
+            (name, source) = (field.Link?.File?.Name ?? name, next);
         }
         return null;
     }
@@ -48,7 +49,8 @@ internal sealed class ModelReader(ResourceLibrary library)
         var number = 0;
         for (var i = 0; i < Math.Min(count, meshes.Count); i++)
         {
-            if (i < wind.Count && FieldValues.IsTrue(wind[i].Text))
+            var isInWind = i < wind.Count && FieldValues.IsTrue(wind[i].Text);
+            if (isInWind)
                 Report("Kołysanie na wietrze nie jest jeszcze pokazane");
             // Wiele postaci ma tę listę pustą, a w grze się ruszają. Dlatego bez wpisu decyduje to, czy siatka ma kości.
             // To założenie: badania nie podają, co gra robi z krótszą listą.
@@ -65,7 +67,8 @@ internal sealed class ModelReader(ResourceLibrary library)
                 if (!ready.TryGetValue(used, out var material))
                     ready.Add(used, material = used < 0 ? DefaultMaterial : ReadMaterial(materials[used], used));
                 if (meshes[i].Parts[part] is { Indices.Length: > 0 } mesh)
-                    parts.Add(new(isRigid ? mesh with { Skin = [] } : mesh, material) { MeshName = i < names.Count ? names[i].Text : "" });
+                    // Na wietrze ta sama liczba steruje kołysaniem, a nie obrotem tekstury.
+                    parts.Add(new(isRigid ? mesh with { Skin = [] } : mesh, isInWind ? material with { Spin = 0 } : material) { MeshName = i < names.Count ? names[i].Text : "" });
             }
         }
         if (parts.Count == 0)
@@ -122,12 +125,12 @@ internal sealed class ModelReader(ResourceLibrary library)
         }
 
         var effect = source.Text("Effect");
-        if (effect is not ("" or "M_GENERIC"))
+        var isClouds = effect == "M_CLOUDS_H5";
+        var isGeneric = effect is "" or "M_GENERIC";
+        if (!isGeneric && !isClouds)
             Report($"Efekt {effect} nie jest obsługiwany, więc materiał wygląda jak zwykły", name);
         if (source.Number("MetalMirror") != 0 || source.Number("DielMirror") != 0)
             Report("Odbicie otoczenia nie jest jeszcze pokazane", name);
-        if (source.Number("FloatParam") != 0)
-            Report("Ruch tekstury nie jest jeszcze pokazany", name);
         if (source.Flag("ProjectOnTerrain"))
             Report("Materiał układa się w grze na terenie", name);
 
@@ -139,7 +142,12 @@ internal sealed class ModelReader(ResourceLibrary library)
             Detail = ReadTexture(source, "DetailTexture", name),
             SpecFactor = source.Number("SpecFactor"),
             DetailScale = source.Number("DetailScale", 5),
-            Alpha = source.Text("AlphaMode") switch
+            // Chmury leżą w kolejce jak materiał nakładany, bez względu na AlphaMode.
+            // H5-Render: docs/pseudocode/water-sky.md §1 i §7, VA 0089A790 i 00897C30; obrót tekstury: docs/pseudocode/shaders.md §6
+            IsClouds = isClouds,
+            Scroll = isClouds ? source.Number("FloatParam") * 1000 / 1024 : 0,
+            Spin = isGeneric ? source.Number("FloatParam") : 0,
+            Alpha = isClouds ? MaterialAlpha.Overlay : source.Text("AlphaMode") switch
             {
                 "AM_OVERLAY" => MaterialAlpha.Overlay,
                 "AM_OVERLAY_ZWRITE" => MaterialAlpha.OverlayWithDepth,

@@ -78,21 +78,21 @@
               <Button DockPanel.Dock="Right" Content="Pokaż cały model" Click="ResetCamera"
                       ToolTip="Wraca do początkowego ustawienia kamery. Tak samo działa dwuklik w podgląd." />
               <TextBlock Text="Światło" Style="{DynamicResource Secondary}" VerticalAlignment="Center" Margin="0,0,8,0" />
-              <ComboBox ItemsSource="{Binding Lights}" SelectedItem="{Binding SelectedLight}"
+              <ComboBox ItemsSource="{Binding Lighting.Lights}" SelectedItem="{Binding Lighting.SelectedLight}"
                         MaxWidth="280" HorizontalAlignment="Left" AutomationProperties.Name="Światło"
                         ToolTip="Ustawienia światła zapisane w grze" />
             </DockPanel>
             <TextBlock DockPanel.Dock="Bottom" Text="Lewy przycisk obraca, prawy przesuwa, kółko zbliża. Rzucanych cieni jeszcze nie ma." TextWrapping="Wrap"
                        Style="{DynamicResource Caption}"
                        Margin="0,8,0,0" />
-            <TextBlock DockPanel.Dock="Bottom" Text="{Binding LightProblem}" Style="{StaticResource OptionalText}"
+            <TextBlock DockPanel.Dock="Bottom" Text="{Binding Lighting.Problem}" Style="{StaticResource OptionalText}"
                        Foreground="{DynamicResource WarningText}" Margin="0,8,0,0" />
             <ScrollViewer DockPanel.Dock="Bottom" MaxHeight="88" VerticalScrollBarVisibility="Auto">
               <TextBlock Text="{Binding ModelProblems}" Style="{StaticResource OptionalText}"
                          Foreground="{DynamicResource WarningText}" Margin="0,8,0,0" />
             </ScrollViewer>
             <Grid>
-              <views:ModelViewport x:Name="Viewport" Model="{Binding Model}" Pose="{Binding Player.Pose}" Light="{Binding Light}" Renderer="{Binding Renderer}"
+              <views:ModelViewport x:Name="Viewport" Model="{Binding Model}" Pose="{Binding Player.Pose}" Light="{Binding Lighting.Light}" Renderer="{Binding Renderer}"
                                    Background="{DynamicResource FrameBackground}" AutomationProperties.Name="Model"
                                    FocusVisualStyle="{DynamicResource FocusFrameInside}" />
               <TextBlock Text="{Binding Problem, ElementName=Viewport}" Style="{StaticResource OptionalText}"
@@ -155,6 +155,8 @@
                   <ComboBox ItemsSource="{Binding Source={x:Static views:SpeedChoice.All}}" SelectedItem="{Binding Speed}" Width="88"
                             AutomationProperties.Name="Prędkość" />
                 </StackPanel>
+                <Button Content="Odtwórz cały efekt" HorizontalAlignment="Left" Margin="0,8,0,0" Click="OpenEffect" ToolTip="{Binding Effect}"
+                        Visibility="{Binding HasEffect, Converter={StaticResource ShowWhen}}" />
                 <TextBlock Text="{Binding Problem}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="0,8,0,0" />
                 <TextBlock Text="{Binding Facts}" Style="{StaticResource OptionalText}" Margin="0,8,0,0" />
               </StackPanel>
@@ -185,6 +187,9 @@
                      Foreground="{DynamicResource WarningText}" Margin="0,8,0,0" />
           <Button Content="Pokaż w zasobach" HorizontalAlignment="Left" Margin="0,8,0,0" Click="ShowInAssets"
                   Visibility="{Binding CanShow, Converter={StaticResource ShowWhen}}" />
+          <Button Content="{Binding DataContext.DesignerText, ElementName=Editor}" HorizontalAlignment="Left" Margin="0,8,0,0" Click="OpenDesigner"
+                  ToolTip="Postać i jej efekty otwierają się jako klocki, a sam efekt trafia do obiektu, który jest w projektancie"
+                  Visibility="{Binding DataContext.Player.TakesEffects, ElementName=Editor, Converter={StaticResource ShowWhen}}" />
         </StackPanel>
         <!-- Tylko pola zapisane w pliku, a pod nimi zawartość plików z danymi. -->
         <ListView ItemsSource="{Binding Rows}" SelectionMode="Single" AutomationProperties.Name="Pola">

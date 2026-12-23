@@ -6,14 +6,21 @@ namespace Shantiri.Core;
 /// <param name="Name">Nazwa, pod którą zna ją gra, na przykład idle00, albo nazwa pliku.</param>
 /// <param name="Source">Skąd obiekt ją bierze, na przykład zestaw areny.</param>
 /// <param name="Field">Pole, które prowadzi do obiektu BasicSkelAnim.</param>
-public sealed record ModelAnimation(string Name, string Source, ResourceField Field);
+public sealed record ModelAnimation(string Name, string Source, ResourceField Field)
+{
+    /// <summary>Odróżnia animacje jednego obiektu. Dwie nazwy tej samej animacji mają ten sam klucz.</summary>
+    public string Key => Field.Link is { } link ? $"{link.Path}#{link.ObjectId}" : $"#{Field.Object?.Id}";
+
+    /// <summary>Efekt, którego częścią jest model z tą animacją, albo null.</summary>
+    public ResourceFile? Effect { get; init; }
+}
 
 /// <param name="SpeedFactor">O ile gra przyspiesza klip.</param>
 /// <param name="MovementSpeed">O ile jednostek na sekundę klip przesuwa model do przodu. Zero, gdy klip gra w miejscu.</param>
 /// <param name="Problems">Czego podgląd nie pokazuje tak, jak gra.</param>
 public sealed record AnimationContent(ClipContent Clip, float SpeedFactor, float MovementSpeed, IReadOnlyList<string> Problems)
 {
-    /// <summary>Cząsteczki i światła, które grają razem z klipem, albo null.</summary>
+    /// <summary>Cząsteczki, światła i modele, które grają razem z klipem, albo null.</summary>
     public EffectContent? Effect { get; init; }
 }
 
@@ -24,7 +31,16 @@ public sealed record ModelPose(Matrix4x4[] Bones, float[] Opacity)
 {
     public IReadOnlyList<ParticleSprite> Sprites { get; init; } = [];
     public IReadOnlyList<PointLight> Lights { get; init; } = [];
+
+    /// <summary>Modele efektu. W każdej chwili jednej animacji są to te same modele, także wtedy, gdy ich nie widać.</summary>
+    public IReadOnlyList<PosedModel> Models { get; init; } = [];
+
+    /// <summary>Sekundy od początku odtwarzania, zwykłym zegarem. Według nich przesuwają się tekstury.</summary>
+    public float Seconds { get; init; }
 }
+
+/// <param name="Place">Miejsce modelu na scenie.</param>
+public sealed record PosedModel(ModelContent Model, Matrix4x4 Place, ModelPose Pose);
 
 /// <summary>Liczy pozy. Implementuje go moduł Animation. Można go wołać z dowolnego wątku.</summary>
 public interface IAnimator

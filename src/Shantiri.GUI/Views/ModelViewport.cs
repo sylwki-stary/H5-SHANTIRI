@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Numerics;
 using System.Windows;
 using System.Windows.Input;
@@ -10,7 +11,7 @@ namespace Shantiri.GUI.Views;
 /// <summary>
 /// Podgląd modelu. Lewy przycisk myszy obraca, prawy przesuwa, kółko zbliża, a dwuklik wraca do początku.
 /// To samo robią strzałki, strzałki z klawiszem Shift, plus i minus oraz Home.
-/// Rysuje tylko wtedy, gdy coś się zmieni, na przykład poza, i poza wątkiem okna.
+/// Rysuje tylko wtedy, gdy coś się zmieni, na przykład poza, i poza wątkiem okna. Bez animacji sam odmierza czas ruchomym teksturom.
 /// </summary>
 public sealed class ModelViewport : FrameworkElement
 {
@@ -22,8 +23,8 @@ public sealed class ModelViewport : FrameworkElement
 
     public static readonly DependencyProperty RendererProperty = Register<IModelRenderer>(nameof(Renderer), view => view.Redraw());
     public static readonly DependencyProperty LightProperty = Register<SceneLight>(nameof(Light), view => view.Redraw());
-    public static readonly DependencyProperty ModelProperty = Register<ModelContent>(nameof(Model), view => view.ResetCamera());
-    public static readonly DependencyProperty PoseProperty = Register<ModelPose>(nameof(Pose), view => view.Redraw());
+    public static readonly DependencyProperty ModelProperty = Register<ModelContent>(nameof(Model), view => { view.UpdateTicking(); view.ResetCamera(); });
+    public static readonly DependencyProperty PoseProperty = Register<ModelPose>(nameof(Pose), view => { view.UpdateTicking(); view.Redraw(); });
     public static readonly DependencyProperty BackgroundProperty = Register<SolidColorBrush>(nameof(Background), view => view.Redraw());
     private static readonly DependencyPropertyKey ProblemKey = DependencyProperty.RegisterReadOnly(
         nameof(Problem), typeof(string), typeof(ModelViewport), new(""));
@@ -33,13 +34,18 @@ public sealed class ModelViewport : FrameworkElement
     private Vector3 _target;
     private Point _mouse;
     private WriteableBitmap? _image;
-    private bool _isDrawing, _isOutdated;
+    private bool _isDrawing, _isOutdated, _isTicking;
+    private long _start;
 
     public ModelViewport()
     {
         (Focusable, ClipToBounds, Cursor) = (true, true, Cursors.SizeAll);
         SizeChanged += (_, _) => Redraw();
-        IsVisibleChanged += (_, _) => Redraw();
+        IsVisibleChanged += (_, _) =>
+        {
+            UpdateTicking();
+            Redraw();
+        };
     }
 
     public IModelRenderer? Renderer { get => (IModelRenderer?)GetValue(RendererProperty); set => SetValue(RendererProperty, value); }
@@ -169,6 +175,22 @@ public sealed class ModelViewport : FrameworkElement
         return radius / MathF.Sin(MathF.Atan(half)) / _zoom;
     }
 
+    // W grze tekstury modelu ruszają się także wtedy, gdy on stoi.
+    private void UpdateTicking()
+    {
+        var ticks = IsVisible && Pose is null && Model is { HasMovingTextures: true };
+        if (ticks == _isTicking)
+            return;
+        _isTicking = ticks;
+        _start = Stopwatch.GetTimestamp();
+        if (ticks)
+            CompositionTarget.Rendering += Tick;
+        else
+            CompositionTarget.Rendering -= Tick;
+    }
+
+    private void Tick(object? sender, EventArgs e) => Redraw();
+
     private async void Redraw()
     {
         // Podczas rysowania liczy się tylko to, że trzeba je powtórzyć z najnowszym ustawieniem.
@@ -205,7 +227,8 @@ public sealed class ModelViewport : FrameworkElement
         var view = new ModelView(light, new(_target, FindDistance(), _yaw, _pitch, FieldOfView),
             (int)Math.Ceiling(ActualWidth * scale.DpiScaleX), (int)Math.Ceiling(ActualHeight * scale.DpiScaleY), new Vector3(color.R, color.G, color.B) / 255,
             // Przy zmianie modelu nowa poza przychodzi chwilę później niż sam model.
-            Pose is { } pose && pose.Opacity.Length == model.Parts.Count ? pose : null);
+            Pose is { } pose && pose.Opacity.Length == model.Parts.Count ? pose : null,
+            Pose?.Seconds ?? (_isTicking ? (float)Stopwatch.GetElapsedTime(_start).TotalSeconds : 0));
         try
         {
             Show(await Task.Run(() => renderer.Draw(model, view)), "");

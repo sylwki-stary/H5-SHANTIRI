@@ -37,11 +37,19 @@ internal sealed class AnimationPlayer(IAnimator? animator) : INotifyPropertyChan
     private PlaybackClock _clock = new();
     private long _lastTick;
     private bool _isTicking;
+    private int _load;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
+    /// <summary>Podaje klocki, które mają grać zamiast efektu z gry. Null, gdy gra efekt z gry.</summary>
+    public Func<ModelAnimation, IReadOnlyList<EffectPart>>? FindParts { get; init; }
+
     public IReadOnlyList<AnimationChoice> Choices { get; private set; } = [];
-    public bool HasChoices => Choices.Count > 1;
+    public bool HasChoices => Choices.Count > 0;
+
+    /// <summary>Czy da się tu dodać efekt. Gra czyta go z animacji postaci, a z ruchu modelu w efekcie nie.</summary>
+    // H5-Render: docs/engine/13a-effect-functions.md §1, VA 00B766D0
+    public bool TakesEffects => Choices.Any(choice => choice.Animation is { Effect: null });
 
     /// <summary>Dlaczego lista jest pusta.</summary>
     public string EmptyText { get; private set; } = "";
@@ -64,6 +72,10 @@ internal sealed class AnimationPlayer(IAnimator? animator) : INotifyPropertyChan
     public bool CanPlay => _content is not null;
     public bool IsPlaying { get; private set; }
     public string PlayText => IsPlaying ? "Pauza" : "Odtwórz";
+
+    /// <summary>Efekt, w którym gra wybrany model, albo null.</summary>
+    public string? Effect => Selected?.Animation?.Effect?.Path;
+    public bool HasEffect => Effect is not null;
 
     /// <summary>Koniec paska przewijania. Bez animacji pasek też musi mieć długość, żeby stał na początku.</summary>
     public float Duration => CanPlay ? _clock.Duration : 1;
@@ -127,17 +139,32 @@ internal sealed class AnimationPlayer(IAnimator? animator) : INotifyPropertyChan
     public void Show(IResourceLibrary? library, ModelContent? model, IReadOnlyList<ModelAnimation> animations, AnimationChoice? wanted)
     {
         (_library, _model) = (library, model);
-        Choices = animations.Count == 0 ? [] : [None, .. animations.Select(animation => new AnimationChoice(animation))];
+        Choices = animations.Count == 0 ? [] : 
+        [
+            .. model is { Parts.Count: 0 } ? [] : (AnimationChoice[])[None], // Efekt otwarty osobno poza swoim przebiegiem nie ma czego pokazać.
+            .. animations.Select(animation => new AnimationChoice(animation)),
+        ];
         EmptyText = model is null ? "" : library is { HasLinks: false }
-            ? "Nie znaleziono animacji tego obiektu. Gdy skończy się odczyt powiązań, program poszuka ich też w postaciach, które używają tego modelu."
-            : "Nie znaleziono animacji tego obiektu ani postaci, która go używa.";
-        Selected = Choices.FirstOrDefault(choice => wanted is not null && (choice.Name, choice.Source) == (wanted.Name, wanted.Source)) ?? None;
+            ? "Nie znaleziono animacji tego obiektu. Gdy skończy się odczyt powiązań, program poszuka ich też w postaciach i efektach, które używają tego modelu."
+            : "Nie znaleziono animacji tego obiektu ani postaci lub efektu, które go poruszają.";
+        Selected = Choices.FirstOrDefault(choice => wanted is not null && (choice.Name, choice.Source) == (wanted.Name, wanted.Source)) ?? Choices.FirstOrDefault() ?? None;
         Load(Selected);
     }
 
     /// <summary>Zaznacza animację z tego pliku, jeśli jest na liście.</summary>
     public void SelectFile(string path) =>
         Selected = Choices.FirstOrDefault(choice => string.Equals(choice.Path, path, StringComparison.OrdinalIgnoreCase)) ?? Selected;
+
+    /// <summary>Zaznacza animację o tym kluczu, jeśli jest na liście.</summary>
+    public void SelectKey(string key) =>
+        Selected = Choices.FirstOrDefault(choice => string.Equals(choice.Animation?.Key, key, StringComparison.OrdinalIgnoreCase)) ?? Selected;
+
+    /// <summary>Czyta wybraną animację jeszcze raz, bo zmieniły się jej klocki. Odtwarzanie idzie dalej od tego samego miejsca.</summary>
+    public void Refresh()
+    {
+        if (Selected is { } choice)
+            Load(choice, keepsPlace: _content is not null);
+    }
 
     public void TogglePlaying()
     {
@@ -147,30 +174,37 @@ internal sealed class AnimationPlayer(IAnimator? animator) : INotifyPropertyChan
         SetPlaying(!IsPlaying && CanPlay);
     }
 
-    private async void Load(AnimationChoice choice)
+    private async void Load(AnimationChoice choice, bool keepsPlace = false)
     {
-        (_content, _clock, Pose, Facts, Problem) = (null, new(), null, "", "");
-        SetPlaying(false);
-        PropertyChanged?.Invoke(this, new(null));
+        var load = ++_load;
+        if (!keepsPlace)
+        {
+            (_content, _clock, Pose, Facts, Problem) = (null, new(), null, "", "");
+            SetPlaying(false);
+            PropertyChanged?.Invoke(this, new(null));
+        }
         if (choice.Animation is not { } animation || _library is not { } library || _model is not { } model)
             return;
 
         AnimationContent? content = null;
         var problem = "";
+        var parts = FindParts?.Invoke(animation);
         try
         {
-            content = await Task.Run(() => library.ReadAnimation(animation));
+            content = await Task.Run(() => library.ReadAnimation(animation, parts));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             problem = $"Nie da się odtworzyć animacji {choice.Name}. {e.Message}";
         }
-        if (choice != Selected || model != _model)
-            return; // W tym czasie wybrano co innego.
+        if (load != _load)
+            return; // W tym czasie wybrano co innego albo znowu zmieniono klocki.
 
+        _content = content;
         if (content is not null)
         {
-            (_content, _clock) = (content, new() { Duration = content.Clip.Duration, IsLooped = IsLooped });
+            if (!keepsPlace)
+                _clock = new() { Duration = content.Clip.Duration, IsLooped = IsLooped };
             SetClockSpeed();
             Facts = string.Join('\n',
             [
@@ -182,12 +216,15 @@ internal sealed class AnimationPlayer(IAnimator? animator) : INotifyPropertyChan
         }
         Problem = problem;
         ShowTime();
-        SetPlaying(content is not null);
+        if (!keepsPlace || content is null)
+            SetPlaying(content is not null);
         PropertyChanged?.Invoke(this, new(null));
     }
 
     private static IEnumerable<string> FindProblems(ModelContent model, ClipContent clip)
     {
+        if (model.Parts.Count == 0)
+            yield break;
         if (model.Skeleton is not { } skeleton)
             yield return "Model nie ma szkieletu, więc animacja go nie porusza.";
         else if (model.Parts.All(part => part.Mesh.Skin.Length == 0))

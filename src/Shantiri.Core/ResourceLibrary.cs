@@ -51,19 +51,28 @@ public interface IResourceLibrary
 
     /// <summary>
     /// Składa model z siatki, materiałów i tekstur. Obiekt może być modelem, siatką albo czymś, co wskazuje model, na przykład postacią.
-    /// Dla animacji i zestawu animacji bierze model pierwszej postaci, która ich używa. Dla innych obiektów zwraca null.
+    /// Dla animacji i zestawu animacji bierze model pierwszej postaci albo efektu, które ich używają. Efekt, cząsteczki i światło
+    /// dostają pustą scenę, w której gra ich animacja. Dla innych obiektów zwraca null.
     /// </summary>
     /// <exception cref="InvalidDataException">Model nie ma siatki, którą da się narysować.</exception>
     ModelContent? ReadModel(ResourceFile file, ResourceObject source);
 
     /// <summary>
-    /// Animacje obiektu, od jego własnych zestawów. Model, który sam żadnych nie ma, dostaje animacje postaci, które go używają,
-    /// o ile spis zna powiązania.
+    /// Animacje obiektu, od jego własnych zestawów. Model, który sam żadnych nie ma, dostaje animacje postaci i efektów, które go używają,
+    /// o ile spis zna powiązania. Efekt, cząsteczki i światło mają jedną: cały swój przebieg.
     /// </summary>
     IReadOnlyList<ModelAnimation> FindAnimations(ResourceFile file, ResourceObject source);
 
+    /// <param name="parts">Klocki, które mają grać zamiast efektu zapisanego w grze, albo null, gdy ma grać ten z gry.</param>
     /// <exception cref="InvalidDataException">Animacji nie ma w grze albo jej klip jest uszkodzony.</exception>
-    AnimationContent ReadAnimation(ModelAnimation animation);
+    AnimationContent ReadAnimation(ModelAnimation animation, IReadOnlyList<EffectPart>? parts = null);
+
+    /// <summary>
+    /// Rozkłada na klocki efekt animacji, sam efekt albo pojedynczy klocek z pliku. Null, gdy obiekt żadnego nie ma.
+    /// Nagrań i obrazków jeszcze nie czyta.
+    /// </summary>
+    /// <param name="name">Nazwa dla obiektu, który sam nie ma nazwy.</param>
+    EffectBlocks? ReadEffect(ResourceObject source, string name);
 
     /// <summary>Światło z pliku z obiektem AmbientLight.</summary>
     /// <exception cref="InvalidDataException">Plik nie zawiera światła.</exception>
@@ -124,6 +133,10 @@ public sealed record ResourceFile(string Path, ResourceKind Kind, IReadOnlyList<
 
     /// <summary>Rozszerzenie małymi literami, z kropką, albo pusty tekst.</summary>
     public string Extension { get; } = System.IO.Path.GetExtension(Path).ToLowerInvariant();
+
+    /// <summary>Nazwa bez rozszerzenia i dopisanego typu, na przykład Fire z Fire.(Effect).xdb.</summary>
+    public string ShortName => System.IO.Path.GetFileNameWithoutExtension(Name) is var name && name.IndexOf(".(", StringComparison.Ordinal) is > 0 and var end
+        ? name[..end] : name;
 
     /// <summary>Typ głównego obiektu XDB, znany dopiero w spisie z powiązaniami. Dla pozostałych plików null.</summary>
     public string? ObjectType { get; init; }

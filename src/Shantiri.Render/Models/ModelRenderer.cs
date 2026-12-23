@@ -6,7 +6,7 @@ using static Shantiri.Render.Device.Direct3D9;
 
 namespace Shantiri.Render.Models;
 
-/// <summary>Rysuje jeden model. Pamięta ostatni i jego tekstury, więc obracanie nie wysyła ich ponownie na kartę.</summary>
+/// <summary>Rysuje jeden model razem z modelami jego efektu. Pamięta ostatnie i ich tekstury, więc obracanie nie wysyła ich ponownie na kartę.</summary>
 public sealed class ModelRenderer : IModelRenderer
 {
     private const int MaxSide = 4096;
@@ -74,11 +74,13 @@ public sealed class ModelRenderer : IModelRenderer
         private readonly List<ComObject> _shared = [];
         private readonly List<ComObject> _modelObjects = [];
         private readonly Dictionary<ModelTexture, ComObject> _textures = new(ReferenceEqualityComparer.Instance);
-        private readonly ComObject _white, _declaration, _vertexShader, _litVertexShader, _plain, _bump, _detail, _gloss;
+        private readonly ComObject _white, _declaration, _vertexShader, _litVertexShader, _plain, _bump, _detail, _gloss, _clouds;
         private readonly SpriteRenderer _sprites;
         private readonly int _samples;
-        private ModelContent? _model;
-        private ModelPose? _pose;
+
+        // Na początku jest model obiektu, a za nim modele efektu. Części wszystkich leżą po kolei na jednej liście.
+        private PosedModel[] _scene = [];
+        private ModelPart[] _content = [];
         private PartBuffers[] _parts = [];
         private Canvas? _canvas;
 
@@ -107,6 +109,7 @@ public sealed class ModelRenderer : IModelRenderer
                 _bump = Share(_device.CreatePixelShader(source, "Bump"));
                 _detail = Share(_device.CreatePixelShader(source, "Detail"));
                 _gloss = Share(_device.CreatePixelShader(source, "Gloss"));
+                _clouds = Share(_device.CreatePixelShader(source, "Clouds"));
                 _sprites = new(_device, source);
             }
             catch
@@ -134,10 +137,8 @@ public sealed class ModelRenderer : IModelRenderer
 
         public TextureImage Draw(ModelContent model, ModelView view, int width, int height)
         {
-            if (_model != model)
-                LoadModel(model);
-            if (_pose != view.Pose)
-                MoveParts(model, view.Pose);
+            var still = new ModelPose([], [.. model.Parts.Select(_ => 1f)]);
+            Show([new(model, Matrix4x4.Identity, view.Pose ?? still), .. view.Pose?.Models ?? []]);
             if (_canvas is null || _canvas.Width != width || _canvas.Height != height)
             {
                 _canvas?.Dispose();
@@ -153,6 +154,8 @@ public sealed class ModelRenderer : IModelRenderer
                 var radius = new Vector3(SpriteQuads.GetRadius(sprite));
                 (min, max) = (Vector3.Min(min, sprite.Position - radius), Vector3.Max(max, sprite.Position + radius));
             }
+            if (min.X > max.X)
+                (min, max) = (model.Min, model.Max); // Efekt, w którym nic teraz nie widać.
             var transform = ViewTransform.Create(view.Camera, (min + max) / 2, Vector3.Distance(min, max) / 2, (float)width / height);
             var light = LightConstants.Create(view.Light);
             _sprites.Prepare(sprites, transform, view.Light.Particles);
@@ -168,16 +171,16 @@ public sealed class ModelRenderer : IModelRenderer
             var pointLights = (view.Pose?.Lights ?? []).Where(point => point.Radius > 0).Take(EffectContent.MaxLights).ToArray();
             _device.SetVertexConstants(13, LightConstants.CreatePoints(pointLights, view.Light.PointLights));
             UseModelShader();
-            var opacity = view.Pose?.Opacity ?? Array.ConvertAll(_parts, _ => 1f);
+            float[] opacity = [.. _scene.SelectMany(item => item.Pose.Opacity)];
             var centers = Array.ConvertAll(_parts, part => (part.Min + part.Max) / 2);
-            foreach (var (index, pass) in DrawOrder.SortParts(model.Parts, centers, opacity, transform.Forward))
+            foreach (var (index, pass) in DrawOrder.SortParts(_content, centers, opacity, transform.Forward))
             {
                 // Cząsteczki i części przezroczyste są w grze w jednej kolejce, od najdalszych.
-                if (model.Parts[index].Material.Alpha == MaterialAlpha.Transparent && _sprites.DrawFartherThan(DrawOrder.GetDepth(centers[index], transform.Forward)))
+                if (_content[index].Material.Alpha == MaterialAlpha.Transparent && _sprites.DrawFartherThan(DrawOrder.GetDepth(centers[index], transform.Forward)))
                     UseModelShader();
                 if (pointLights.Length > 0)
-                    _device.SetVertexConstants(12, LightConstants.CreateLitPart(centers[index], _parts[index].Max - centers[index], model.Parts[index].Mesh.Skin.Length > 0));
-                DrawPart(model.Parts[index], _parts[index], opacity[index], pass, light, transform.Forward);
+                    _device.SetVertexConstants(12, LightConstants.CreateLitPart(centers[index], _parts[index].Max - centers[index], _content[index].Mesh.Skin.Length > 0));
+                DrawPart(_content[index], _parts[index], opacity[index], pass, light, transform.Forward, view.Seconds);
             }
             _sprites.DrawRest();
             _device.End();
@@ -190,7 +193,7 @@ public sealed class ModelRenderer : IModelRenderer
             }
         }
 
-        private void DrawPart(ModelPart part, PartBuffers buffers, float opacity, PartPass pass, LightConstants light, Vector3 forward)
+        private void DrawPart(ModelPart part, PartBuffers buffers, float opacity, PartPass pass, LightConstants light, Vector3 forward, float seconds)
         {
             var material = part.Material;
             _device.SetVertexConstants(10, new Vector4(light.Back(material), 0), new(material.Color, material.IsSelfLit ? 1 : 0));
@@ -201,6 +204,7 @@ public sealed class ModelRenderer : IModelRenderer
             // H5-Render: docs/pseudocode/shaders.md §3, VA 00899720
             var (shader, extra) = material switch
             {
+                { IsClouds: true } => (_clouds, null),
                 { Alpha: MaterialAlpha.Transparent } => (_plain, null),
                 { Gloss: { } gloss } => (_gloss, gloss),
                 { Detail: { } detail } => (_detail, detail),
@@ -211,7 +215,7 @@ public sealed class ModelRenderer : IModelRenderer
             _device.SetPixelShader(shader);
             _device.SetPixelConstants(0, new Vector4(LightConstants.GlossWeights(material.SpecFactor), 0));
             // Test przezroczystości sprawdza samą teksturę, więc w przejściu z głębią krycie nie działa.
-            _device.SetPixelConstants(2, new(material.DetailScale), new Vector4(pass == PartPass.Depth ? 1 : opacity));
+            _device.SetPixelConstants(2, new(material.DetailScale), new Vector4(pass == PartPass.Depth ? 1 : opacity), TextureMotion.Create(material, seconds));
 
             if (material.Alpha == MaterialAlpha.Transparent)
                 _device.WriteIndices(buffers.Indices, DrawOrder.SortTriangles(part.Mesh, buffers.Moved, forward));
@@ -253,35 +257,49 @@ public sealed class ModelRenderer : IModelRenderer
                 _device.Set(sampler, filter, linear);
         }
 
-        private void LoadModel(ModelContent model)
+        /// <summary>Wczytuje modele, których nie było w poprzednim obrazie, i przesuwa ich wierzchołki do bieżącej pozy.</summary>
+        private void Show(PosedModel[] scene)
+        {
+            var isNew = !scene.Select(item => item.Model).SequenceEqual(_scene.Select(item => item.Model), ReferenceEqualityComparer.Instance);
+            if (isNew)
+                Load([.. scene.SelectMany(item => item.Model.Parts)]);
+            var at = 0;
+            for (var i = 0; i < scene.Length; i++)
+            {
+                var (parts, place, pose) = (scene[i].Model.Parts, scene[i].Place, scene[i].Pose);
+                if (isNew || place != _scene[i].Place || pose.Bones != _scene[i].Pose.Bones)
+                    foreach (var part in _parts.AsSpan(at, parts.Count))
+                        Move(part, place, pose);
+                at += parts.Count;
+            }
+            _scene = scene;
+
+            void Move(PartBuffers part, Matrix4x4 place, ModelPose pose)
+            {
+                var moved = Skinning.Move(part.Mesh, pose.Bones, place);
+                if (moved == part.Moved)
+                    return;
+                part.Moved = moved;
+                _device.WriteVertices<MeshVertex>(part.Vertices, moved);
+            }
+        }
+
+        private void Load(ModelPart[] content)
         {
             ReleaseModel();
-            foreach (var texture in model.Parts
+            foreach (var texture in content
                 .SelectMany(part => new[] { part.Material.Texture, part.Material.Bump, part.Material.Detail, part.Material.Gloss })
                 .OfType<ModelTexture>())
                 if (!_textures.ContainsKey(texture))
                     _textures.Add(texture, Keep(_device.CreateTexture(texture.Levels)));
-            _parts = [.. model.Parts.Select(LoadPart)];
-            _model = model;
+            _parts = [.. content.Select(LoadPart)];
+            _content = content;
         }
 
         private PartBuffers LoadPart(ModelPart part) => new(
-            Keep(_device.CreateVertexBuffer<MeshVertex>(part.Mesh.Vertices, changes: part.Mesh.Skin.Length > 0)),
+            Keep(_device.CreateVertexBuffer<MeshVertex>(part.Mesh.Vertices, changes: true)),
             Keep(_device.CreateIndexBuffer(part.Mesh.Indices, changes: part.Material.Alpha == MaterialAlpha.Transparent)),
-            part.Mesh.Vertices);
-
-        private void MoveParts(ModelContent model, ModelPose? pose)
-        {
-            for (var i = 0; i < _parts.Length; i++)
-            {
-                var mesh = model.Parts[i].Mesh;
-                if (mesh.Skin.Length == 0)
-                    continue;
-                _parts[i].Moved = pose is { Bones.Length: > 0 } ? Skinning.Move(mesh, pose.Bones) : mesh.Vertices;
-                _device.WriteVertices<MeshVertex>(_parts[i].Vertices, _parts[i].Moved);
-            }
-            _pose = pose;
-        }
+            part.Mesh);
 
         private ComObject Keep(ComObject value)
         {
@@ -295,13 +313,15 @@ public sealed class ModelRenderer : IModelRenderer
                 item.Dispose();
             _modelObjects.Clear();
             _textures.Clear();
-            (_model, _pose, _parts) = (null, null, []);
+            (_scene, _content, _parts) = ([], [], []);
         }
     }
 
     private sealed class PartBuffers
     {
-        public PartBuffers(ComObject vertices, ComObject indices, MeshVertex[] rest) => (Vertices, Indices, Moved) = (vertices, indices, rest);
+        public PartBuffers(ComObject vertices, ComObject indices, MeshPart mesh) => (Vertices, Indices, Mesh, Moved) = (vertices, indices, mesh, mesh.Vertices);
+
+        public MeshPart Mesh { get; }
 
         public ComObject Vertices { get; }
         public ComObject Indices { get; }

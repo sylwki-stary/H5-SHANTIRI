@@ -248,25 +248,7 @@ internal sealed class ObjectModel : INotifyPropertyChanged
     public string PreviewNote { get; private set; } = "";
     public string PreviewTitle => HasImage ? "Podgląd tekstury" : HasModel ? $"Podgląd 3D: {Model!.Name}" : "Podgląd 3D";
 
-    /// <summary>Światła z gry. Bez spisu typów jest tylko jedno, wbudowane.</summary>
-    public IReadOnlyList<LightChoice> Lights { get; private set; } = [LightChoice.BuiltIn];
-
-    public LightChoice SelectedLight
-    {
-        get;
-        set
-        {
-            // Przy wymianie listy pole wyboru zgłasza na chwilę brak wyboru.
-            if (value is null)
-                return;
-            field = value;
-            PropertyChanged?.Invoke(this, new(nameof(SelectedLight)));
-            ReadLight(value);
-        }
-    } = LightChoice.BuiltIn;
-
-    public SceneLight Light { get; private set; } = SceneLight.Default;
-    public string LightProblem { get; private set; } = "";
+    public SceneLighting Lighting { get; } = new();
 
     public bool ShowsAlpha
     {
@@ -278,13 +260,16 @@ internal sealed class ObjectModel : INotifyPropertyChanged
         }
     }
 
+    /// <summary>Efekt jest w projektancie klockiem, a nie obiektem.</summary>
+    public string DesignerText => Roots is [{ File: { } file }] && BlockPalette.IsBlock(file) ? "Dodaj do projektanta" : "Składaj w projektancie";
+
     public bool IsEmpty => Roots.Count == 0;
     public string EmptyText { get; private set; } = "";
 
     public void Open(string? path)
     {
         if (_library != _session.Library)
-            FindLights(_session.Library);
+            Lighting.Find(_session.Library);
         // Nowy spis otwiera ten sam obiekt ponownie. Wybrana animacja ma wtedy grać dalej.
         _wantedAnimation = path == _path ? Player.Selected : null;
         (_library, _path) = (_session.Library, path);
@@ -326,8 +311,8 @@ internal sealed class ObjectModel : INotifyPropertyChanged
             if (!belongsToRoot)
                 (model, animations) = await Task.Run(() => node.ReadModel(root) is { } found ? (found, node.FindAnimations(root)) : (null, []));
             if (isAnimation && model is null)
-                note = _library is { HasLinks: true } ? "Żadna postać nie używa tej animacji, więc nie ma jej na czym pokazać."
-                    : "Animację pokaże model postaci, która jej używa. Program zna ją dopiero po odczycie powiązań.";
+                note = _library is { HasLinks: true } ? "Żadna postać ani efekt nie używa tej animacji, więc nie ma jej na czym pokazać."
+                    : "Animację pokaże model postaci albo efektu, który jej używa. Program zna go dopiero po odczycie powiązań.";
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
         {
@@ -345,53 +330,12 @@ internal sealed class ObjectModel : INotifyPropertyChanged
         if (Model != previous)
         {
             var list = model is null ? _rootAnimations : animations;
-            Player.Show(_library, Model, list, _wantedAnimation ?? (isAnimation && list.Count > 0 ? new(list[0]) : null));
+            // Efekt i jego model bez ruchu nic nie mówią, więc grają od razu.
+            var plays = isAnimation || Model is { Parts.Count: 0 } || list.Any(animation => animation.Effect is not null);
+            Player.Show(_library, Model, list, _wantedAnimation ?? (plays && list.Count > 0 ? new(list[0]) : null));
             _wantedAnimation = null;
         }
         if (belongsToRoot && root!.Type == "BasicSkelAnim")
             Player.SelectFile(node.Path);
     }
-
-    private void FindLights(IResourceLibrary? library)
-    {
-        var chosen = SelectedLight.File?.Path;
-        var files = library is { HasLinks: true } ? library.Find(new() { ObjectType = "AmbientLight" }).Files : [];
-        Lights = files.Count == 0 ? [LightChoice.BuiltIn] : [.. files.Select(file => new LightChoice(file))];
-        SelectedLight = Lights.FirstOrDefault(light => light.File is { } file && file.Path == chosen)
-            ?? Lights.FirstOrDefault(light => light.File is { Name: "0_Default_AmbientLight.xdb" })
-            ?? Lights[0];
-    }
-
-    private async void ReadLight(LightChoice choice)
-    {
-        var library = _session.Library;
-        var (light, problem) = (SceneLight.Default, "");
-        if (choice.File is { } file && library is not null)
-        {
-            try
-            {
-                light = await Task.Run(() => library.ReadLight(file));
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
-            {
-                problem = $"Nie odczytano światła {choice.Name}, więc użyto wbudowanego. {e.Message}";
-            }
-        }
-        if (choice != SelectedLight)
-            return;
-        (Light, LightProblem) = (light, problem);
-        PropertyChanged?.Invoke(this, new(nameof(Light)));
-        PropertyChanged?.Invoke(this, new(nameof(LightProblem)));
-    }
-}
-
-/// <summary>Światło do wyboru: plik z gry albo wbudowane, gdy plików nie ma.</summary>
-internal sealed record LightChoice(ResourceFile? File)
-{
-    public static LightChoice BuiltIn { get; } = new((ResourceFile?)null);
-
-    public string Name => File is null ? SceneLight.Default.Name : Path.GetFileNameWithoutExtension(File.Name);
-
-    /// <summary>Tekst na liście wyboru.</summary>
-    public override string ToString() => Name;
 }

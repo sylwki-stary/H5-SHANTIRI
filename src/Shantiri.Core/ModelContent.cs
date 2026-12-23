@@ -10,6 +10,9 @@ public sealed record ModelContent(string Name, IReadOnlyList<ModelPart> Parts, V
 {
     /// <summary>Szkielet, który porusza częściami, albo null.</summary>
     public SkeletonContent? Skeleton { get; init; }
+
+    /// <summary>Czy jakaś tekstura przesuwa się albo obraca także wtedy, gdy model stoi.</summary>
+    public bool HasMovingTextures => Parts.Any(part => part.Material is { Spin: not 0 } or { Scroll: not 0 });
 }
 
 public sealed record ModelPart(MeshPart Mesh, ModelMaterial Material)
@@ -50,6 +53,15 @@ public sealed record ModelMaterial
 
     /// <summary>Ile światła przechodzi na drugą stronę ściany. Zero oznacza zwykły cień.</summary>
     public Vector3 Translucency { get; init; }
+
+    /// <summary>O ile radianów na sekundę obraca się tekstura.</summary>
+    public float Spin { get; init; }
+
+    /// <summary>Ile razy na sekundę tekstura przesuwa się w pionie o całą swoją wysokość.</summary>
+    public float Scroll { get; init; }
+
+    /// <summary>Materiał M_CLOUDS_H5: sama tekstura, bez światła i koloru wierzchołków.</summary>
+    public bool IsClouds { get; init; }
 
     /// <summary>Kolejność wśród materiałów nakładanych na nieprzezroczyste.</summary>
     public int Priority { get; init; }
@@ -98,7 +110,8 @@ public sealed record SceneCamera(Vector3 Target, float Distance, float Yaw, floa
 
 /// <param name="Background">Kolor tła, każda składowa od 0 do 1.</param>
 /// <param name="Pose">Poza modelu albo null, gdy ma stać tak, jak zapisano go w siatce.</param>
-public sealed record ModelView(SceneLight Light, SceneCamera Camera, int Width, int Height, Vector3 Background, ModelPose? Pose = null);
+/// <param name="Seconds">Zegar ruchu tekstur.</param>
+public sealed record ModelView(SceneLight Light, SceneCamera Camera, int Width, int Height, Vector3 Background, ModelPose? Pose = null, float Seconds = 0);
 
 /// <summary>Rysuje modele. Implementuje go moduł Render. Można go wołać z dowolnego wątku.</summary>
 public interface IModelRenderer : IDisposable

@@ -48,7 +48,11 @@ public partial class ObjectView : UserControl, IResourceView
 
     private void ReleaseTimeline(object sender, DragCompletedEventArgs e) => Model.Player.IsHeld = false;
 
+    private void OpenEffect(object sender, RoutedEventArgs e) => Model.Open(Model.Player.Effect);
+
     private void OpenAssets(object sender, RoutedEventArgs e) => Shell.Navigate(ViewIds.Assets);
+
+    private void OpenDesigner(object sender, RoutedEventArgs e) => Shell.Show(ViewIds.Designer, Model.Roots[0].Path);
 
     private void ShowInAssets(object sender, RoutedEventArgs e)
     {
