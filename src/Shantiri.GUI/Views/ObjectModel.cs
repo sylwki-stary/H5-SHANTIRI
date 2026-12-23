@@ -240,6 +240,9 @@ internal sealed class ObjectModel : INotifyPropertyChanged
     /// <summary>Model zaznaczonej części, a gdy ona go nie ma, całego otwartego obiektu.</summary>
     public ModelContent? Model { get; private set; }
     public bool HasModel => Model is not null && !HasImage;
+
+    /// <summary>Scena ma własny początek kamery, a pojedynczy model jest pokazywany w całości.</summary>
+    public string ResetText => Model?.Scene is null ? "Pokaż cały model" : "Widok początkowy";
     public string ModelProblems => Model is null ? "" : string.Join('\n', Model.Problems);
     public IModelRenderer? Renderer => _session.Renderer;
     public AnimationPlayer Player { get; }
@@ -329,6 +332,7 @@ internal sealed class ObjectModel : INotifyPropertyChanged
 
         if (Model != previous)
         {
+            Lighting.ShowScene(Model?.Scene?.Light);
             var list = model is null ? _rootAnimations : animations;
             // Efekt i jego model bez ruchu nic nie mówią, więc grają od razu.
             var plays = isAnimation || Model is { Parts.Count: 0 } || list.Any(animation => animation.Effect is not null);

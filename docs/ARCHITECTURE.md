@@ -98,7 +98,16 @@ Mniejsze tematy są folderami w module, na przykład `Render/Lighting`, a nie os
 - **Ruch tekstury i kołysanie** na wietrze i wodzie liczy `Render/Models/TextureMotion.cs`, niezależnie od animacji. Zmiany siatki, które nie zależą od czasu, robi raz `MaterialShape.cs`.
 - **Smugi za bronią** liczy `TrailAnimator` z `Animation` jako gotową siatkę. Gra dokłada do nich próbkę w każdej klatce, a program odtwarza je co 1/60 sekundy wstecz.
 - **Deszcz i śnieg** powtarzają się wokół kamery. Miejsce wybiera `SpriteQuads`, bo dopiero `Render` zna kamerę.
-- **Światła efektu** dodają się do światła sceny w programie wierzchołków, najwyżej 16 naraz.
+- **Światła efektu** dodają się do światła sceny w programie wierzchołków, najwyżej 16 na jedną część. Gdy sięga jej więcej, zostają najbliższe.
+
+## Sceny
+
+- **Kontrakt** jest w `Core/SceneContent.cs`. Menu główne, miasta i areny gra zapisuje tak samo, jako `ArenaDesc`, więc czyta je jeden `SceneReader`.
+- **Scena to pusty `ModelContent`** z wypełnionym polem `Scene`. `SceneAnimator` wkłada jej modele do `ModelPose`, tak samo jak modele efektu. Dzięki temu scena ma ten sam odtwarzacz i tę samą kolejność rysowania.
+- **Mgła i kopuła nieba** działają tylko w scenie. Pojedynczy model ze światłem, które je ma, wygląda jak dotąd.
+- **Gotowe światło** (lightmapa) zastępuje w części zwykłe tło i nieruchome światła sceny. Światła efektów dalej na nią padają.
+- **Mapa cienia** obejmuje w scenie to, co widzi kamera, najdalej 200 jednostek.
+- **Kamera z gry** przychodzi w `ModelPose.Camera`. `ModelViewport` idzie za nią, dopóki użytkownik nie ruszy obrazu.
 
 ## Projektant i edycja
 

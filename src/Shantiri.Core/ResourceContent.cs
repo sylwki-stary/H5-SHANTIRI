@@ -22,7 +22,11 @@ public sealed record MeshInfo(IReadOnlyList<MeshPart> Parts);
 
 /// <param name="Indices">Numery wierzchołków, po trzy na trójkąt.</param>
 /// <param name="Skin">Dla każdego wierzchołka kości, z którymi się porusza. Puste, gdy siatka jest sztywna.</param>
-public sealed record MeshPart(MeshVertex[] Vertices, ushort[] Indices, SkinWeights[] Skin);
+public sealed record MeshPart(MeshVertex[] Vertices, ushort[] Indices, SkinWeights[] Skin)
+{
+    /// <summary>Numer obrazu z gotowym światłem w scenie, do której należy siatka. Ujemny, gdy siatka go nie ma.</summary>
+    public int Lightmap { get; init; } = -1;
+}
 
 /// <summary>Wierzchołek w pozie zapisanej w pliku.</summary>
 /// <param name="Texture">Współrzędne tekstury głównej.</param>

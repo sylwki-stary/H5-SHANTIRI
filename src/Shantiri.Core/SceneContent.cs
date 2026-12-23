@@ -1,0 +1,31 @@
+using System.Numerics;
+
+namespace Shantiri.Core;
+
+/// <summary>Scena gry, na przykład menu główne, miasto albo arena walki. Wszystko leży w jednym układzie współrzędnych.</summary>
+/// <param name="Actors">Modele sceny, każdy z własnym ruchem.</param>
+/// <param name="Lights">Nieruchome światła. Nie padają na części, które mają światło zapisane w obrazie.</param>
+/// <param name="Camera">Początkowe miejsce kamery.</param>
+/// <param name="Light">Światło, z którym gra pokazuje tę scenę, albo null.</param>
+public sealed record SceneContent(IReadOnlyList<SceneActor> Actors, IReadOnlyList<PointLight> Lights, SceneCamera Camera, SceneLight? Light);
+
+/// <param name="Animation">Ruch w pętli albo null, gdy model stoi.</param>
+public sealed record SceneActor(ModelContent Model, AnimationContent? Animation);
+
+/// <summary>Nagrany przejazd kamery. Po dojściu do końca wraca do początku ujęcia.</summary>
+/// <param name="Clip">Porusza kością "camera".</param>
+/// <param name="Speed">Tempo klipu.</param>
+/// <param name="Start">Od której sekundy klipu zaczyna się ujęcie.</param>
+/// <param name="View">Kąt widzenia i odległość punktu, wokół którego obraca się kamera.</param>
+public sealed record CameraFlight(SkeletonContent Skeleton, ClipContent Clip, float Speed, float Start, SceneCamera View)
+{
+    /// <summary>Długość ujęcia w sekundach.</summary>
+    public float Duration => (Clip.Duration - Start) / Speed;
+}
+
+/// <summary>Mgła, która gęstnieje z odległością i z wysokością. Decyduje gęstsza z nich.</summary>
+/// <param name="Near">Odległość, od której zaczyna się mgła.</param>
+/// <param name="Far">Odległość, od której widać tylko mgłę.</param>
+/// <param name="ClearHeight">Wysokość, na której mgły nie ma.</param>
+/// <param name="FullHeight">Wysokość, na której widać tylko mgłę.</param>
+public sealed record SceneFog(Vector3 Color, float Near, float Far, float ClearHeight, float FullHeight);

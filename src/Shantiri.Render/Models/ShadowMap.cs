@@ -13,7 +13,29 @@ internal sealed record ShadowProjection(Vector4 RowU, Vector4 RowV, float Height
     // Przy promieniach prawie poziomych cień nie ma końca, a rzut z gry traci sens.
     private const float MinSlope = 0.05f;
 
-    // H5-Render: docs/pseudocode/shadows.md §3, VA 00471F60. Gra obejmuje mapą widoczny kawałek sceny, a tu jest to pudełko modelu.
+    // H5-Render: docs/pseudocode/shadows.md §2, VA 00471F60: dalej niż tyle od kamery cieni nie ma, a mapa nie sięga pod poziom gruntu.
+    private const float SceneReach = 200, SceneFloor = -0.5f;
+
+    /// <summary>Rzut widocznego kawałka sceny. Pojedynczy model mieści się na mapie cały, a scena nie.</summary>
+    /// <param name="view">Kamera, której obraz ma mieć cienie.</param>
+    // Gra przycina ostrosłup kamery do sceny dokładnie. Tu przecinają się dwa pudełka, więc mapa obejmuje trochę więcej.
+    public static ShadowProjection? CreateForView(SceneLight light, Vector3 min, Vector3 max, ViewTransform view)
+    {
+        var (from, to) = (view.Eye, view.Eye);
+        // Z wierszy macierzy obrazu wychodzi, jak szeroko kamera widzi na każdą jednostkę odległości.
+        var (right, up) = (view.Right / new Vector3(view.Rows[0].X, view.Rows[0].Y, view.Rows[0].Z).Length(),
+            view.Up / new Vector3(view.Rows[1].X, view.Rows[1].Y, view.Rows[1].Z).Length());
+        foreach (var (x, y) in new[] { (-1, -1), (1, -1), (-1, 1), (1, 1) })
+        {
+            var corner = view.Eye + (view.Forward + right * x + up * y) * SceneReach;
+            (from, to) = (Vector3.Min(from, corner), Vector3.Max(to, corner));
+        }
+        min.Z = Math.Max(min.Z, SceneFloor);
+        (from, to) = (Vector3.Max(from, min), Vector3.Min(to, max));
+        return from.X > to.X || from.Y > to.Y || from.Z > to.Z ? null : Create(light, from, to);
+    }
+
+    // H5-Render: docs/pseudocode/shadows.md §3, VA 00471F60. Dla jednego modelu mapa obejmuje jego pudełko.
     /// <returns>Null, gdy światło nie rzuca cieni.</returns>
     public static ShadowProjection? Create(SceneLight light, Vector3 min, Vector3 max)
     {
@@ -37,8 +59,8 @@ internal sealed record ShadowProjection(Vector4 RowU, Vector4 RowV, float Height
 // H5-Render: docs/pseudocode/shadows.md §5, VA 00C450F0 (nieruchome), 00C45030 (ruchome)
 internal sealed class ShadowMap : IDisposable
 {
-    // Gra ma tu 512 punktów na cały widok. Podgląd ma na niej jeden model, więc cień i tak jest dokładniejszy niż w grze.
-    private const int Side = 512;
+    // Gra ma tu domyślnie 512 punktów, więc cień w podglądzie jest dokładniejszy. Tę samą liczbę zna program ShadowVertex.
+    private const int Side = 1024;
     private const float MinOpacity = 0.4f;
     private const int AlphaReference = 120;
 

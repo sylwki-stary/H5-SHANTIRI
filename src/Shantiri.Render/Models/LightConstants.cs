@@ -43,6 +43,36 @@ internal sealed record LightConstants(Vector3 ToSun, Vector3 Ambient, Vector3 Li
         return result;
     }
 
+    /// <summary>Światła, które sięgają części. Gdy jest ich za dużo, zostają najbliższe.</summary>
+    /// <param name="hasLightmap">Nieruchome światła sceny są już w gotowym obrazie światła.</param>
+    // H5-Render: docs/pseudocode/lighting.md §4 i §9. Granica 16 świateł jest w podglądzie, a nie w grze.
+    public static PointLight[] FindLights(IReadOnlyList<PointLight> lights, Vector3 min, Vector3 max, bool hasLightmap)
+    {
+        if (lights.Count == 0)
+            return [];
+        return
+        [
+            .. (from light in lights
+                where light.Radius > 0 && !(hasLightmap && light.IsStill)
+                let distance = Vector3.Distance(light.Position, Vector3.Clamp(light.Position, min, max)) / light.Radius
+                where distance < 1
+                orderby distance
+                select light).Take(EffectContent.MaxLights),
+        ];
+    }
+
+    /// <summary>Mgła dla programu karty: czynnik i dodatek dla odległości, a potem dla wysokości.</summary>
+    // H5-Render: docs/pseudocode/particle-shading.md §3, VA 009ADD40
+    public static Vector4 CreateFog(SceneFog? fog)
+    {
+        if (fog is null)
+            return new(0, 1, 0, 1);
+        var (a, b) = (Divide(fog.Far - fog.Near), Divide(fog.FullHeight - fog.ClearHeight));
+        return new(-a, a * fog.Far, -b, b * fog.FullHeight);
+
+        static float Divide(float range) => 1 / (range == 0 ? 0.001f : range);
+    }
+
     /// <summary>Światła efektów padają na część ruszaną kośćmi z jednej strony, tak jakby cała była w swoim środku.</summary>
     /// <param name="half">Połowa pudełka wokół części.</param>
     // H5-Render: docs/pseudocode/lighting.md §4, VA 00CF9880. Założenie: promień części to promień kuli wokół jej pudełka.

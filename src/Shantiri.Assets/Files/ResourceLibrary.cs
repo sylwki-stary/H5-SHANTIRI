@@ -121,6 +121,8 @@ internal sealed class ResourceLibrary : IResourceLibrary
     {
         if (EffectReader.HasStage(source))
             return new EffectReader(this).ReadStage(source, file.Name);
+        if (SceneReader.IsScene(source))
+            return new SceneReader(this).Read(source, file.Name);
         if (source.Type is not ("AnimSet" or "BasicSkelAnim"))
             return new ModelReader(this).Read(file.Name, source);
         foreach (var (user, owner) in new AnimationReader(this).FindOwners(file))

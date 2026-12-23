@@ -1,6 +1,8 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Threading;
 using Shantiri.Core;
 
 namespace Shantiri.GUI.Views;
@@ -26,7 +28,36 @@ public partial class ObjectView : UserControl, IResourceView
     private ObjectModel Model => (ObjectModel)Editor.DataContext;
     private ShellModel Shell => ((MainWindow)Window.GetWindow(this)!).Shell;
 
-    void IResourceView.Show(string path) => Model.Open(path);
+    void IResourceView.Show(string path)
+    {
+        Enlarger.IsChecked = false; // Nowy plik może nie mieć podglądu, a wtedy nie byłoby czym wrócić.
+        Model.Open(path);
+        // Bez tego klawisze trafiałyby dalej do widoku, z którego otwarto plik.
+        Dispatcher.InvokeAsync(() => Parts.Focus(), DispatcherPriority.Input);
+    }
+
+    protected override void OnPreviewKeyDown(KeyEventArgs e)
+    {
+        var isLarge = Enlarger.IsChecked == true;
+        if (e.Key == Key.F11 && (isLarge || Model.HasModel) || e.Key == Key.Escape && isLarge)
+        {
+            Enlarger.IsChecked = !isLarge;
+            e.Handled = true;
+        }
+        base.OnPreviewKeyDown(e);
+    }
+
+    // Panele tylko się chowają, więc po powrocie mają te same szerokości.
+    private void ResizePreview(object sender, RoutedEventArgs e)
+    {
+        var isLarge = Enlarger.IsChecked == true;
+        foreach (var panel in new UIElement[] { PartsPanel, LeftSplitter, MiddleSplitter, PlayerPanel, RightSplitter, DetailsPanel })
+            panel.Visibility = isLarge ? Visibility.Collapsed : Visibility.Visible;
+        Grid.SetColumn(Middle, isLarge ? 0 : 2);
+        Grid.SetColumnSpan(Middle, isLarge ? 5 : 1);
+        Grid.SetRowSpan(Preview, isLarge ? 3 : 1);
+        Viewport.Focus(); // Klawisze mogły należeć do panelu, którego już nie widać.
+    }
 
     private void SelectPart(object sender, RoutedPropertyChangedEventArgs<object> e)
     {

@@ -134,7 +134,7 @@ internal sealed class EffectAnimator(AnimationContent animation, float time, flo
     {
         var local = Matrix4x4.CreateScale(place.Scale) * Matrix4x4.CreateFromQuaternion(place.Rotation) * Matrix4x4.CreateTranslation(place.Position);
         if (place.Bone.Length == 0)
-            return local;
+            return local * place.Origin;
         return local * findBone(place.Bone, !timing.IsEndless ? now : now >= passed ? now - passed : now % animation.Clip.Duration);
     }
 }

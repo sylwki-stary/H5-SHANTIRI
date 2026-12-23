@@ -11,6 +11,9 @@ public sealed record ModelContent(string Name, IReadOnlyList<ModelPart> Parts, V
     /// <summary>Szkielet, który porusza częściami, albo null.</summary>
     public SkeletonContent? Skeleton { get; init; }
 
+    /// <summary>Scena, którą pokazuje ta pusta lista części, albo null, gdy to zwykły model.</summary>
+    public SceneContent? Scene { get; init; }
+
     /// <summary>Czy jakiś materiał rusza się także wtedy, gdy model stoi: tekstura się przesuwa, woda faluje albo liście kołyszą się na wietrze.</summary>
     public bool HasMovingMaterials => Parts.Any(part => part.Material is
         { Spin: not 0 } or { Scroll: not 0 } or { WindSpeed: not null } or { Kind: MaterialKind.ReflectingWater });
@@ -20,6 +23,9 @@ public sealed record ModelPart(MeshPart Mesh, ModelMaterial Material)
 {
     /// <summary>Nazwa siatki. Po niej animacja znajduje przezroczystość części.</summary>
     public string MeshName { get; init; } = "";
+
+    /// <summary>Gotowe światło sceny, nałożone na tę część, albo null.</summary>
+    public ModelTexture? Lightmap { get; init; }
 }
 
 /// <summary>Materiał z odczytanymi teksturami. Wartości początkowe są takie, jakie gra daje polom, których nie ma w pliku.</summary>
@@ -61,6 +67,9 @@ public sealed record ModelMaterial
 
     /// <summary>Światło nie zmienia koloru.</summary>
     public bool IsSelfLit { get; init; }
+
+    /// <summary>Część znika we mgle sceny.</summary>
+    public bool IsInFog { get; init; } = true;
 
     /// <summary>Ile światła przechodzi na drugą stronę ściany. Zero oznacza zwykły cień.</summary>
     public Vector3 Translucency { get; init; }
@@ -165,6 +174,12 @@ public sealed record SceneLight(string Name, Vector3 Light, Vector3 Ambient, Vec
     /// Puste, gdy światło go nie ma.
     /// </summary>
     public IReadOnlyList<ModelTexture> Environment { get; init; } = [];
+
+    /// <summary>Mgła sceny. Pojedynczy model pokazuje się bez niej.</summary>
+    public SceneFog? Fog { get; init; }
+
+    /// <summary>Kopuła nieba, która jedzie za kamerą. Widać ją tylko w scenie.</summary>
+    public ModelContent? SkyDome { get; init; }
 
     /// <summary>Czego nie udało się odczytać. Puste, gdy wszystko jest.</summary>
     public string Problem { get; init; } = "";

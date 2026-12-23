@@ -29,10 +29,45 @@ internal static class LightReader
             ShadowDirection = shadowPitch == NoShadowPitch ? null : (shadowPitch, source.Number("ShadowYaw", NoShadowPitch)),
             MaxShadowHeight = source.Number("MaxShadowHeight") is var height && height != 0 ? height : 20,
             Environment = environment,
+            Fog = ReadFog(library, source.Find("DistanceFog")),
+            SkyDome = ReadSkyDome(library, source.Find("SkyDome")),
             Problem = problem,
         };
 
         Vector3 NotBlack(string field, float neutral) => source.Vector(field) is var color && color != Vector3.Zero ? color : new(neutral);
+    }
+
+    // Obrazu z pola ColorTexture, który barwi mgłę zależnie od kierunku, badania nie opisują, więc mgła ma jeden kolor.
+    // H5-Render: docs/engine/05-ndb-classes.md (SDistanceFog); docs/pseudocode/particle-shading.md §3, VA 009ADD40
+    private static SceneFog? ReadFog(ResourceLibrary library, ResourceField? field) => TryRead(library, field) is { } fog
+        ? new(fog.Find("Color") is null ? new(0.768627f, 0.666667f, 0.368627f) : fog.Vector("Color"),
+            fog.Number("MinDist"), fog.Number("MaxDist", 300), fog.Number("MinZDis", -10000), fog.Number("MaxZDis", -10001))
+        : null;
+
+    // H5-Render: docs/engine/14b-terrain-helpers.md §5, VA 00B24D50
+    private static ModelContent? ReadSkyDome(ResourceLibrary library, ResourceField? field)
+    {
+        try
+        {
+            return TryRead(library, field) is { } model && new ModelReader(library).Read("SkyDome", model) is { } dome
+                ? dome with { Parts = [.. dome.Parts.Select(part => part with { Material = part.Material with { CastsShadow = false } })] } : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            return null;
+        }
+    }
+
+    private static ResourceObject? TryRead(ResourceLibrary library, ResourceField? field)
+    {
+        try
+        {
+            return library.ReadObject(field);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            return null;
+        }
     }
 
     // Badania nie podają, skąd gra bierze otoczenie lustra. Zakładamy pole Sky, bo to jedyna kostka w opisie światła, a jej ściany leżą w grze

@@ -15,7 +15,7 @@
       <ColumnDefinition Width="4" />
       <ColumnDefinition Width="360" MinWidth="200" />
     </Grid.ColumnDefinitions>
-    <HeaderedContentControl Header="Powiązania" Style="{DynamicResource Panel}">
+    <HeaderedContentControl x:Name="PartsPanel" Header="Powiązania" Style="{DynamicResource Panel}">
       <Grid>
         <TreeView x:Name="Parts" ItemsSource="{Binding Roots}" SelectedItemChanged="SelectPart" AutomationProperties.Name="Powiązania">
           <TreeView.ItemContainerStyle>
@@ -50,14 +50,14 @@
         </StackPanel>
       </Grid>
     </HeaderedContentControl>
-    <GridSplitter Grid.Column="1" />
-    <Grid Grid.Column="2">
+    <GridSplitter x:Name="LeftSplitter" Grid.Column="1" />
+    <Grid x:Name="Middle" Grid.Column="2">
       <Grid.RowDefinitions>
         <RowDefinition MinHeight="160" />
         <RowDefinition Height="4" />
         <RowDefinition Height="196" MinHeight="120" />
       </Grid.RowDefinitions>
-      <HeaderedContentControl Header="{Binding PreviewTitle}" Style="{DynamicResource Panel}" Background="{DynamicResource FrameBackground}">
+      <HeaderedContentControl x:Name="Preview" Header="{Binding PreviewTitle}" Style="{DynamicResource Panel}" Background="{DynamicResource FrameBackground}">
         <Grid>
           <TextBlock Text="{Binding PreviewNote}">
             <TextBlock.Style>
@@ -75,16 +75,22 @@
           </TextBlock>
           <DockPanel Visibility="{Binding HasModel, Converter={StaticResource ShowWhen}}">
             <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
-              <Button DockPanel.Dock="Right" Content="Pokaż cały model" Click="ResetCamera"
+              <Button DockPanel.Dock="Right" Content="{Binding ResetText}" Click="ResetCamera"
                       ToolTip="Wraca do początkowego ustawienia kamery. Tak samo działa dwuklik w podgląd." />
+              <CheckBox DockPanel.Dock="Right" Content="Kamera z gry" IsChecked="{Binding FollowsCamera, ElementName=Viewport}" VerticalAlignment="Center" Margin="12,0"
+                        Visibility="{Binding Player.HasFlight, Converter={StaticResource ShowWhen}}"
+                        ToolTip="Obraz idzie za kamerą nagraną w grze. Ruch myszy w podglądzie wyłącza to i kamera zostaje w tym miejscu." />
               <TextBlock Text="Światło" Style="{DynamicResource Secondary}" VerticalAlignment="Center" Margin="0,0,8,0" />
               <ComboBox ItemsSource="{Binding Lighting.Lights}" SelectedItem="{Binding Lighting.SelectedLight}"
                         MaxWidth="280" HorizontalAlignment="Left" AutomationProperties.Name="Światło"
                         ToolTip="Ustawienia światła zapisane w grze" />
             </DockPanel>
-            <TextBlock DockPanel.Dock="Bottom" Text="Lewy przycisk obraca, prawy przesuwa, kółko zbliża." TextWrapping="Wrap"
-                       Style="{DynamicResource Caption}"
-                       Margin="0,8,0,0" />
+            <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+              <ToggleButton x:Name="Enlarger" DockPanel.Dock="Right" Content="Duży podgląd" Margin="8,0,0,0" Checked="ResizePreview" Unchecked="ResizePreview"
+                            ToolTip="Podgląd zajmuje miejsce pozostałych paneli. Tak samo działa klawisz F11, a Esc wraca do paneli." />
+              <TextBlock Text="Lewy przycisk obraca, prawy przesuwa, kółko zbliża." TextWrapping="Wrap" VerticalAlignment="Center"
+                         Style="{DynamicResource Caption}" />
+            </DockPanel>
             <TextBlock DockPanel.Dock="Bottom" Text="{Binding Lighting.Problem}" Style="{StaticResource OptionalText}"
                        Foreground="{DynamicResource WarningText}" Margin="0,8,0,0" />
             <ScrollViewer DockPanel.Dock="Bottom" MaxHeight="88" VerticalScrollBarVisibility="Auto">
@@ -107,8 +113,8 @@
           </DockPanel>
         </Grid>
       </HeaderedContentControl>
-      <GridSplitter Grid.Row="1" />
-      <HeaderedContentControl Grid.Row="2" Header="Animacje i odtwarzanie" Style="{DynamicResource Panel}">
+      <GridSplitter x:Name="MiddleSplitter" Grid.Row="1" />
+      <HeaderedContentControl x:Name="PlayerPanel" Grid.Row="2" Header="Animacje i odtwarzanie" Style="{DynamicResource Panel}">
         <Grid DataContext="{Binding Player}">
           <TextBlock Text="{Binding EmptyText}" TextWrapping="Wrap">
             <TextBlock.Style>
@@ -165,8 +171,8 @@
         </Grid>
       </HeaderedContentControl>
     </Grid>
-    <GridSplitter Grid.Column="3" />
-    <HeaderedContentControl Grid.Column="4" Header="Właściwości" Style="{DynamicResource Panel}">
+    <GridSplitter x:Name="RightSplitter" Grid.Column="3" />
+    <HeaderedContentControl x:Name="DetailsPanel" Grid.Column="4" Header="Właściwości" Style="{DynamicResource Panel}">
       <DockPanel DataContext="{Binding Details}">
         <DockPanel.Style>
           <Style TargetType="DockPanel">

@@ -8,6 +8,8 @@ namespace Shantiri.GUI.Views;
 internal sealed class SceneLighting : INotifyPropertyChanged
 {
     private IResourceLibrary? _library;
+    private LightChoice? _scene;  // Światło otwartej sceny. Stoi na początku listy.
+    private LightChoice? _before; // Wybór sprzed otwarcia sceny.
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -34,6 +36,7 @@ internal sealed class SceneLighting : INotifyPropertyChanged
     /// <summary>Zmienia listę świateł na te z nowego spisu. Wybrane zostaje, jeśli nadal jest.</summary>
     public void Find(IResourceLibrary? library)
     {
+        ShowScene(null);
         _library = library;
         var chosen = SelectedLight.File?.Path;
         var files = library is { HasLinks: true } ? library.Find(new() { ObjectType = "AmbientLight" }).Files : [];
@@ -44,10 +47,23 @@ internal sealed class SceneLighting : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new(null));
     }
 
+    /// <summary>Dokłada do listy światło sceny i od razu je wybiera. Po scenie wraca poprzedni wybór.</summary>
+    public void ShowScene(SceneLight? light)
+    {
+        if (light == _scene?.Light)
+            return;
+        var games = Lights.Where(choice => choice != _scene);
+        _before = _scene is null || SelectedLight != _scene ? SelectedLight : _before;
+        _scene = light is null ? null : new(null, light);
+        Lights = _scene is null ? [.. games] : [_scene, .. games];
+        SelectedLight = _scene ?? _before ?? Lights[0];
+        PropertyChanged?.Invoke(this, new(null));
+    }
+
     private async void ReadLight(LightChoice choice)
     {
         var library = _library;
-        var (light, problem) = (SceneLight.Default, "");
+        var (light, problem) = (choice.Light ?? SceneLight.Default, choice.Light?.Problem ?? "");
         if (choice.File is { } file && library is not null)
         {
             try
@@ -68,12 +84,12 @@ internal sealed class SceneLighting : INotifyPropertyChanged
     }
 }
 
-/// <summary>Światło do wyboru: plik z gry albo wbudowane, gdy plików nie ma.</summary>
-internal sealed record LightChoice(ResourceFile? File)
+/// <summary>Światło do wyboru: plik z gry, światło otwartej sceny albo wbudowane, gdy plików nie ma.</summary>
+internal sealed record LightChoice(ResourceFile? File, SceneLight? Light = null)
 {
     public static LightChoice BuiltIn { get; } = new((ResourceFile?)null);
 
-    public string Name => File is null ? SceneLight.Default.Name : Path.GetFileNameWithoutExtension(File.Name);
+    public string Name => Light is not null ? $"Z tej sceny: {Path.GetFileNameWithoutExtension(Light.Name)}" : File is null ? SceneLight.Default.Name : Path.GetFileNameWithoutExtension(File.Name);
 
     /// <summary>Tekst na liście wyboru.</summary>
     public override string ToString() => Name;

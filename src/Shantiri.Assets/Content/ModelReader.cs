@@ -182,6 +182,7 @@ internal sealed class ModelReader(ResourceLibrary library)
             IsAdditive = source.Flag("AddPlaced"),
             IsTwoSided = source.Flag("Is2Sided"),
             IsSelfLit = source.Text("LightingMode") == "L_SELFILLUM",
+            IsInFog = source.Flag("AffectedByFog", true),
             Translucency = source.Vector("TranslucentColor"),
             Priority = (int)source.Number("Priority"),
         };

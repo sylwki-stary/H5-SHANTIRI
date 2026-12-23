@@ -54,7 +54,11 @@ internal static class GeometryReader
         var indices = MemoryMarshal.Cast<Triangle, ushort>(part.ReadVector<Triangle>(7)).ToArray();
         return indices.Any(index => index >= vertices.Length)
             ? throw new InvalidDataException("Trójkąt wskazuje wierzchołek, którego nie ma.")
-            : new(vertices, indices, skin.Length > 0 ? ReadSkin(skin, remap) : []);
+            : new(vertices, indices, skin.Length > 0 ? ReadSkin(skin, remap) : [])
+            {
+                // Gra czyta brakujący blok jako zero. H5-Render: docs/pseudocode/geometry.md, VA 008F3D10
+                Lightmap = part.Find(12) is { Data.Length: 4 } lightmap ? BinaryPrimitives.ReadInt32LittleEndian(lightmap.Data) : 0,
+            };
     }
 
     // Plik podaje kości raz na położenie, a nie na wierzchołek.
