@@ -109,6 +109,7 @@ internal static class StartupSmoke
                         await CheckAnimation(window, errors);
                     }
                 }
+                await CheckEffect(window, errors);
                 await CheckDesigner(window, errors);
                 window.Shell.Navigate(ViewIds.Assets);
                 await Task.Delay(200);
@@ -161,6 +162,15 @@ internal static class StartupSmoke
             errors.WriteLine("Animacja się nie odtwarza.");
         if (Find<ModelViewport>(window).FirstOrDefault() is not { Pose.Sprites.Count: 1, HasImage: true })
             errors.WriteLine("Podgląd nie pokazuje efektu animacji.");
+    }
+
+    /// <summary>Otwiera sam klocek efektu, bez obiektu, i czeka, aż zacznie się odtwarzać.</summary>
+    private static async Task CheckEffect(MainWindow window, StringWriter errors)
+    {
+        window.Shell.Show(ViewIds.GameObject, TestBlock);
+        await Task.Delay(1500);
+        if (Find<ModelViewport>(window).FirstOrDefault() is not { Pose.Sprites.Count: 1, HasImage: true })
+            errors.WriteLine("Efekt otwarty osobno się nie odtwarza.");
     }
 
     /// <summary>Otwiera obiekt, dodaje klocek do animacji, która ma już efekt, i łączy oba.</summary>

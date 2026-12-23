@@ -8,7 +8,13 @@ namespace Shantiri.Assets.Content;
 // H5-Render: docs/engine/13a-effect-functions.md §1, VA 00B766D0
 internal sealed class EffectReader(ResourceLibrary library)
 {
+    // SEffect bez pola Duration i najkrótszy przebieg, który ma sens na pasku odtwarzania.
+    private const float MissingDuration = 2.5f, MinDuration = 0.1f;
+
     private readonly Dictionary<string, EffectPicture?> _pictures = new(StringComparer.OrdinalIgnoreCase);
+
+    // Efekt często używa jednego modelu kilka razy.
+    private readonly Dictionary<string, (ModelContent? Model, ClipContent? Clip, float Speed)> _models = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _problems = [];
 
     public IEnumerable<string> Problems => _problems;
@@ -25,6 +31,47 @@ internal sealed class EffectReader(ResourceLibrary library)
     }
 
     public EffectContent? Read(IReadOnlyList<EffectPart> parts) => parts.Count == 0 ? null : Compose(parts);
+
+    /// <summary>Czy obiekt gra sam, bez postaci. Egzemplarz modelu nie, bo pokazuje się go jak zwykły model.</summary>
+    public static bool HasStage(ResourceObject source) => source.Type is "Effect" or "ParticleInstance" or "LightInstance";
+
+    /// <summary>Pusta scena dla efektu otwartego osobno. Jej pudełko mówi kamerze, gdzie patrzeć.</summary>
+    public ModelContent ReadStage(ResourceObject source, string name)
+    {
+        var (min, max) = (new Vector3(float.MaxValue), new Vector3(float.MinValue));
+        foreach (var part in ReadBlocks(source, name)?.Parts ?? [])
+            if (FindBox(part) is var (center, half))
+            {
+                // Kości tu nie ma, więc liczy się tylko miejsce klocka.
+                var place = part.Place;
+                center = Vector3.Transform(center * place.Scale, place.Rotation) + place.Position;
+                half = (place.Rotation == Quaternion.Identity ? half : new(half.Length())) * place.Scale;
+                (min, max) = (Vector3.Min(min, center - half), Vector3.Max(max, center + half));
+            }
+        return min.X <= max.X ? new(name, [], min, max, []) : new(name, [], new(-1), new(1), []);
+    }
+
+    /// <summary>Cały przebieg efektu otwartego osobno: pusty klip o długości efektu.</summary>
+    public AnimationContent ReadAlone(ResourceObject source)
+    {
+        var parts = ReadBlocks(source, "")?.Parts ?? [];
+        // Bez postaci gra pomija kości. H5-Render: docs/pseudocode/attachments.md §5
+        if (parts.Any(part => part.Place.Bone.Length > 0))
+            _problems.Add("W grze części tego efektu trzymają się kości postaci. Tutaj postaci nie ma, więc są tam, gdzie efekt.");
+        if (parts.Count > 0 && parts.All(part => part.Kind == EffectPartKind.Light))
+            _problems.Add("To samo światło. Widać je dopiero na modelu, na przykład w projektancie.");
+        var effect = Compose(parts);
+        var ends = effect.Emitters.Select(item => FindEnd(item.Timing, item.Recording.Duration))
+            .Concat(effect.Lights.Select(item => FindEnd(item.Timing, item.Recording.End)))
+            .Concat(effect.Models.Select(item => item.Clip is { } clip ? FindEnd(item.Timing, clip.Duration) : 0))
+            .Where(end => float.IsFinite(end) && end > 0).ToArray();
+        var duration = ends.Length > 0 ? ends.Max() : source.Number("Duration", MissingDuration);
+        return new(new("", Math.Max(duration, MinDuration), 0, [], [], []), 1, 0, [.. _problems]) { Effect = effect };
+
+        // Z efektu bez końca wystarczy jeden obieg, bo następne grają dalej razem z zegarem.
+        static float FindEnd(EffectTiming timing, float duration) =>
+            (timing.IsEndless ? timing with { CycleCount = 1, Offset = 0 } : timing).FindEnd(timing is { IsEndless: true, EndCycle: > 0 } ? timing.EndCycle : duration);
+    }
 
     public EffectBlocks? ReadBlocks(ResourceObject source, string name)
     {
@@ -50,12 +97,13 @@ internal sealed class EffectReader(ResourceLibrary library)
 
     private EffectContent Compose(IReadOnlyList<EffectPart> parts)
     {
-        if (parts.Any(part => part.Kind == EffectPartKind.Model))
-            _problems.Add("Podgląd nie pokazuje jeszcze modeli, które są częścią efektu.");
         if (parts.Count(part => part.Kind == EffectPartKind.Light) > EffectContent.MaxLights)
             _problems.Add($"Efekt ma więcej niż {EffectContent.MaxLights} świateł, więc części z nich nie widać.");
         return new([.. parts.Where(part => part.Kind == EffectPartKind.Particles).Select(ReadEmitter).OfType<ParticleEmitter>()],
-            [.. parts.Where(part => part.Kind == EffectPartKind.Light).Select(ReadLight).OfType<EffectLight>()]);
+            [.. parts.Where(part => part.Kind == EffectPartKind.Light).Select(ReadLight).OfType<EffectLight>()])
+        {
+            Models = [.. parts.Where(part => part.Kind == EffectPartKind.Model).Select(ReadModel).OfType<EffectModel>()],
+        };
     }
 
     private IReadOnlyList<EffectPart> ReadParts(ResourceObject effect)
@@ -110,6 +158,61 @@ internal sealed class EffectReader(ResourceLibrary library)
             return new(part.Place, ReadTiming(part), recording);
         _problems.Add($"Nie odczytano światła efektu: {FileOf(field)}.");
         return null;
+    }
+
+    // H5-Render: docs/pseudocode/render.md §6 i docs/engine/13a-effect-functions.md §1, VA 00B766D0
+    private EffectModel? ReadModel(EffectPart part)
+    {
+        var (source, field, animation) = (part.Source, part.Source.Find("Model"), part.Source.Find("SkelAnim"));
+        if (!IsSet(field))
+            return null;
+        var key = field?.Link is { } link ? $"{link.Path}#{link.ObjectId}|{animation?.Link?.Path}#{animation?.Link?.ObjectId ?? animation?.Object?.Id}" : "";
+        if (key.Length == 0 || !_models.TryGetValue(key, out var found))
+        {
+            found = (TryRead(() => new ModelReader(library).Read(FileOf(field), source)), null, 1);
+            if (found.Model is not { } model)
+                _problems.Add($"Nie odczytano modelu efektu: {FileOf(field)}.");
+            else
+            {
+                _problems.UnionWith(model.Problems);
+                if (model.Skeleton is not null && IsSet(animation))
+                {
+                    // Zakładamy, że SpeedFactor przyspiesza klip także tutaj, bo efekt podaje prędkość z obiektu animacji.
+                    if (TryRead(animation) is { } motion && TryRead(motion, GrannyReader.ReadClip) is { } clip)
+                        (found.Clip, found.Speed) = (clip, motion.Number("SpeedFactor", 1));
+                    else
+                        _problems.Add($"Nie odczytano ruchu modelu efektu: {FileOf(animation)}. Gra może przez to odrzucić cały efekt.");
+                }
+            }
+            if (key.Length > 0)
+                _models.Add(key, found);
+        }
+        return found.Model is null ? null
+            : new(part.Place, new(found.Speed, source.Number("Offset"), 0, (int)source.Number("CycleCount")), found.Model, found.Clip);
+    }
+
+    /// <summary>Pudełko wokół klocka, żeby kamera pokazała go z bliska. Pojedyncze iskry daleko od reszty się nie liczą.</summary>
+    private (Vector3 Center, Vector3 Half)? FindBox(EffectPart part)
+    {
+        if (part.Kind == EffectPartKind.Model && TryRead(part.Source.Find("Model")) is { } model && TryRead(model.Find("Geometry")) is { } geometry)
+            return (geometry.Vector("Center"), geometry.Vector("Size") / 2);
+        if (part.Kind != EffectPartKind.Particles || TryRead(part.Source.Find("Particle")) is not { } particle
+            || TryRead(particle, EffectRecordings.ReadParticles) is not { Particles.Count: > 0 } recording)
+            return null;
+
+        Vector3[] positions = [.. recording.Particles.SelectMany(item => item.Position.Values)];
+        float[] sizes = [.. recording.Particles.SelectMany(item => item.Size.Values).Select(size => Math.Max(size.X, size.Y))];
+        var (from, to) = (Pick(0.05f), Pick(0.95f));
+        return ((from + to) / 2, (to - from) / 2 + new Vector3(At(sizes, 0.5f) / 2));
+
+        Vector3 Pick(float share) => new(At([.. positions.Select(item => item.X)], share), At([.. positions.Select(item => item.Y)], share),
+            At([.. positions.Select(item => item.Z)], share));
+
+        static float At(float[] values, float share)
+        {
+            Array.Sort(values);
+            return values[(int)((values.Length - 1) * share)];
+        }
     }
 
     // H5-Render: docs/pseudocode/attachments.md, VA 00895140

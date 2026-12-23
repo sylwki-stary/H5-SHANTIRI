@@ -51,14 +51,15 @@ public interface IResourceLibrary
 
     /// <summary>
     /// Składa model z siatki, materiałów i tekstur. Obiekt może być modelem, siatką albo czymś, co wskazuje model, na przykład postacią.
-    /// Dla animacji i zestawu animacji bierze model pierwszej postaci, która ich używa. Dla innych obiektów zwraca null.
+    /// Dla animacji i zestawu animacji bierze model pierwszej postaci albo efektu, które ich używają. Efekt, cząsteczki i światło
+    /// dostają pustą scenę, w której gra ich animacja. Dla innych obiektów zwraca null.
     /// </summary>
     /// <exception cref="InvalidDataException">Model nie ma siatki, którą da się narysować.</exception>
     ModelContent? ReadModel(ResourceFile file, ResourceObject source);
 
     /// <summary>
-    /// Animacje obiektu, od jego własnych zestawów. Model, który sam żadnych nie ma, dostaje animacje postaci, które go używają,
-    /// o ile spis zna powiązania.
+    /// Animacje obiektu, od jego własnych zestawów. Model, który sam żadnych nie ma, dostaje animacje postaci i efektów, które go używają,
+    /// o ile spis zna powiązania. Efekt, cząsteczki i światło mają jedną: cały swój przebieg.
     /// </summary>
     IReadOnlyList<ModelAnimation> FindAnimations(ResourceFile file, ResourceObject source);
 

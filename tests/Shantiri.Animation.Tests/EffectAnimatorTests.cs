@@ -104,16 +104,42 @@ public sealed class EffectAnimatorTests
         Assert.Single(GetLights(light with { Timing = new(1, 0, 1, 0) }, 0.5f, 7));
     }
 
+    [Fact]
+    public void Model_of_an_effect_moves_with_its_own_clip()
+    {
+        // Własny klip trwa 2 s: kość przesuwa się o 5 na sekundę, a część powoli znika.
+        NumberTrack[] numbers = [new("Shape.Transparency", new(1, [0, 2], [0, 1]))];
+        BoneTrack[] tracks = [new("Tip", new(1, [0, 2], [0, 0, 0, 10, 0, 0]), Empty, Empty)];
+        var model = new ModelContent("wave", [new(new([], [], []), new()) { MeshName = "Shape" }], default, default, [])
+        {
+            Skeleton = new("wave", [CreateBone("Tip")]),
+        };
+        var item = new EffectModel(Origin with { Position = Vector3.UnitZ, Scale = 2 }, new(1, 0.5f, 0, 1), model, new("", 2, 0.1f, tracks, numbers, []));
+
+        // Przed opóźnieniem pierwsza klatka, potem ruch, a po końcu ostatnia klatka.
+        Assert.Equal([0, 5, 10], new[] { 0.2f, 1.5f, 4 }.Select(time => Find(item, time).Pose.Bones[0].Translation.X));
+        Assert.Equal([1, 0], new[] { 0.2f, 4 }.Select(time => Find(item, time).Pose.Opacity[0]));
+        AssertNear(new(2, 0, 1), Vector3.Transform(Vector3.UnitX, Find(item, 0).Place));
+        // Dwa powtórzenia idą jedno po drugim, a bez końca liczy się cały czas odtwarzania.
+        Assert.Equal([2.5f, 10], new[] { 3, 9f }.Select(time => Find(item with { Timing = item.Timing with { CycleCount = 2 } }, time).Pose.Bones[0].Translation.X));
+        Assert.Equal(2.5f, Find(item with { Timing = new(1, 0, 0, 0) }, 0.5f, 6).Pose.Bones[0].Translation.X);
+        // Bez klipu stoi i jest widoczny.
+        Assert.Equal((0, 1f), (Find(item with { Clip = null }, 3).Pose.Bones.Length, Find(item with { Clip = null }, 3).Pose.Opacity[0]));
+
+        static PosedModel Find(EffectModel item, float time, float passed = 0) =>
+            Assert.Single(GetPose(new([], []) { Models = [item] }, time, passed, 0, duration: 10).Models);
+    }
+
     private static ParticleSprite[] GetSprites(ParticleEmitter emitter, float time, float passed = 0, float speed = 0) =>
         [.. GetPose(new([emitter], []), time, passed, speed).Sprites];
 
     private static PointLight[] GetLights(EffectLight light, float time, float passed = 0) => [.. GetPose(new([], [light]), time, passed, 0).Lights];
 
-    private static ModelPose GetPose(EffectContent effect, float time, float passed, float speed)
+    private static ModelPose GetPose(EffectContent effect, float time, float passed, float speed, float duration = 2)
     {
         Bone[] bones = [CreateBone("Root"), CreateBone("Hand")];
         BoneTrack[] tracks = [new("Hand", new(1, [0, 1, 2], [0, 0, 0, 10, 0, 0, 20, 0, 0]), Empty, Empty)];
-        var animation = new AnimationContent(new("", 2, 0.1f, tracks, [], []), 1, speed, []) { Effect = effect };
+        var animation = new AnimationContent(new("", duration, 0.1f, tracks, [], []), 1, speed, []) { Effect = effect };
         var model = new ModelContent("test", [], default, default, []) { Skeleton = new("test", bones) };
         return new ClipAnimator().GetPose(model, animation, time, passed);
     }

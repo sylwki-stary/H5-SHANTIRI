@@ -260,6 +260,9 @@ internal sealed class ObjectModel : INotifyPropertyChanged
         }
     }
 
+    /// <summary>Efekt jest w projektancie klockiem, a nie obiektem.</summary>
+    public string DesignerText => Roots is [{ File: { } file }] && BlockPalette.IsBlock(file) ? "Dodaj do projektanta" : "Składaj w projektancie";
+
     public bool IsEmpty => Roots.Count == 0;
     public string EmptyText { get; private set; } = "";
 
@@ -308,8 +311,8 @@ internal sealed class ObjectModel : INotifyPropertyChanged
             if (!belongsToRoot)
                 (model, animations) = await Task.Run(() => node.ReadModel(root) is { } found ? (found, node.FindAnimations(root)) : (null, []));
             if (isAnimation && model is null)
-                note = _library is { HasLinks: true } ? "Żadna postać nie używa tej animacji, więc nie ma jej na czym pokazać."
-                    : "Animację pokaże model postaci, która jej używa. Program zna ją dopiero po odczycie powiązań.";
+                note = _library is { HasLinks: true } ? "Żadna postać ani efekt nie używa tej animacji, więc nie ma jej na czym pokazać."
+                    : "Animację pokaże model postaci albo efektu, który jej używa. Program zna go dopiero po odczycie powiązań.";
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
         {
@@ -327,7 +330,9 @@ internal sealed class ObjectModel : INotifyPropertyChanged
         if (Model != previous)
         {
             var list = model is null ? _rootAnimations : animations;
-            Player.Show(_library, Model, list, _wantedAnimation ?? (isAnimation && list.Count > 0 ? new(list[0]) : null));
+            // Efekt i jego model bez ruchu nic nie mówią, więc grają od razu.
+            var plays = isAnimation || Model is { Parts.Count: 0 } || list.Any(animation => animation.Effect is not null);
+            Player.Show(_library, Model, list, _wantedAnimation ?? (plays && list.Count > 0 ? new(list[0]) : null));
             _wantedAnimation = null;
         }
         if (belongsToRoot && root!.Type == "BasicSkelAnim")

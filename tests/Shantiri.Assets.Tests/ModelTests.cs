@@ -75,9 +75,44 @@ public sealed class ModelTests : IDisposable
 
         var problems = Read("model.xdb").Problems;
 
-        Assert.Equal(5, problems.Count);
+        Assert.Equal(4, problems.Count);
         Assert.Contains("Nie odczytano tekstury: a.xdb, pole Texture.", problems);
         Assert.Contains(problems, problem => problem.Contains("M_WATER"));
+    }
+
+    [Fact]
+    public void Texture_motion_depends_on_the_material_kind_and_wind()
+    {
+        AddGeometry("<NumMeshes>3</NumMeshes><MeshWindAffected><Item>false</Item><Item>true</Item></MeshWindAffected>", 1, 1, 1);
+        AddModel("<Item href=\"spin.xdb#xpointer(/Material)\"/><Item href=\"spin.xdb#xpointer(/Material)\"/><Item href=\"clouds.xdb#xpointer(/Material)\"/>");
+        AddText("spin.xdb", "<Material><FloatParam>2</FloatParam></Material>");
+        AddText("clouds.xdb", "<Material><FloatParam>1.024</FloatParam><AlphaMode>AM_OPAQUE</AlphaMode><Effect>M_CLOUDS_H5</Effect></Material>");
+
+        var model = Read("model.xdb");
+
+        Assert.Equal([(2f, 0f, MaterialAlpha.Opaque), (0, 0, MaterialAlpha.Opaque), (0, 1, MaterialAlpha.Overlay)],
+            model.Parts.Select(part => (part.Material.Spin, part.Material.Scroll, part.Material.Alpha)));
+        Assert.True(model.HasMovingTextures);
+        Assert.Equal(["Kołysanie na wietrze nie jest jeszcze pokazane"], model.Problems.Select(problem => problem.TrimEnd('.')));
+    }
+
+    [Fact]
+    public void Model_finds_the_effect_that_moves_it()
+    {
+        AddGeometry("<NumMeshes>1</NumMeshes>", 1);
+        AddModel("");
+        AddText("Shield.(Effect).xdb", """
+            <Effect><Models><Item href="#n:inline(ModelInstance)" id="a"><ModelInstance>
+              <Model href="/model.xdb#xpointer(/Model)"/><SkelAnim href="/wave.xdb#xpointer(/BasicSkelAnim)"/>
+            </ModelInstance></Item></Models></Effect>
+            """);
+        AddText("wave.xdb", "<BasicSkelAnim/>");
+
+        var library = _game.Load().WithLinks(TestContext.Current.CancellationToken);
+        var file = library.GetFile("model.xdb")!;
+        var animation = Assert.Single(library.FindAnimations(file, library.ReadObject(file)));
+
+        Assert.Equal(("wave", "Część efektu Shield", "Shield.(Effect).xdb"), (animation.Name, animation.Source, animation.Effect?.Path));
     }
 
     [Fact]
@@ -204,13 +239,18 @@ public sealed class ModelTests : IDisposable
         AddText("model.xdb", $"<Model><Materials>{materials}</Materials><Geometry href=\"/geometry.xdb#xpointer(/Geometry)\"/></Model>");
 
     /// <summary>Siatki o podanych liczbach części. Każda część to jeden trójkąt.</summary>
-    private void AddGeometry(string fields, params int[] parts)
+    private void AddGeometry(string fields, params int[] parts) => AddGeometry(_game, fields, parts);
+
+    /// <summary>Plik geometry.xdb z jednym trójkątem.</summary>
+    internal static void AddTriangle(GameFixture game) => AddGeometry(game, "<NumMeshes>1</NumMeshes>", 1);
+
+    private static void AddGeometry(GameFixture game, string fields, params int[] parts)
     {
-        AddText("geometry.xdb", $"<Geometry><uid>00000000-0000-0000-0000-000000000001</uid>{fields}</Geometry>");
+        game.AddLoose("geometry.xdb", $"<Geometry><uid>00000000-0000-0000-0000-000000000001</uid>{fields}</Geometry>", GameFixture.New);
         var part = Block(1, [
             .. Vector(2, 3, Floats(0, 0, 0, 1, 0, 0, 0, 1, 0)), .. Vector(3, 3, new byte[60]),
             .. Vector(5, 3, [0, 0, 1, 0, 2, 0]), .. Vector(7, 1, [0, 0, 1, 0, 2, 0])]);
         var meshes = parts.SelectMany(count => Block(1, [.. Enumerable.Repeat(part, count).SelectMany(bytes => bytes)]));
-        _game.AddLoose("bin/Geometries/00000000-0000-0000-0000-000000000001", Envelope(Block(2, [.. meshes])));
+        game.AddLoose("bin/Geometries/00000000-0000-0000-0000-000000000001", Envelope(Block(2, [.. meshes])));
     }
 }

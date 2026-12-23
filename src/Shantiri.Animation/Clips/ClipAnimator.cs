@@ -11,14 +11,22 @@ public sealed class ClipAnimator : IAnimator
     {
         var clip = animation.Clip;
         time = Math.Clamp(time, 0, clip.Duration);
-        var frame = FindFrame(clip, time);
-        var motion = model.Skeleton is { } skeleton ? new BoneMotion(skeleton, animation) : null;
+        var motion = model.Skeleton is { } skeleton ? new BoneMotion(skeleton, clip, animation.MovementSpeed) : null;
         var effect = new EffectAnimator(animation, time, passed, (bone, moment) => motion?.Find(bone, moment) ?? Matrix4x4.Identity);
-        return new(motion?.GetBones(time) ?? [], [.. model.Parts.Select(part => GetOpacity(part.MeshName, clip, time, frame))])
+        return GetPose(model, clip, motion, time) with
         {
             Sprites = [.. (animation.Effect?.Emitters ?? []).SelectMany(effect.GetSprites)],
             Lights = [.. (animation.Effect?.Lights ?? []).Select(effect.GetLight).OfType<PointLight>()],
+            Models = [.. (animation.Effect?.Models ?? []).Select(effect.GetModel)],
+            Seconds = effect.Seconds,
         };
+    }
+
+    /// <summary>Poza samego modelu, bez efektu.</summary>
+    internal static ModelPose GetPose(ModelContent model, ClipContent clip, BoneMotion? motion, float time)
+    {
+        var frame = FindFrame(clip, time);
+        return new(motion?.GetBones(time) ?? [], [.. model.Parts.Select(part => GetOpacity(part.MeshName, clip, time, frame))]);
     }
 
     // H5-Render: docs/pseudocode/attachments.md §7, VA 00B74C20, i docs/pseudocode/animation.md, VA 00891EA0 (średnia ścieżek o tej samej nazwie)

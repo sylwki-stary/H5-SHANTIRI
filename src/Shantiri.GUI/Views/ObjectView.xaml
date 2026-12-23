@@ -155,6 +155,8 @@
                   <ComboBox ItemsSource="{Binding Source={x:Static views:SpeedChoice.All}}" SelectedItem="{Binding Speed}" Width="88"
                             AutomationProperties.Name="Prędkość" />
                 </StackPanel>
+                <Button Content="Odtwórz cały efekt" HorizontalAlignment="Left" Margin="0,8,0,0" Click="OpenEffect" ToolTip="{Binding Effect}"
+                        Visibility="{Binding HasEffect, Converter={StaticResource ShowWhen}}" />
                 <TextBlock Text="{Binding Problem}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="0,8,0,0" />
                 <TextBlock Text="{Binding Facts}" Style="{StaticResource OptionalText}" Margin="0,8,0,0" />
               </StackPanel>
@@ -185,9 +187,9 @@
                      Foreground="{DynamicResource WarningText}" Margin="0,8,0,0" />
           <Button Content="Pokaż w zasobach" HorizontalAlignment="Left" Margin="0,8,0,0" Click="ShowInAssets"
                   Visibility="{Binding CanShow, Converter={StaticResource ShowWhen}}" />
-          <Button Content="Składaj w projektancie" HorizontalAlignment="Left" Margin="0,8,0,0" Click="OpenDesigner"
-                  ToolTip="Otwiera cały obiekt i efekty jego animacji jako klocki"
-                  Visibility="{Binding DataContext.Player.HasChoices, ElementName=Editor, Converter={StaticResource ShowWhen}}" />
+          <Button Content="{Binding DataContext.DesignerText, ElementName=Editor}" HorizontalAlignment="Left" Margin="0,8,0,0" Click="OpenDesigner"
+                  ToolTip="Postać i jej efekty otwierają się jako klocki, a sam efekt trafia do obiektu, który jest w projektancie"
+                  Visibility="{Binding DataContext.Player.TakesEffects, ElementName=Editor, Converter={StaticResource ShowWhen}}" />
         </StackPanel>
         <!-- Tylko pola zapisane w pliku, a pod nimi zawartość plików z danymi. -->
         <ListView ItemsSource="{Binding Rows}" SelectionMode="Single" AutomationProperties.Name="Pola">

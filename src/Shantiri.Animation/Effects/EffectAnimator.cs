@@ -1,9 +1,10 @@
 using System.Numerics;
+using Shantiri.Animation.Clips;
 using Shantiri.Core;
 
 namespace Shantiri.Animation.Effects;
 
-/// <summary>Liczy cząsteczki i światła efektu w jednej chwili. Wynik zależy tylko od czasu, więc klip można przewijać w obie strony.</summary>
+/// <summary>Liczy cząsteczki, światła i modele efektu w jednej chwili. Wynik zależy tylko od czasu, więc klip można przewijać w obie strony.</summary>
 /// <param name="time">Czas klipu w bieżącym powtórzeniu.</param>
 /// <param name="passed">Czas klipu, który minął wcześniej.</param>
 /// <param name="findBone">Położenie kości w danej chwili klipu.</param>
@@ -15,6 +16,9 @@ internal sealed class EffectAnimator(AnimationContent animation, float time, flo
     // SpeedFactor przyspiesza sam klip, a efekt idzie zwykłym zegarem.
     // H5-Render: docs/pseudocode/animation.md (kolejka klipów i zegar efektu), VA 00B1B2F4 i 00B1D410
     private readonly float _speedFactor = animation.SpeedFactor > 0 ? animation.SpeedFactor : 1;
+
+    /// <summary>Sekundy od początku odtwarzania.</summary>
+    public float Seconds => (passed + time) / _speedFactor;
 
     // H5-Render: docs/engine/13a-effect-functions.md §4, VA 00BF4E80
     public IEnumerable<ParticleSprite> GetSprites(ParticleEmitter emitter)
@@ -59,6 +63,23 @@ internal sealed class EffectAnimator(AnimationContent animation, float time, flo
         var position = KeySampler.Read(recording.Position, frame, clamps: false);
         return new(Vector3.Transform(position, GetPlace(light.Place, timing, Now(timing))), KeySampler.Read(recording.Radius, frame, clamps: false) * light.Place.Scale,
             KeySampler.Read(recording.Color, frame, clamps: false));
+    }
+
+    // H5-Render: docs/pseudocode/animation.md (pętla Models), VA 00B766D0; docs/pseudocode/granny-sampling.md §2 (granny2.dll 50016B50)
+    // Przed swoim początkiem klip stoi na pierwszej klatce, a po ostatnim powtórzeniu na ostatniej.
+    public PosedModel GetModel(EffectModel item)
+    {
+        var place = GetPlace(item.Place, item.Timing, Now(item.Timing));
+        if (item.Clip is not { Duration: > 0 } clip)
+            return new(item.Model, place, new([], [.. item.Model.Parts.Select(_ => 1f)]));
+
+        var age = GetAge(item.Timing);
+        var repeats = MathF.Floor(age / clip.Duration);
+        if (!item.Timing.IsEndless)
+            repeats = Math.Clamp(repeats, 0, Math.Max(0, item.Timing.CycleCount - 1));
+        age = Math.Clamp(age - repeats * clip.Duration, 0, clip.Duration);
+        var motion = item.Model.Skeleton is { } skeleton ? new BoneMotion(skeleton, clip, speed: 0) : null;
+        return new(item.Model, place, ClipAnimator.GetPose(item.Model, clip, motion, age));
     }
 
     // H5-Render: docs/engine/13a-effect-functions.md §2, VA 00B10030

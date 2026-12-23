@@ -45,7 +45,11 @@ internal sealed class AnimationPlayer(IAnimator? animator) : INotifyPropertyChan
     public Func<ModelAnimation, IReadOnlyList<EffectPart>>? FindParts { get; init; }
 
     public IReadOnlyList<AnimationChoice> Choices { get; private set; } = [];
-    public bool HasChoices => Choices.Count > 1;
+    public bool HasChoices => Choices.Count > 0;
+
+    /// <summary>Czy da się tu dodać efekt. Gra czyta go z animacji postaci, a z ruchu modelu w efekcie nie.</summary>
+    // H5-Render: docs/engine/13a-effect-functions.md §1, VA 00B766D0
+    public bool TakesEffects => Choices.Any(choice => choice.Animation is { Effect: null });
 
     /// <summary>Dlaczego lista jest pusta.</summary>
     public string EmptyText { get; private set; } = "";
@@ -68,6 +72,10 @@ internal sealed class AnimationPlayer(IAnimator? animator) : INotifyPropertyChan
     public bool CanPlay => _content is not null;
     public bool IsPlaying { get; private set; }
     public string PlayText => IsPlaying ? "Pauza" : "Odtwórz";
+
+    /// <summary>Efekt, w którym gra wybrany model, albo null.</summary>
+    public string? Effect => Selected?.Animation?.Effect?.Path;
+    public bool HasEffect => Effect is not null;
 
     /// <summary>Koniec paska przewijania. Bez animacji pasek też musi mieć długość, żeby stał na początku.</summary>
     public float Duration => CanPlay ? _clock.Duration : 1;
@@ -131,11 +139,15 @@ internal sealed class AnimationPlayer(IAnimator? animator) : INotifyPropertyChan
     public void Show(IResourceLibrary? library, ModelContent? model, IReadOnlyList<ModelAnimation> animations, AnimationChoice? wanted)
     {
         (_library, _model) = (library, model);
-        Choices = animations.Count == 0 ? [] : [None, .. animations.Select(animation => new AnimationChoice(animation))];
+        Choices = animations.Count == 0 ? [] : 
+        [
+            .. model is { Parts.Count: 0 } ? [] : (AnimationChoice[])[None], // Efekt otwarty osobno poza swoim przebiegiem nie ma czego pokazać.
+            .. animations.Select(animation => new AnimationChoice(animation)),
+        ];
         EmptyText = model is null ? "" : library is { HasLinks: false }
-            ? "Nie znaleziono animacji tego obiektu. Gdy skończy się odczyt powiązań, program poszuka ich też w postaciach, które używają tego modelu."
-            : "Nie znaleziono animacji tego obiektu ani postaci, która go używa.";
-        Selected = Choices.FirstOrDefault(choice => wanted is not null && (choice.Name, choice.Source) == (wanted.Name, wanted.Source)) ?? None;
+            ? "Nie znaleziono animacji tego obiektu. Gdy skończy się odczyt powiązań, program poszuka ich też w postaciach i efektach, które używają tego modelu."
+            : "Nie znaleziono animacji tego obiektu ani postaci lub efektu, które go poruszają.";
+        Selected = Choices.FirstOrDefault(choice => wanted is not null && (choice.Name, choice.Source) == (wanted.Name, wanted.Source)) ?? Choices.FirstOrDefault() ?? None;
         Load(Selected);
     }
 
@@ -211,6 +223,8 @@ internal sealed class AnimationPlayer(IAnimator? animator) : INotifyPropertyChan
 
     private static IEnumerable<string> FindProblems(ModelContent model, ClipContent clip)
     {
+        if (model.Parts.Count == 0)
+            yield break;
         if (model.Skeleton is not { } skeleton)
             yield return "Model nie ma szkieletu, więc animacja go nie porusza.";
         else if (model.Parts.All(part => part.Mesh.Skin.Length == 0))

@@ -101,16 +101,22 @@ float4 GlossWeights : register(c0);
 float3 GlossColor : register(c1);
 float DetailScale : register(c2);
 float Opacity : register(c3);         // krycie części, zmienia je animacja
+float4 Motion : register(c4);         // obrót tekstury (cosinus, sinus), a po nim przesunięcie
+
+float2 Move(float2 uv)
+{
+    return float2(uv.x * Motion.x - uv.y * Motion.y, uv.x * Motion.y + uv.y * Motion.x) + Motion.zw;
+}
 
 float4 Plain(Pixel p) : COLOR0
 {
-    float4 t = tex2D(Texture, p.uv);
+    float4 t = tex2D(Texture, Move(p.uv));
     return float4(saturate(4 * p.lit.rgb * t.rgb), t.a * Opacity);
 }
 
 float4 Bump(Pixel p) : COLOR0
 {
-    float4 t = tex2D(Texture, p.uv) * tex2D(Extra, p.uv2);
+    float4 t = tex2D(Texture, Move(p.uv)) * tex2D(Extra, p.uv2);
     return float4(saturate(4 * p.lit.rgb * t.rgb), t.a * Opacity);
 }
 
@@ -124,7 +130,13 @@ float4 Gloss(Pixel p) : COLOR0
     float a = pow(max(dot(normalize(p.normal), normalize(p.halfway)), 0.0001), 8);
     float k = dot(GlossWeights.xyz, float3(a, a * a, a * a * a * a));
     float4 color = Plain(p);
-    return float4((color.rgb + k * tex2D(Extra, p.uv).rgb * GlossColor) * p.lit.w, color.a);
+    return float4((color.rgb + k * tex2D(Extra, Move(p.uv)).rgb * GlossColor) * p.lit.w, color.a);
+}
+
+// H5-Render: docs/pseudocode/water-sky.md §7, VA 00897C30. Mgły wojny tu nie ma.
+float4 Clouds(Pixel p) : COLOR0
+{
+    return tex2D(Texture, Move(p.uv)) * Opacity;
 }
 
 // Cząsteczki efektów. H5-Render: docs/pseudocode/particle-shading.md

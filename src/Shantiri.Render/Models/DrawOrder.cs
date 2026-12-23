@@ -40,7 +40,7 @@ internal static class DrawOrder
             ? [(0x63, new(index, PartPass.Depth)), (0x64, new(index, PartPass.Fading))]
             : [(0x0A, new(index, PartPass.Normal))],
         MaterialAlpha.Transparent => [(256, new(index, PartPass.Normal))],
-        _ => [(material.Priority + 0x1F + (fades ? 0x46 : 0) & 255, new(index, PartPass.Normal))], // Gra zapisuje klucz w jednym bajcie.
+        _ => [(material.Priority + 0x1F + (fades && !material.IsClouds ? 0x46 : 0) & 255, new(index, PartPass.Normal))], // Gra zapisuje klucz w jednym bajcie.
     };
 
     /// <summary>Odległość części wzdłuż patrzenia. Według niej części przezroczyste mieszają się z cząsteczkami.</summary>

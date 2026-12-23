@@ -14,7 +14,7 @@ Kolejność ustalił właściciel 23 grudnia 2026. Każdy etap zaczyna się na j
 | 4c. Efekty | cząsteczki i światła razem z animacją | efekt animacji widać w podglądzie 3D |
 | 5a. Składanie | klocki z gry, łączenie efektów i ustawienia klocka, na razie tylko w podglądzie | złożony obiekt gra w podglądzie 3D |
 | 5b. Zapis | kopie zmienionych plików i mod `.h5u` | gra wczytuje złożony obiekt |
-| 5c. Modele w efektach | podgląd modeli, które są częścią efektu | dołożony model widać w podglądzie i w grze |
+| 5c. Modele w efektach | podgląd modeli, które są częścią efektu, i odtwarzanie efektu bez postaci | dołożony model widać w podglądzie, a po 5b także w grze |
 
 Teren i całe sceny są na później, bez ustalonego etapu.
 

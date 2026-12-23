@@ -67,7 +67,8 @@ internal sealed class PartEditor : INotifyPropertyChanged
             new("Y", position.Y, 0.1f, float.MinValue, value => Edit("y", old => old with { Position = old.Position with { Y = value } })),
             new("Z", position.Z, 0.1f, float.MinValue, value => Edit("z", old => old with { Position = old.Position with { Z = value } })),
             new("Skala", part.Place.Scale, 0.1f, 0, value => Edit("scale", old => old with { Scale = value })),
-            new("Prędkość", part.Speed, 0.1f, 0, value => _edit("speed", old => old with { Speed = value })),
+            // Model efektu nie ma w grze pola z prędkością.
+            .. part.Kind == EffectPartKind.Model ? [] : (NumberField[])[new("Prędkość", part.Speed, 0.1f, 0, value => _edit("speed", old => old with { Speed = value }))],
             .. turns,
         ];
 
@@ -84,7 +85,7 @@ internal sealed class PartEditor : INotifyPropertyChanged
     public string Note => _part.Kind switch
     {
         EffectPartKind.Light => "Światło gra umie przyczepić tylko do kości o nazwie Effect z numerem.",
-        EffectPartKind.Model => "Podgląd nie pokazuje jeszcze modeli, które są częścią efektu.",
+        EffectPartKind.Model => "Model rusza się według własnej animacji, a nie razem z postacią.",
         _ => "",
     };
 

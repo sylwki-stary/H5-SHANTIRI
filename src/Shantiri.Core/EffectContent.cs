@@ -2,11 +2,13 @@ using System.Numerics;
 
 namespace Shantiri.Core;
 
-/// <summary>Efekt gotowy do odtworzenia: nagrania cząsteczek i świateł razem z obrazkami.</summary>
+/// <summary>Efekt gotowy do odtworzenia: nagrania cząsteczek i świateł razem z obrazkami, a także modele.</summary>
 public sealed record EffectContent(IReadOnlyList<ParticleEmitter> Emitters, IReadOnlyList<EffectLight> Lights)
 {
     /// <summary>Tyle świateł efektu naraz mieści program karty graficznej.</summary>
     public const int MaxLights = 16;
+
+    public IReadOnlyList<EffectModel> Models { get; init; } = [];
 }
 
 /// <summary>Miejsce części efektu względem kości, a bez kości względem całego modelu.</summary>
@@ -58,6 +60,11 @@ public sealed record KeyTrack<T>(short[] Frames, T[] Values);
 
 /// <summary>Światło, które porusza się razem z efektem i oświetla model.</summary>
 public sealed record EffectLight(EffectPlace Place, EffectTiming Timing, LightRecording Recording);
+
+/// <summary>Model, który jest częścią efektu. Rusza się według własnego klipu, a nie razem z postacią.</summary>
+/// <param name="Timing">Powtórzenia idą jedno po drugim, więc EndCycle jest tu zawsze zerem.</param>
+/// <param name="Clip">Null, gdy model stoi nieruchomo.</param>
+public sealed record EffectModel(EffectPlace Place, EffectTiming Timing, ModelContent Model, ClipContent? Clip);
 
 /// <param name="Start">Od której sekundy nagrania światło świeci.</param>
 /// <param name="End">Sekunda, w której gaśnie.</param>

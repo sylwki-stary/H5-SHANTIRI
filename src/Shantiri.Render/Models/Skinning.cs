@@ -8,7 +8,20 @@ internal static class Skinning
 {
     // H5-Render: docs/pseudocode/skinned-model.md §2 i §3, VA 00C68BB0 (położenie), 00C6B0B0 (normalna).
     // Gra liczy normalne na liczbach 16-bitowych, a tu są zwykłe, więc cieniowanie może różnić się o ułamek odcienia.
-    public static MeshVertex[] Move(MeshPart mesh, Matrix4x4[] bones)
+    /// <param name="bones">Ruch kości. Puste, gdy siatka jest sztywna albo stoi w pozie z pliku.</param>
+    /// <param name="place">Miejsce całego modelu.</param>
+    public static MeshVertex[] Move(MeshPart mesh, Matrix4x4[] bones, Matrix4x4 place)
+    {
+        if (mesh.Skin.Length == 0 || bones.Length == 0)
+            return place.IsIdentity ? mesh.Vertices : Array.ConvertAll(mesh.Vertices, vertex => vertex with
+            {
+                Position = Vector3.Transform(vertex.Position, place),
+                Normal = Normalize(Vector3.TransformNormal(vertex.Normal, place)),
+            });
+        return Move(mesh, place.IsIdentity ? bones : Array.ConvertAll(bones, bone => bone * place));
+    }
+
+    private static MeshVertex[] Move(MeshPart mesh, Matrix4x4[] bones)
     {
         var result = new MeshVertex[mesh.Vertices.Length];
         for (var i = 0; i < result.Length; i++)
@@ -40,6 +53,7 @@ internal static class Skinning
 
         static uint Gate(SkinWeights skin, int index) => skin.Normal >> index * 8 & 255;
         ref readonly Matrix4x4 Bone(SkinWeights skin, int index) => ref bones[Math.Min((int)(skin.Bones >> index * 8 & 255), bones.Length - 1)];
-        static Vector3 Normalize(Vector3 value) => value.LengthSquared() is var length && length > 0 ? value / MathF.Sqrt(length) : value;
     }
+
+    private static Vector3 Normalize(Vector3 value) => value.LengthSquared() is var length && length > 0 ? value / MathF.Sqrt(length) : value;
 }

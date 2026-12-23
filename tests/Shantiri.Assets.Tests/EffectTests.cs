@@ -138,6 +138,67 @@ public sealed class EffectTests : IDisposable
         Assert.Null(new EffectReader((ResourceLibrary)library).Read([]));
     }
 
+    [Fact]
+    public void Effect_opened_alone_plays_from_start_to_end()
+    {
+        _game.AddLoose(ParticleFile, CreateParticles());
+        _game.AddLoose(LightFile, CreateLight());
+        AddText("particle.xdb", "<Particle><uid>00000000-0000-0000-0000-000000000003</uid></Particle>");
+        AddText("light.xdb", "<AnimLight><uid>00000000-0000-0000-0000-000000000004</uid></AnimLight>");
+        AddText("Fire.(Effect).xdb", """
+            <Effect>
+              <Instances><Item href="#n:inline(ParticleInstance)" id="a"><ParticleInstance>
+                <Particle href="particle.xdb#xpointer(/Particle)"/><Offset>1</Offset><Position><x>10</x></Position><Scale>2</Scale>
+              </ParticleInstance></Item></Instances>
+              <Lights><Item href="#n:inline(LightInstance)" id="b"><LightInstance>
+                <Light href="light.xdb#xpointer(/AnimLight)"/><CycleCount>0</CycleCount><EndCycle>9</EndCycle><Speed>2</Speed><GlueToBone>1</GlueToBone>
+              </LightInstance></Item></Lights>
+            </Effect>
+            """);
+        AddText("empty.xdb", "<Effect><Duration>4</Duration></Effect>");
+        AddText("lamp.xdb", "<LightInstance><Light href=\"light.xdb#xpointer(/AnimLight)\"/></LightInstance>");
+
+        var (stage, animation) = Open("Fire.(Effect).xdb");
+
+        // Nagranie trwa 2,5 s po opóźnieniu, a jeden obieg światła bez końca 4,5 s.
+        Assert.Equal((4.5f, 1f, 0f), (animation.Clip.Duration, animation.SpeedFactor, animation.MovementSpeed));
+        Assert.Equal((1, 1), (animation.Effect!.Emitters.Count, animation.Effect.Lights.Count));
+        Assert.StartsWith("W grze części tego efektu trzymają się kości", Assert.Single(animation.Problems));
+        // Cząsteczka idzie od 1, 2, 3 do 4, 5, 6 i ma bok 8.
+        Assert.Empty(stage.Parts);
+        Assert.InRange(10 + 2 * 1, stage.Min.X, stage.Max.X);
+        Assert.Equal((4f, 2.5f), (Open("empty.xdb").Animation.Clip.Duration, new EffectReader((ResourceLibrary)_game.Load()).ReadAlone(new("Effect", default, null, [])).Clip.Duration));
+        Assert.StartsWith("To samo światło", Assert.Single(Open("lamp.xdb").Animation.Problems));
+
+        (ModelContent Stage, AnimationContent Animation) Open(string path)
+        {
+            var library = _game.Load();
+            var (file, root) = (library.GetFile(path)!, library.ReadObject(library.GetFile(path)!));
+            return (library.ReadModel(file, root)!, library.ReadAnimation(Assert.Single(library.FindAnimations(file, root))));
+        }
+    }
+
+    [Fact]
+    public void Model_of_an_effect_is_read_once_and_reports_its_missing_motion()
+    {
+        ModelTests.AddTriangle(_game);
+        AddText("model.xdb", "<Model><Geometry href=\"/geometry.xdb#xpointer(/Geometry)\"/></Model>");
+        const string item = "<Model href=\"/model.xdb#xpointer(/Model)\"/>";
+        AddText("effect.xdb", $"""
+            <Effect><Models>
+              <Item href="#n:inline(ModelInstance)" id="a"><ModelInstance>{item}<Offset>2</Offset><CycleCount>3</CycleCount></ModelInstance></Item>
+              <Item href="#n:inline(ModelInstance)" id="b"><ModelInstance>{item}<Scale>4</Scale></ModelInstance></Item>
+              <Item href="#n:inline(ModelInstance)" id="c"><ModelInstance><Model href="/brak.xdb#xpointer(/Model)"/></ModelInstance></Item>
+            </Models></Effect>
+            """);
+
+        var (effect, problems) = Read("effect.xdb");
+
+        Assert.Equal(["Nie odczytano modelu efektu: brak.xdb."], problems);
+        Assert.Equal([(new EffectTiming(1, 2, 0, 3), 1f), (new(1, 0, 0, 0), 4f)], effect!.Models.Select(model => (model.Timing, model.Place.Scale)));
+        Assert.Same(effect.Models[0].Model, effect.Models[1].Model);
+    }
+
     private (EffectContent? Effect, IReadOnlyList<string> Problems) Read(string path)
     {
         AddText("particle.xdb", "<Particle><uid>00000000-0000-0000-0000-000000000003</uid></Particle>");
