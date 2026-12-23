@@ -122,6 +122,45 @@ public sealed class CoreSessionTests : IDisposable
         Assert.Contains("dysk", Assert.Single(session.Messages.Items).Text);
     }
 
+    [Fact]
+    public async Task Links_replace_the_library_after_it_can_already_be_browsed()
+    {
+        var linked = new FakeLibrary([]);
+        using var release = new ManualResetEventSlim();
+        var plain = new FakeLibrary(["Pominięto zly.pak"]) { CreateLinks = () => { release.Wait(); return linked; } };
+        var session = CreateSession(new FakeReader(() => plain));
+        var shown = new TaskCompletionSource();
+        session.PropertyChanged += (_, _) =>
+        {
+            if (session.AreLinksLoading)
+                shown.TrySetResult();
+        };
+
+        session.SetGameFolder(_folder.CreateGame());
+        await shown.Task;
+        Assert.Same(plain, session.Library);
+
+        release.Set();
+        await session.LibraryLoading;
+        Assert.Same(linked, session.Library);
+        Assert.False(session.AreLinksLoading);
+        Assert.Single(session.Messages.Items);
+    }
+
+    [Fact]
+    public async Task Failed_links_leave_the_library_usable()
+    {
+        var plain = new FakeLibrary([]) { CreateLinks = () => throw new IOException("dysk") };
+        var session = CreateSession(new FakeReader(() => plain));
+
+        session.SetGameFolder(_folder.CreateGame());
+        await session.LibraryLoading;
+
+        Assert.Same(plain, session.Library);
+        Assert.False(session.AreLinksLoading);
+        Assert.Contains("dysk", Assert.Single(session.Messages.Items).Text);
+    }
+
     private CoreSession CreateSession(IResourceReader reader) =>
         new([], new SettingsStore(Path.Combine(_folder.Path, "Data")), reader);
 
@@ -137,6 +176,13 @@ public sealed class CoreSessionTests : IDisposable
         public IReadOnlyList<string> GetFolders(ResourceSource? source, string folder) => [];
         public ResourceResult Find(ResourceQuery query, CancellationToken cancellation) => throw new NotSupportedException();
         public Stream Open(ResourceFile file, ResourceVersion version) => throw new NotSupportedException();
+        public ResourceFile? GetFile(string path) => null;
+        public ResourceObject ReadObject(ResourceFile file, string? id) => throw new NotSupportedException();
+        public Func<IResourceLibrary>? CreateLinks { get; init; }
+        public IResourceLibrary WithLinks(CancellationToken cancellation) => CreateLinks?.Invoke() ?? this;
+        public bool HasLinks => false;
+        public IReadOnlyList<ResourceFile> GetUsers(ResourceFile file) => [];
+        public IReadOnlyList<string> GetMissing(ResourceFile file) => [];
     }
 
     private CoreSession CreateSession(params IShantiriModule[] modules) =>

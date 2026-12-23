@@ -39,7 +39,10 @@ public sealed class CoreSession : INotifyPropertyChanged
 
     public bool IsLibraryLoading { get; private set; }
 
-    /// <summary>Trwający albo zakończony odczyt spisu. Nie zgłasza wyjątków: problemy trafiają do <see cref="Messages"/>.</summary>
+    /// <summary>Spis jest już gotowy, a w tle trwa odczyt typów i powiązań plików XDB.</summary>
+    public bool AreLinksLoading { get; private set; }
+
+    /// <summary>Trwający albo zakończony odczyt spisu i powiązań. Nie zgłasza wyjątków: problemy trafiają do <see cref="Messages"/>.</summary>
     public Task LibraryLoading { get; private set; } = Task.CompletedTask;
 
     public void SetGameFolder(string? path)
@@ -75,6 +78,7 @@ public sealed class CoreSession : INotifyPropertyChanged
 
     private async Task LoadLibraryAsync(GameFolder? game, CancellationToken cancellation)
     {
+        AreLinksLoading = false;
         if (_reader is null || game is not { IsReady: true })
         {
             IsLibraryLoading = false;
@@ -84,21 +88,43 @@ public sealed class CoreSession : INotifyPropertyChanged
 
         IsLibraryLoading = true;
         IResourceLibrary? library = null;
-        string[] problems;
+        var problems = new List<string>();
         try
         {
             library = await Task.Run(() => _reader.Load(game, cancellation), cancellation);
-            problems = [.. library.Problems];
+            problems.AddRange(library.Problems);
         }
         catch (Exception e)
         {
-            problems = [$"Nie odczytano plików gry. {e.Message}"];
+            problems.Add($"Nie odczytano plików gry. {e.Message}");
         }
 
         // Nowszy odczyt zastąpił ten.
         if (cancellation.IsCancellationRequested)
             return;
         IsLibraryLoading = false;
+        AreLinksLoading = library is not null;
+        ShowLibrary(library, problems);
+        if (library is null)
+            return;
+
+        // Przeglądać można od razu. Odczyt wszystkich plików XDB trwa dłużej.
+        try
+        {
+            library = await Task.Run(() => library.WithLinks(cancellation), cancellation);
+        }
+        catch (Exception e)
+        {
+            problems.Add($"Nie odczytano powiązań między plikami. {e.Message}");
+        }
+        if (cancellation.IsCancellationRequested)
+            return;
+        AreLinksLoading = false;
+        ShowLibrary(library, problems);
+    }
+
+    private void ShowLibrary(IResourceLibrary? library, IEnumerable<string> problems)
+    {
         Library = library;
         Messages.Report("library", [.. problems.Select(text => new Message(MessageSeverity.Warning, text, ViewIds.Settings))]);
         PropertyChanged?.Invoke(this, new(null));

@@ -6,7 +6,7 @@ Program powstaje od nowa. Źródłem prawdy o silniku są badania w [H5-Render](
 
 ## Stan
 
-Jest okno z nawigacją, ustawieniami, komunikatami i paskiem stanu. Ekran startowy pokazuje stan folderu gry i to, które funkcje już działają. Widok Zasoby przegląda i wyszukuje pliki z archiwów gry, modów i map oraz pokazuje, która wersja pliku wygrywa. Widoki Obiekt i Projektant mają układ paneli, ale jeszcze bez funkcji.
+Jest okno z nawigacją, ustawieniami, komunikatami i paskiem stanu. Ekran startowy pokazuje stan folderu gry i to, które funkcje już działają. Widok Zasoby przegląda i wyszukuje pliki z archiwów gry, modów i map oraz pokazuje, która wersja pliku wygrywa, kto używa pliku i czego w nim brakuje. Widok Obiekt pokazuje, z jakich plików i pól składa się na przykład postać. Podgląd 3D, animacje i widok Projektant mają na razie tylko miejsce w oknie.
 
 Program jest do użytku własnego: bez podpisywania i bez publicznych wydań.
 

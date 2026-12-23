@@ -4,6 +4,12 @@ using Shantiri.Core;
 
 namespace Shantiri.GUI;
 
+/// <summary>Widok, który potrafi pokazać wskazany plik gry.</summary>
+public interface IResourceView
+{
+    void Show(string path);
+}
+
 /// <summary>Stan głównego okna: wybrany widok, pasek stanu i panel komunikatów.</summary>
 public sealed class ShellModel : INotifyPropertyChanged
 {
@@ -54,6 +60,14 @@ public sealed class ShellModel : INotifyPropertyChanged
     };
 
     public void Navigate(string viewId) => Current = Items.First(item => item.View.Id == viewId);
+
+    /// <summary>Otwiera widok i pokazuje w nim plik gry.</summary>
+    public void Show(string viewId, string path)
+    {
+        Navigate(viewId);
+        if (Content is IResourceView view)
+            view.Show(path);
+    }
 
     private void Refresh()
     {

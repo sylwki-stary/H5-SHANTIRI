@@ -59,6 +59,9 @@ internal sealed class FolderNode(ResourceLocation location, IResourceLibrary lib
 /// <param name="Detail">Folder pliku, tylko w wynikach szukania.</param>
 internal sealed record ResourceRow(ResourceLocation Location, ResourceFile? File, string? Detail)
 {
+    /// <summary>Plik XDB, który można otworzyć w widoku Obiekt.</summary>
+    public bool IsObject => File?.Extension == ".xdb";
+
     public string Name => File?.Name ?? Location.Name;
     public string Icon => File is null ? "IconFolder" : ResourceText.Icon(File.Kind);
     public string Kind => File is null ? "Folder" : ResourceText.Kind(File.Kind);
@@ -128,6 +131,7 @@ internal sealed class AssetsModel : INotifyPropertyChanged
     {
         _session = session;
         Kind = new("Rodzaj: wszystkie", Refresh);
+        ObjectType = new("Typ XDB: wszystkie", Refresh);
         Extension = new("Typ pliku: wszystkie", Refresh);
         Winner = new("Źródło: wszystkie", Refresh);
         Size = new("Rozmiar: dowolny", Refresh);
@@ -145,6 +149,7 @@ internal sealed class AssetsModel : INotifyPropertyChanged
     public bool CanGoUp => Location.Parent is not null;
 
     public FilterChoice Kind { get; }
+    public FilterChoice ObjectType { get; }
     public FilterChoice Extension { get; }
     public FilterChoice Winner { get; }
     public FilterChoice Size { get; }
@@ -168,6 +173,15 @@ internal sealed class AssetsModel : INotifyPropertyChanged
         set => Change(ref field, value);
     }
 
+    public bool MissingLinks
+    {
+        get;
+        set => Change(ref field, value);
+    }
+
+    /// <summary>Filtry, które zależą od zawartości plików XDB, działają dopiero po jej odczytaniu.</summary>
+    public bool HasLinks => _library is { HasLinks: true };
+
     public ResourceOrder Order { get; private set; }
     public bool Descending { get; private set; }
 
@@ -185,12 +199,14 @@ internal sealed class AssetsModel : INotifyPropertyChanged
             Notify(nameof(Selected));
             Notify(nameof(Details));
             Notify(nameof(CanOpenSelected));
+            Notify(nameof(CanRevealSelected));
         }
     }
 
-    public bool CanOpenSelected => Selected is { } row && (row.File is null || CanClear);
+    public bool CanOpenSelected => Selected is { } row && (row.File is null || row.IsObject);
+    public bool CanRevealSelected => Selected?.File is not null && CanClear;
 
-    public ResourceDetails Details => new(Selected, Location, _library);
+    public ResourceDetails Details => new(Selected, Location, _library, _session.AreLinksLoading);
 
     public void GoTo(ResourceLocation location)
     {
@@ -211,18 +227,21 @@ internal sealed class AssetsModel : INotifyPropertyChanged
             GoTo(parent);
     }
 
-    /// <summary>Otwiera folder albo pokazuje znaleziony plik w jego folderze.</summary>
-    public void Open(ResourceRow row)
+    /// <summary>Pokazuje plik w jego folderze i zdejmuje filtry, które mogłyby go ukryć.</summary>
+    /// <param name="source">Źródło, w którym zostaje przeglądarka, albo null, gdy cała gra.</param>
+    public void Reveal(ResourceFile file, ResourceSource? source)
     {
-        if (row.File is null)
-            GoTo(row.Location);
-        else if (CreateQuery().IsSearch)
-        {
-            _pathToSelect = row.File.Path;
-            var elsewhere = row.Location != Location;
-            ClearFilters(refresh: !elsewhere);
-            GoTo(row.Location);
-        }
+        var location = new ResourceLocation(source, file.Folder);
+        _pathToSelect = file.Path;
+        ClearFilters(refresh: location == Location);
+        GoTo(location);
+    }
+
+    /// <summary>Jak wyżej, dla ścieżki z innego widoku.</summary>
+    public void Reveal(string path)
+    {
+        if (_library?.GetFile(path) is { } file)
+            Reveal(file, null);
     }
 
     public void ClearFilters() => ClearFilters(refresh: true);
@@ -245,7 +264,9 @@ internal sealed class AssetsModel : INotifyPropertyChanged
         Text = "";
         Scope = 0;
         ManyVersions = false;
+        MissingLinks = false;
         Kind.Clear();
+        ObjectType.Clear();
         Extension.Clear();
         Winner.Clear();
         Size.Clear();
@@ -274,7 +295,15 @@ internal sealed class AssetsModel : INotifyPropertyChanged
     {
         if (_library == _session.Library && _library is not null)
             return;
+        // Spis uzupełniony o powiązania ma te same foldery, więc rozwinięte drzewo i historia zostają.
+        var sameFolders = _library is not null && _library.Sources == _session.Library?.Sources;
         _library = _session.Library;
+        if (sameFolders)
+        {
+            Notify(null);
+            Refresh();
+            return;
+        }
         // Nowy spis ma nowe źródła, także przy tej samej grze. Zostajemy w tym samym folderze, jeśli nadal istnieje.
         ResourceSource? FindSource(ResourceSource? old) => _library?.Sources.FirstOrDefault(source => source == old);
         var stays = _library is not null && Exists(Location);
@@ -328,10 +357,12 @@ internal sealed class AssetsModel : INotifyPropertyChanged
         WholeSource = Scope == 1,
         Text = Text,
         Kind = (ResourceKind?)Kind.Selected.Value,
+        ObjectType = (string?)ObjectType.Selected.Value,
         Extension = (string?)Extension.Selected.Value,
         Winner = (ResourceSource?)Winner.Selected.Value,
         Size = (ResourceSize?)Size.Selected.Value,
         ManyVersions = ManyVersions,
+        MissingLinks = MissingLinks,
         Order = Order,
         Descending = Descending,
     };
@@ -376,6 +407,7 @@ internal sealed class AssetsModel : INotifyPropertyChanged
         Rows = rows;
         Selected = selectedPath is null ? null : rows.FirstOrDefault(row => row.File?.Path == selectedPath);
         Kind.Show(result.Kinds, ResourceText.Kind);
+        ObjectType.Show(result.ObjectTypes, type => type);
         Extension.Show(result.Extensions, ResourceText.Extension);
         Winner.Show(result.Winners, source => source.Name);
         Size.Show(result.Sizes, ResourceText.SizeRange);
@@ -416,13 +448,18 @@ internal sealed class AssetsModel : INotifyPropertyChanged
 }
 
 /// <summary>Treść inspektora dla zaznaczonego wiersza albo bieżącego folderu.</summary>
-internal sealed class ResourceDetails(ResourceRow? row, ResourceLocation location, IResourceLibrary? library)
+internal sealed class ResourceDetails(ResourceRow? row, ResourceLocation location, IResourceLibrary? library, bool areLinksLoading)
 {
+    private const int UsersShown = 50;
+
     private readonly ResourceLocation _folder = row?.Location ?? location;
+    private readonly IReadOnlyList<ResourceFile> _users = row?.File is { } file && library is not null ? library.GetUsers(file) : [];
 
     public bool IsFile => row?.File is not null;
+    public bool IsObject => row is { IsObject: true };
     public string Name => row?.Name ?? location.Name;
     public string Kind => row?.Kind ?? (location.Folder.Length > 0 ? "Folder" : location.Source is null ? "Wszystkie źródła razem" : "Źródło");
+    public string? ObjectType => row?.File?.ObjectType is { } type ? $"Typ XDB: {type}" : null;
     public string? Path => row?.File?.Path ?? (_folder.Folder.Length > 0 ? _folder.Folder : _folder.Source?.Path);
 
     public string? FolderContent => IsFile || library is null ? null
@@ -437,6 +474,20 @@ internal sealed class ResourceDetails(ResourceRow? row, ResourceLocation locatio
             Info = $"{version.Modified?.ToString("d MMM yyyy, HH:mm:ss") ?? "bez daty"}, {ResourceText.Size(version.Size)}",
         }),
     ];
+
+    public IReadOnlyList<string> Missing => IsFile && library is not null ? library.GetMissing(row!.File!) : [];
+    public bool HasMissing => Missing.Count > 0;
+
+    /// <summary>Skrypty i kod gry też wskazują pliki, ale tego program nie sprawdza.</summary>
+    public string UsersText =>
+        areLinksLoading ? "Trwa odczyt powiązań…"
+        : library is not { HasLinks: true } ? "Nie udało się odczytać powiązań."
+        : _users.Count == 0 ? "Nie wskazuje go żaden plik XDB."
+        : ResourceText.Users(_users.Count) + " XDB:";
+
+    public object[] Users => [.. _users.Take(UsersShown).Select(user => new { user.Name, user.Path, Icon = ResourceText.Icon(user.Kind) })];
+
+    public string? MoreUsers => _users.Count > UsersShown ? $"i jeszcze {ResourceText.Files(_users.Count - UsersShown)}" : null;
 
     // H5-Render: docs/engine/02-files.md, sekcja 3 i tabela rang.
     public string? Reason => row?.File?.Versions switch

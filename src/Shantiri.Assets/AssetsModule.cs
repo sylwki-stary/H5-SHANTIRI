@@ -13,7 +13,7 @@ public sealed class AssetsModule : IShantiriModule
     public IReadOnlyList<ModuleFeature> Features { get; } =
     [
         new("Przeglądanie archiwów i modów", "3a", IsReady: true),
-        new("Powiązania między plikami", "3b"),
+        new("Powiązania między plikami", "3b", IsReady: true),
         new("Tekstury i dane modeli", "3c"),
         new("Składanie obiektów i zapis moda", "5"),
     ];

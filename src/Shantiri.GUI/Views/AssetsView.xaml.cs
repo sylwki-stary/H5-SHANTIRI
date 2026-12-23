@@ -8,7 +8,7 @@ using Shantiri.Core;
 namespace Shantiri.GUI.Views;
 
 /// <summary>Przeglądarka zasobów. Stan i logika są w <see cref="AssetsModel"/>, tutaj tylko mysz, klawiatura i schowek.</summary>
-public partial class AssetsView : UserControl
+public partial class AssetsView : UserControl, IResourceView
 {
     private GridLength _inspectorWidth = new(290);
 
@@ -29,6 +29,8 @@ public partial class AssetsView : UserControl
         Files.AddHandler(System.Windows.Controls.Primitives.ButtonBase.ClickEvent, new RoutedEventHandler(SortByColumn));
     }
 
+    void IResourceView.Show(string path) => Model.Reveal(path);
+
     private AssetsModel Model => (AssetsModel)Browser.DataContext;
 
     private void GoBack(object sender, RoutedEventArgs e) => Model.GoBack();
@@ -48,13 +50,32 @@ public partial class AssetsView : UserControl
     private void OpenSelected(object sender, RoutedEventArgs e)
     {
         if (Model.Selected is { } row)
-            Model.Open(row);
+            Open(row);
     }
+
+    private void RevealSelected(object sender, RoutedEventArgs e)
+    {
+        if (Model.Selected is { File: { } file })
+            Model.Reveal(file, Model.Location.Source);
+    }
+
+    private void RevealUser(object sender, RoutedEventArgs e) => Model.Reveal((string)((Button)sender).Tag);
 
     private void OpenClickedRow(object sender, MouseButtonEventArgs e)
     {
         if (((FrameworkElement)sender).DataContext is ResourceRow row)
-            Model.Open(row);
+            Open(row);
+    }
+
+    /// <summary>Folder otwiera tutaj, plik XDB w widoku Obiekt, a inny znaleziony plik pokazuje w jego folderze.</summary>
+    private void Open(ResourceRow row)
+    {
+        if (row.File is not { } file)
+            Model.GoTo(row.Location);
+        else if (row.IsObject)
+            ((MainWindow)Window.GetWindow(this)!).Shell.Show(ViewIds.GameObject, file.Path);
+        else if (Model.CanRevealSelected)
+            Model.Reveal(file, Model.Location.Source);
     }
 
     private void OpenTreeFolder(object sender, RoutedPropertyChangedEventArgs<object> e)
@@ -133,7 +154,7 @@ public partial class AssetsView : UserControl
                 Search.SelectAll();
             },
             Key.C when Keyboard.Modifiers == ModifierKeys.Control && Files.IsKeyboardFocusWithin => () => CopyPath(sender, e),
-            Key.Enter when Files.IsKeyboardFocusWithin && Model.Selected is { } row => () => Model.Open(row),
+            Key.Enter when Files.IsKeyboardFocusWithin && Model.Selected is { } row => () => Open(row),
             _ => null,
         };
         if (action is null)
