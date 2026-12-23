@@ -15,8 +15,8 @@ Program jest do użytku własnego: bez podpisywania i bez publicznych wydań.
 Potrzebne są Windows x64, Git i .NET SDK 10. Kopię roboczą trzymaj poza folderem synchronizowanym przez Dysk Google.
 
 ```cmd
-git clone https://github.com/sylwki-stary/H5-SHANTIRI.git D:\H5-SHANTIRI
-cd /d D:\H5-SHANTIRI
+git clone https://github.com/sylwki-stary/H5-SHANTIRI.git D:\H5_SHANTIRI_DEV
+cd /d D:\H5_SHANTIRI_DEV
 BRANCH.cmd
 ```
 
