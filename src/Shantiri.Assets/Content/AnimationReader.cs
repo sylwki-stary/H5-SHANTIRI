@@ -64,11 +64,9 @@ internal sealed class AnimationReader(ResourceLibrary library)
             return new EffectReader(library).ReadAlone(source);
         if (source.ContentFile is not { } file)
             throw new InvalidDataException("Gra nie ma pliku z ruchem tej animacji.");
-        string[] missing =
-        [
-            .. source.Find("Sound") is { Link: not null } or { Object: not null } ? ["dźwięku"] : (string[])[],
-            .. source.Find("SpeedLineMaterial") is { Link: not null } or { Object: not null } ? ["smug ruchu"] : (string[])[],
-        ];
+        string[] missing = source.Find("Sound") is { Link: not null } or { Object: not null } ? ["Podgląd nie ma jeszcze dźwięku tej animacji."] : [];
+        var trailProblems = new List<string>();
+        var trail = ReadTrail(source, trailProblems);
         var effects = new EffectReader(library);
         var effect = parts is null ? effects.Read(source.Find("Effect")) : effects.Read(parts);
         var clip = library.Read(file, GrannyReader.ReadClip);
@@ -77,11 +75,17 @@ internal sealed class AnimationReader(ResourceLibrary library)
         string[] cut = effect is not null && FindEnd(effect) * Math.Max(speed, 0) > clip.Duration + MaxCut
             ? ["Efekt trwa dłużej niż animacja, więc podgląd nie pokazuje jego końca."] : [];
         return new(clip, speed, source.Number("MovementSpeed"),
-            [.. effects.Problems, .. cut, .. missing.Length == 0 ? [] : (string[])[$"Podgląd nie ma jeszcze {string.Join(", ", missing)} tej animacji."]])
+            [.. effects.Problems, .. cut, .. trailProblems, .. missing])
         {
             Effect = effect,
+            Trail = trail,
         };
     }
+
+    // H5-Render: docs/pseudocode/animation.md (Smugi broni), VA 00B22640; wartość początkowa 250 ms: research/reports/RN-02P-S.md
+    private TrailContent? ReadTrail(ResourceObject source, List<string> problems) =>
+        source.Find("SpeedLineMaterial") is ({ Link: not null } or { Object: not null }) and var field && source.Number("SpeedLineFallTime", 250) is var time and > 0
+            ? new(new ModelReader(library).ReadTrailMaterial(field, problems), time / 1000) : null;
 
     private static float FindEnd(EffectContent effect) =>
         effect.Emitters.Select(item => (item.Timing, item.Recording.Duration)).Concat(effect.Lights.Select(item => (item.Timing, Duration: item.Recording.End)))

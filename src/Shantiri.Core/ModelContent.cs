@@ -11,8 +11,9 @@ public sealed record ModelContent(string Name, IReadOnlyList<ModelPart> Parts, V
     /// <summary>Szkielet, który porusza częściami, albo null.</summary>
     public SkeletonContent? Skeleton { get; init; }
 
-    /// <summary>Czy jakaś tekstura przesuwa się albo obraca także wtedy, gdy model stoi.</summary>
-    public bool HasMovingTextures => Parts.Any(part => part.Material is { Spin: not 0 } or { Scroll: not 0 });
+    /// <summary>Czy jakiś materiał rusza się także wtedy, gdy model stoi: tekstura się przesuwa, woda faluje albo liście kołyszą się na wietrze.</summary>
+    public bool HasMovingMaterials => Parts.Any(part => part.Material is
+        { Spin: not 0 } or { Scroll: not 0 } or { WindSpeed: not null } or { Kind: MaterialKind.ReflectingWater });
 }
 
 public sealed record ModelPart(MeshPart Mesh, ModelMaterial Material)
@@ -33,7 +34,7 @@ public sealed record ModelMaterial
     /// <summary>Druga tekstura koloru, z osobnymi współrzędnymi. Wbrew nazwie nie zmienia oświetlenia.</summary>
     public ModelTexture? Bump { get; init; }
 
-    /// <summary>Kolor połysku.</summary>
+    /// <summary>Kolor połysku, dodawany w świetle słońca.</summary>
     public ModelTexture? Gloss { get; init; }
 
     /// <summary>Ostrość połysku, od 8 do 32.</summary>
@@ -42,6 +43,16 @@ public sealed record ModelMaterial
 
     /// <summary>Ile razy szczegóły powtarzają się na teksturze głównej.</summary>
     public float DetailScale { get; init; } = 5;
+
+    /// <summary>Kolor i siła odbicia w każdym miejscu. Bez niej odbicie jest wszędzie takie samo.</summary>
+    public ModelTexture? Mirror { get; init; }
+
+    /// <summary>Siła odbicia widoczna z każdej strony, jak na metalu.</summary>
+    public float MetalMirror { get; init; }
+
+    /// <summary>Siła odbicia, która rośnie przy patrzeniu pod ostrym kątem, jak na szkle. W wodzie odbijającej to jej krycie.</summary>
+    public float DielMirror { get; init; }
+    public bool IsMirror => Kind == MaterialKind.Generic && (MetalMirror > 0 || DielMirror > 0);
     public MaterialAlpha Alpha { get; init; }
 
     /// <summary>Dodaje kolor do tła zamiast je zasłaniać.</summary>
@@ -60,11 +71,57 @@ public sealed record ModelMaterial
     /// <summary>Ile razy na sekundę tekstura przesuwa się w pionie o całą swoją wysokość.</summary>
     public float Scroll { get; init; }
 
-    /// <summary>Materiał M_CLOUDS_H5: sama tekstura, bez światła i koloru wierzchołków.</summary>
-    public bool IsClouds { get; init; }
+    /// <summary>Tempo kołysania na wietrze. Null, gdy część się nie kołysze.</summary>
+    public float? WindSpeed { get; init; }
+
+    public MaterialKind Kind { get; init; }
+
+    /// <summary>Krycie zapisane w wierzchołkach też się liczy, na przykład przy brzegu wody.</summary>
+    public bool UsesVertexAlpha { get; init; }
+
+    /// <summary>Powiększenie obrazu nieba.</summary>
+    public float Zoom { get; init; } = 1;
+
+    /// <summary>Wysokość tafli, która odbija otoczenie. Zero oznacza środek jej siatki.</summary>
+    public float WaterLevel { get; init; }
+
+    public bool CastsShadow { get; init; } = true;
+
+    /// <summary>Część rzuca cień jak ruchoma, choć stoi.</summary>
+    public bool IsDynamic { get; init; }
 
     /// <summary>Kolejność wśród materiałów nakładanych na nieprzezroczyste.</summary>
     public int Priority { get; init; }
+}
+
+/// <summary>Rodzaj materiału, czyli pole Effect. Każdy ma w grze własny wzór koloru.</summary>
+public enum MaterialKind
+{
+    Generic,
+
+    /// <summary>M_CLOUDS_H5: sama tekstura, bez światła i koloru wierzchołków.</summary>
+    Clouds,
+
+    /// <summary>M_SIMPLE_SKY i M_VIRTUAL_SKY: tło, które wszystko zakrywa.</summary>
+    Sky,
+
+    /// <summary>M_WATER: nieruchoma woda, z Bump jako drugą warstwą koloru.</summary>
+    Water,
+
+    /// <summary>M_ANIM_WATER: arkusz 4 na 4 klatki. Na modelu stoi na pierwszej z nich.</summary>
+    AnimatedWater,
+
+    /// <summary>M_REFLECT_WATER: ten sam arkusz w ruchu i odbicie sceny.</summary>
+    ReflectingWater,
+
+    /// <summary>M_SURF: fala przyboju.</summary>
+    Surf,
+
+    /// <summary>M_TERRAIN: przejście między warstwami gruntu.</summary>
+    Terrain,
+
+    /// <summary>M_TRACKS: ślady, które przyciemniają to, na czym leżą.</summary>
+    Tracks,
 }
 
 /// <summary>AlphaMode z pliku materiału, w tej samej kolejności.</summary>
@@ -97,6 +154,21 @@ public sealed record SceneLight(string Name, Vector3 Light, Vector3 Ambient, Vec
     /// <summary>Mnoży kolor świateł z efektów.</summary>
     public Vector3 PointLights { get; init; } = Vector3.One;
 
+    /// <summary>Kierunek rzucanych cieni, gdy jest inny niż kierunek światła.</summary>
+    public (float Pitch, float Yaw)? ShadowDirection { get; init; }
+
+    /// <summary>Do tej wysokości gra rozróżnia, co rzuca cień, a co jest nad nim.</summary>
+    public float MaxShadowHeight { get; init; } = 20;
+
+    /// <summary>
+    /// Obraz otoczenia, który widać w lustrach: sześć ścian kostki w kolejności +X, +Y, +Z, -X, -Y, -Z, wszystkie tej samej wielkości.
+    /// Puste, gdy światło go nie ma.
+    /// </summary>
+    public IReadOnlyList<ModelTexture> Environment { get; init; } = [];
+
+    /// <summary>Czego nie udało się odczytać. Puste, gdy wszystko jest.</summary>
+    public string Problem { get; init; } = "";
+
     /// <summary>Światło, które działa bez plików gry. Wartości są takie, jak w 0_Default_AmbientLight.xdb z gry.</summary>
     public static SceneLight Default { get; } = new("Domyślne", new(0.372549f, 0.333333f, 0.313726f), new(0.109804f, 0.117647f, 0.14902f),
         new(0.156863f, 0.156863f, 0.207843f), new(0.145098f, 0.180392f, 0.270588f), Vector3.One, 35, 40);
@@ -110,7 +182,7 @@ public sealed record SceneCamera(Vector3 Target, float Distance, float Yaw, floa
 
 /// <param name="Background">Kolor tła, każda składowa od 0 do 1.</param>
 /// <param name="Pose">Poza modelu albo null, gdy ma stać tak, jak zapisano go w siatce.</param>
-/// <param name="Seconds">Zegar ruchu tekstur.</param>
+/// <param name="Seconds">Zegar ruchu tekstur, wody i wiatru.</param>
 public sealed record ModelView(SceneLight Light, SceneCamera Camera, int Width, int Height, Vector3 Background, ModelPose? Pose = null, float Seconds = 0);
 
 /// <summary>Rysuje modele. Implementuje go moduł Render. Można go wołać z dowolnego wątku.</summary>

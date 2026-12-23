@@ -82,7 +82,7 @@
                         MaxWidth="280" HorizontalAlignment="Left" AutomationProperties.Name="Światło"
                         ToolTip="Ustawienia światła zapisane w grze" />
             </DockPanel>
-            <TextBlock DockPanel.Dock="Bottom" Text="Lewy przycisk obraca, prawy przesuwa, kółko zbliża. Rzucanych cieni jeszcze nie ma." TextWrapping="Wrap"
+            <TextBlock DockPanel.Dock="Bottom" Text="Lewy przycisk obraca, prawy przesuwa, kółko zbliża." TextWrapping="Wrap"
                        Style="{DynamicResource Caption}"
                        Margin="0,8,0,0" />
             <TextBlock DockPanel.Dock="Bottom" Text="{Binding Lighting.Problem}" Style="{StaticResource OptionalText}"

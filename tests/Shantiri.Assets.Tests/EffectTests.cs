@@ -103,6 +103,19 @@ public sealed class EffectTests : IDisposable
     }
 
     [Fact]
+    public void Rain_fills_the_area_around_the_camera()
+    {
+        _game.AddLoose(ParticleFile, CreateParticles());
+        AddText("effect.xdb", "<Effect><Instances><Item href=\"#n:inline(ParticleInstance)\" id=\"a\"><ParticleInstance><Particle href=\"rain.xdb#xpointer(/Particle)\"/></ParticleInstance></Item></Instances></Effect>");
+        AddText("rain.xdb", "<Particle><uid>00000000-0000-0000-0000-000000000003</uid><WrapSize><x>40</x><y>30</y></WrapSize></Particle>");
+
+        var (effect, problems) = Read("effect.xdb");
+
+        Assert.Equal(new(40, 30), Assert.Single(effect!.Emitters).WrapSize);
+        Assert.Empty(problems);
+    }
+
+    [Fact]
     public void Effect_is_split_into_blocks_that_can_be_changed()
     {
         _game.AddLoose(ParticleFile, CreateParticles());

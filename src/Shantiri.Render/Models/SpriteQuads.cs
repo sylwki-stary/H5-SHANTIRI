@@ -20,6 +20,7 @@ internal sealed record SpriteQuads(EffectPicture[] Pictures, float[] Depths, Spr
 
     public static SpriteQuads Create(IReadOnlyList<ParticleSprite> sprites, ViewTransform view)
     {
+        sprites = [.. sprites.Select(sprite => sprite.Area is null ? sprite : sprite with { Position = MoveToCamera(sprite.Position, sprite.Area, view) })];
         var (depths, order) = (new float[sprites.Count], new int[sprites.Count]);
         for (var i = 0; i < order.Length; i++)
             (depths[i], order[i]) = (Vector3.Dot(sprites[i].Position, view.Forward) - sprites[i].Priority * 0.01f, i);
@@ -30,6 +31,20 @@ internal sealed record SpriteQuads(EffectPicture[] Pictures, float[] Depths, Spr
         for (var i = 0; i < order.Length; i++)
             WriteCorners(sprites[order[i]], view, vertices.AsSpan(i * 4, 4));
         return new(Array.ConvertAll(order, index => sprites[index].Picture), Array.ConvertAll(order, index => depths[index]), vertices);
+    }
+
+    /// <summary>Deszcz i śnieg są nagrane w jednej komórce. Cząsteczka przenosi się do jej kopii najbliższej miejscu, na które patrzy kamera.</summary>
+    // H5-Render: docs/engine/13a-effect-functions.md §4, VA 00BF4E80. Gra bierze punkt, w którym patrzenie przecina poziom zero. W grze kamera
+    // zawsze patrzy w dół, a tutaj nie musi. Wtedy środkiem jest miejsce pod kamerą.
+    public static Vector3 MoveToCamera(Vector3 position, ParticleArea area, ViewTransform view)
+    {
+        if (!Matrix4x4.Invert(area.Place, out var inverse))
+            return position;
+        var center = view.Forward.Z < -0.1f ? view.Eye - view.Forward * (view.Eye.Z / view.Forward.Z) : view.Eye;
+        var local = Vector3.Transform(position, inverse);
+        return Vector3.Transform(local + new Vector3(Shift(center.X - local.X, area.Size.X), Shift(center.Y - local.Y, area.Size.Y), 0), area.Place);
+
+        static float Shift(float distance, float size) => size > 0 ? MathF.Round(distance / size) * size : 0;
     }
 
     // Kierunek "do góry" to druga oś kamery (VA 0087FAD0), więc początek obrazka jest na dole. Zgadza się to z polem FlipY: tekstury efektów

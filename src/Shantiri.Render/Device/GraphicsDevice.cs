@@ -57,22 +57,48 @@ internal sealed unsafe class GraphicsDevice : IDisposable
                 _direct3D.Pointer, 0, 1, format, 1, samples, null) >= 0;
     }
 
-    public ComObject CreateTexture(IReadOnlyList<TextureImage> levels)
+    public ComObject CreateTexture(IReadOnlyList<TextureImage> levels) => CreateFilled(pool => CreateTexture(levels, pool), source =>
     {
-        var target = CreateTexture(levels, PoolDefault);
-        try
+        for (var level = 0; level < levels.Count; level++)
         {
-            using var source = CreateTexture(levels, PoolSystemMemory);
-            for (var level = 0; level < levels.Count; level++)
+            LockedRect rect;
+            Check(((delegate* unmanaged[Stdcall]<nint, uint, LockedRect*, void*, uint, int>)source.Method(19))(
+                source.Pointer, (uint)level, &rect, null, 0), "zapis tekstury");
+            CopyRows(levels[level], rect);
+            ((delegate* unmanaged[Stdcall]<nint, uint, int>)source.Method(20))(source.Pointer, (uint)level);
+        }
+    });
+
+    /// <summary>Tekstura z sześciu kwadratowych ścian tej samej wielkości.</summary>
+    /// <param name="faces">Ściany w kolejności, której używa karta: +X, -X, +Y, -Y, +Z, -Z.</param>
+    public ComObject CreateCube(IReadOnlyList<IReadOnlyList<TextureImage>> faces) => CreateFilled(pool => CreateCube(faces[0][0].Width, faces[0].Count, pool), source =>
+    {
+        for (var face = 0; face < faces.Count; face++)
+            for (var level = 0; level < faces[face].Count; level++)
             {
                 LockedRect rect;
-                Check(((delegate* unmanaged[Stdcall]<nint, uint, LockedRect*, void*, uint, int>)source.Method(19))(
-                    source.Pointer, (uint)level, &rect, null, 0), "zapis tekstury");
-                var image = levels[level];
-                for (var y = 0; y < image.Height; y++)
-                    image.Pixels.AsSpan(y * image.Width * 4, image.Width * 4).CopyTo(new(rect.Bits + y * rect.Pitch, image.Width * 4));
-                ((delegate* unmanaged[Stdcall]<nint, uint, int>)source.Method(20))(source.Pointer, (uint)level);
+                Check(((delegate* unmanaged[Stdcall]<nint, int, uint, LockedRect*, void*, uint, int>)source.Method(19))(
+                    source.Pointer, face, (uint)level, &rect, null, 0), "zapis otoczenia");
+                CopyRows(faces[face][level], rect);
+                ((delegate* unmanaged[Stdcall]<nint, int, uint, int>)source.Method(20))(source.Pointer, face, (uint)level);
             }
+    });
+
+    private ComObject CreateCube(int side, int levels, int pool)
+    {
+        nint texture;
+        Check(((delegate* unmanaged[Stdcall]<nint, uint, uint, uint, int, int, nint*, void*, int>)_device.Method(25))(
+            _device.Pointer, (uint)side, (uint)levels, 0, FormatColor, pool, &texture, null), "utworzenie otoczenia");
+        return new(texture);
+    }
+
+    private ComObject CreateFilled(Func<int, ComObject> create, Action<ComObject> fill)
+    {
+        var target = create(PoolDefault);
+        try
+        {
+            using var source = create(PoolSystemMemory);
+            fill(source);
             Check(((delegate* unmanaged[Stdcall]<nint, nint, nint, int>)_device.Method(31))(_device.Pointer, source.Pointer, target.Pointer), "wysłanie tekstury");
             return target;
         }
@@ -83,12 +109,31 @@ internal sealed unsafe class GraphicsDevice : IDisposable
         }
     }
 
-    private ComObject CreateTexture(IReadOnlyList<TextureImage> levels, int pool)
+    private static void CopyRows(TextureImage image, LockedRect rect)
+    {
+        for (var y = 0; y < image.Height; y++)
+            image.Pixels.AsSpan(y * image.Width * 4, image.Width * 4).CopyTo(new(rect.Bits + y * rect.Pitch, image.Width * 4));
+    }
+
+    private ComObject CreateTexture(IReadOnlyList<TextureImage> levels, int pool) => CreateTexture(levels[0].Width, levels[0].Height, levels.Count, 0, pool);
+
+    /// <summary>Tekstura, na której da się rysować.</summary>
+    public ComObject CreateTargetTexture(int width, int height) => CreateTexture(width, height, 1, UsageRenderTarget, PoolDefault);
+
+    private ComObject CreateTexture(int width, int height, int levels, int usage, int pool)
     {
         nint texture;
         Check(((delegate* unmanaged[Stdcall]<nint, uint, uint, uint, uint, int, int, nint*, void*, int>)_device.Method(23))(
-            _device.Pointer, (uint)levels[0].Width, (uint)levels[0].Height, (uint)levels.Count, 0, FormatColor, pool, &texture, null), "utworzenie tekstury");
+            _device.Pointer, (uint)width, (uint)height, (uint)levels, (uint)usage, FormatColor, pool, &texture, null), "utworzenie tekstury");
         return new(texture);
+    }
+
+    /// <summary>Obraz tekstury jako cel rysowania.</summary>
+    public ComObject GetSurface(ComObject texture)
+    {
+        nint surface;
+        Check(((delegate* unmanaged[Stdcall]<nint, uint, nint*, int>)texture.Method(18))(texture.Pointer, 0, &surface), "wybór tekstury do rysowania");
+        return new(surface);
     }
 
     /// <param name="changes">Wierzchołki będą się poruszać.</param>
@@ -177,16 +222,21 @@ internal sealed unsafe class GraphicsDevice : IDisposable
         return new(surface);
     }
 
-    public void Begin(ComObject target, ComObject depth, Vector3 background)
+    /// <param name="background">Czerwony, zielony, niebieski i krycie, od 0 do 1.</param>
+    public void Begin(ComObject target, ComObject depth, Vector4 background)
     {
         Check(((delegate* unmanaged[Stdcall]<nint, uint, nint, int>)_device.Method(37))(_device.Pointer, 0, target.Pointer), "wybór obrazu");
         Check(((delegate* unmanaged[Stdcall]<nint, nint, int>)_device.Method(39))(_device.Pointer, depth.Pointer), "wybór głębi");
         Check(((delegate* unmanaged[Stdcall]<nint, int>)_device.Method(41))(_device.Pointer), "początek rysowania");
-        var color = Vector3.Clamp(background, Vector3.Zero, Vector3.One) * 255 + new Vector3(0.5f);
-        var packed = 0xFF000000 | (uint)color.X << 16 | (uint)color.Y << 8 | (uint)color.Z;
-        Check(((delegate* unmanaged[Stdcall]<nint, uint, void*, uint, uint, float, uint, int>)_device.Method(43))(
-            _device.Pointer, 0, null, ClearColorAndDepth, packed, 1, 0), "czyszczenie obrazu");
+        var color = Vector4.Clamp(background, Vector4.Zero, Vector4.One) * 255 + new Vector4(0.5f);
+        Clear(ClearColorAndDepth, (uint)color.W << 24 | (uint)color.X << 16 | (uint)color.Y << 8 | (uint)color.Z);
     }
+
+    public void ClearDepth() => Clear(ClearOnlyDepth, 0);
+
+    private void Clear(int what, uint color) =>
+        Check(((delegate* unmanaged[Stdcall]<nint, uint, void*, uint, uint, float, uint, int>)_device.Method(43))(
+            _device.Pointer, 0, null, (uint)what, color, 1, 0), "czyszczenie obrazu");
 
     public void End() => Check(((delegate* unmanaged[Stdcall]<nint, int>)_device.Method(42))(_device.Pointer), "koniec rysowania");
 
@@ -214,6 +264,15 @@ internal sealed unsafe class GraphicsDevice : IDisposable
 
     public void SetTexture(int sampler, ComObject texture) =>
         ((delegate* unmanaged[Stdcall]<nint, uint, nint, int>)_device.Method(65))(_device.Pointer, (uint)sampler, texture.Pointer);
+
+    /// <summary>Od tej chwili rysuje tylko to, co jest po dodatniej stronie płaszczyzny. Null przywraca rysowanie wszystkiego.</summary>
+    /// <param name="plane">Płaszczyzna w układzie obrazu, czyli po przejściu przez program wierzchołków.</param>
+    public void SetClipPlane(Vector4? plane)
+    {
+        if (plane is { } value)
+            ((delegate* unmanaged[Stdcall]<nint, uint, float*, int>)_device.Method(55))(_device.Pointer, 0, (float*)&value);
+        Set(RenderState.ClipPlanes, plane is null ? 0 : 1);
+    }
 
     public void SetVertexDeclaration(ComObject declaration) => SetObject(87, declaration);
 

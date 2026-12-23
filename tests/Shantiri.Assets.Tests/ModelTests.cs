@@ -67,17 +67,17 @@ public sealed class ModelTests : IDisposable
     [Fact]
     public void Everything_the_preview_cannot_show_is_reported()
     {
-        AddGeometry("<NumMeshes>1</NumMeshes><MeshWindAffected><Item>true</Item></MeshWindAffected>", 1);
+        AddGeometry("<NumMeshes>1</NumMeshes>", 2);
         AddModel("<Item href=\"a.xdb#xpointer(/Material)\"/>");
         AddText("a.xdb", """
-            <Material><Texture href="/brak.xdb#xpointer(/Texture)"/><MetalMirror>0.5</MetalMirror><FloatParam>1</FloatParam><Effect>M_WATER</Effect></Material>
+            <Material><Texture href="/brak.xdb#xpointer(/Texture)"/><DielMirror>0</DielMirror><Effect>M_REFLECT_WATER</Effect></Material>
             """);
 
         var problems = Read("model.xdb").Problems;
 
-        Assert.Equal(4, problems.Count);
+        Assert.Equal(2, problems.Count);
         Assert.Contains("Nie odczytano tekstury: a.xdb, pole Texture.", problems);
-        Assert.Contains(problems, problem => problem.Contains("M_WATER"));
+        Assert.Contains(problems, problem => problem.StartsWith("DielMirror wynosi 0", StringComparison.Ordinal) && problem.EndsWith(": a.xdb.", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -92,8 +92,77 @@ public sealed class ModelTests : IDisposable
 
         Assert.Equal([(2f, 0f, MaterialAlpha.Opaque), (0, 0, MaterialAlpha.Opaque), (0, 1, MaterialAlpha.Overlay)],
             model.Parts.Select(part => (part.Material.Spin, part.Material.Scroll, part.Material.Alpha)));
-        Assert.True(model.HasMovingTextures);
-        Assert.Equal(["Kołysanie na wietrze nie jest jeszcze pokazane"], model.Problems.Select(problem => problem.TrimEnd('.')));
+        Assert.True(model.HasMovingMaterials);
+        Assert.Equal([null, 3, null], model.Parts.Select(part => part.Material.WindSpeed));
+        Assert.Empty(model.Problems);
+    }
+
+    [Theory]
+    [InlineData("M_REFLECT_WATER", MaterialKind.ReflectingWater, true)]
+    [InlineData("M_ANIM_WATER", MaterialKind.AnimatedWater, true)]
+    [InlineData("M_WATER", MaterialKind.Water, true)]
+    [InlineData("M_SURF", MaterialKind.Surf, true)]
+    [InlineData("M_TERRAIN", MaterialKind.Terrain, true)]
+    [InlineData("M_SIMPLE_SKY", MaterialKind.Sky, false)]
+    [InlineData("M_VIRTUAL_SKY", MaterialKind.Sky, false)]
+    [InlineData("M_TRACKS", MaterialKind.Tracks, false)]
+    public void Material_kinds_lie_on_the_scene_without_shadows(string effect, MaterialKind kind, bool usesVertexAlpha)
+    {
+        AddGeometry("<NumMeshes>1</NumMeshes>", 1);
+        AddModel("<Item href=\"a.xdb#xpointer(/Material)\"/>");
+        AddText("a.xdb", $"<Material><Effect>{effect}</Effect><FloatParam>3</FloatParam><DielMirror>0.5</DielMirror></Material>");
+
+        var material = Read("model.xdb").Parts[0].Material;
+
+        Assert.Equal((kind, MaterialAlpha.Overlay, usesVertexAlpha, false, false), (material.Kind, material.Alpha, material.UsesVertexAlpha, material.CastsShadow, material.IsMirror));
+        Assert.Equal((kind == MaterialKind.Sky ? 3 : 1, kind == MaterialKind.ReflectingWater ? 3 : 0, 0), (material.Zoom, material.WaterLevel, material.Spin));
+    }
+
+    [Fact]
+    public void Mirror_and_shadow_fields_are_read()
+    {
+        AddGeometry("<NumMeshes>1</NumMeshes>", 1);
+        AddModel("<Item href=\"a.xdb#xpointer(/Material)\"/>");
+        AddText("a.xdb", """
+            <Material><Mirror href="/t.xdb#xpointer(/Texture)"/><MetalMirror>0.25</MetalMirror><DielMirror>0.5</DielMirror>
+              <CastShadow>false</CastShadow><DynamicMode>DM_FORCE_DYNAMIC</DynamicMode></Material>
+            """);
+        AddTexture("t", 2);
+
+        var material = Read("model.xdb").Parts[0].Material;
+
+        Assert.Equal((true, 0.25f, 0.5f), (material.IsMirror, material.MetalMirror, material.DielMirror));
+        Assert.Equal((false, true), (material.CastsShadow, material.IsDynamic));
+        Assert.NotNull(material.Mirror);
+    }
+
+    [Fact]
+    public void Light_has_its_shadow_direction_and_surroundings()
+    {
+        foreach (var name in new[] { "px", "py", "pz", "nx", "ny" })
+            AddTexture(name, 2);
+        AddTexture("nz", 2);
+        AddTexture("big", 4);
+        AddLight("a.xdb", "nz", "<ShadowPitch>20</ShadowPitch><ShadowYaw>30</ShadowYaw><MaxShadowHeight>50</MaxShadowHeight>");
+        AddLight("b.xdb", "big", "<ShadowPitch>100</ShadowPitch>");
+        AddText("c.xdb", "<AmbientLight/>");
+        var library = _game.Load();
+
+        var (full, broken, empty) = (Light("a.xdb"), Light("b.xdb"), Light("c.xdb"));
+
+        Assert.Equal(((20, 30), 50, 6, ""), (full.ShadowDirection, full.MaxShadowHeight, full.Environment.Count, full.Problem));
+        Assert.Equal((null, 20, 0), (broken.ShadowDirection, broken.MaxShadowHeight, broken.Environment.Count));
+        Assert.NotEmpty(broken.Problem);
+        Assert.Equal((0, ""), (empty.Environment.Count, empty.Problem));
+
+        SceneLight Light(string path) => library.ReadLight(library.GetFile(path)!);
+
+        void AddLight(string path, string last, string fields)
+        {
+            var faces = string.Concat(new[] { ("PositiveX", "px"), ("PositiveY", "py"), ("PositiveZ", "pz"), ("NegativeX", "nx"), ("NegativeY", "ny"), ("NegativeZ", last) }
+                .Select(face => $"<{face.Item1} href=\"/{face.Item2}.xdb#xpointer(/Texture)\"/>"));
+            AddText(path, $"<AmbientLight>{fields}<Sky href=\"#n:inline(CubeTexture)\" id=\"s\"><CubeTexture>{faces}</CubeTexture></Sky></AmbientLight>");
+        }
     }
 
     [Fact]
@@ -211,6 +280,30 @@ public sealed class ModelTests : IDisposable
     }
 
     [Fact]
+    public void Trail_material_fades_with_its_vertices()
+    {
+        var clip = new GrannyFile().Int(0x4C, 1).Link(0x50, 0x100).Link(0x100, 0x110).Text(0x110, 0x180, "attack").Float(0x114, 1).Float(0x118, 0.04f);
+        _game.AddLoose("bin/Animations/00000000-0000-0000-0000-000000000002", clip.ToArray());
+        AddText("trail.xdb", "<Material><AlphaMode>AM_TRANSPARENT</AlphaMode><Priority>7</Priority></Material>");
+        const string start = "<BasicSkelAnim><uid>00000000-0000-0000-0000-000000000002</uid>", material = "<SpeedLineMaterial href=\"/trail.xdb#xpointer(/Material)\"/>";
+        AddText("a.xdb", $"{start}{material}</BasicSkelAnim>");
+        AddText("b.xdb", $"{start}{material}<SpeedLineFallTime>0</SpeedLineFallTime></BasicSkelAnim>");
+        AddText("c.xdb", $"{start}<SpeedLineMaterial/></BasicSkelAnim>");
+        AddText("d.xdb", $"{start}<SpeedLineMaterial href=\"/brak.xdb#xpointer(/Material)\"/></BasicSkelAnim>");
+        var library = _game.Load();
+
+        var trail = Open("a.xdb").Trail!;
+
+        Assert.Equal((0.25f, 7, true, false), (trail.FadeSeconds, trail.Material.Priority, trail.Material.UsesVertexAlpha, trail.Material.CastsShadow));
+        Assert.Null(Open("b.xdb").Trail);
+        Assert.Null(Open("c.xdb").Trail);
+        Assert.Contains("brak.xdb", Assert.Single(Open("d.xdb").Problems));
+
+        AnimationContent Open(string path) =>
+            library.ReadAnimation(Assert.Single(library.FindAnimations(library.GetFile(path)!, library.ReadObject(library.GetFile(path)!))));
+    }
+
+    [Fact]
     public void Animation_without_a_clip_is_an_error()
     {
         AddText("idle.xdb", "<BasicSkelAnim><uid>00000000-0000-0000-0000-000000000002</uid></BasicSkelAnim>");
@@ -234,6 +327,12 @@ public sealed class ModelTests : IDisposable
     }
 
     private void AddText(string path, string content) => _game.AddLoose(path, content, GameFixture.New);
+
+    private void AddTexture(string name, int side)
+    {
+        AddText($"{name}.xdb", $"<Texture><DestName href=\"{name}.dds\"/></Texture>");
+        _game.AddLoose($"{name}.dds", Dds(side, side, 1, 32, 0xFF00, new byte[side * side * 4]));
+    }
 
     private void AddModel(string materials) =>
         AddText("model.xdb", $"<Model><Materials>{materials}</Materials><Geometry href=\"/geometry.xdb#xpointer(/Geometry)\"/></Model>");

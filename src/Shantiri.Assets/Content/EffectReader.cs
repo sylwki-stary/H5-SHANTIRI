@@ -142,11 +142,8 @@ internal sealed class EffectReader(ResourceLibrary library)
             _problems.Add($"Nie odczytano cząsteczek efektu: {FileOf(source.Find("Particle"))}.");
             return null;
         }
-        if (particle.Pair("WrapSize").X != 0)
-            _problems.Add($"W grze cząsteczki wypełniają całą okolicę kamery, a tu są w jednym miejscu: {FileOf(source.Find("Particle"))}.");
-
         return new(part.Place, ReadTiming(part), recording, [.. source.Items("Textures").Select(ReadPicture)], source.Pair("Pivot"),
-            source.Flag("LeaveParticlesWhereStarted"), source.Number("Priority"));
+            source.Flag("LeaveParticlesWhereStarted"), source.Number("Priority")) { WrapSize = particle.Pair("WrapSize") };
     }
 
     private EffectLight? ReadLight(EffectPart part)

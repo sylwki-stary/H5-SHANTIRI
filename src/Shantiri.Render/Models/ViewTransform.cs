@@ -36,4 +36,28 @@ internal sealed record ViewTransform(Vector3 Eye, Vector3 Forward, Vector3 Right
 
         Vector4 Row(Vector3 axis, float offset) => new(axis, offset - Vector3.Dot(axis, eye));
     }
+
+    /// <summary>
+    /// Ta sama kamera odbita w poziomej tafli. Obraz wychodzi do góry nogami, więc punkt odbicia leży w nim tam, gdzie na ekranie punkt tafli,
+    /// a trójkąty zachowują swoją stronę.
+    /// </summary>
+    /// <param name="level">Wysokość tafli.</param>
+    // H5-Render: docs/pseudocode/lighting.md §7, VA 00C45680; docs/pseudocode/water-sky.md §4 (macierz diag(1, -1, 1, 1))
+    public static ViewTransform CreateMirrored(SceneCamera camera, Vector3 center, float radius, float aspect, float level)
+    {
+        var view = Create(camera, Flip(center, level), radius, aspect);
+        Vector4[] rows = [.. view.Rows.Select(row => new Vector4(row.X, row.Y, -row.Z, row.W + 2 * level * row.Z))];
+        rows[1] = -rows[1];
+        return new(Flip(view.Eye, level), Flip(view.Forward, 0), Flip(view.Right, 0), Flip(view.Up, 0), rows);
+
+        static Vector3 Flip(Vector3 value, float level) => value with { Z = 2 * level - value.Z };
+    }
+
+    /// <summary>Płaszczyzna świata w układzie obrazu.</summary>
+    public Vector4 FindClipPlane(Vector4 plane)
+    {
+        var matrix = new Matrix4x4(Rows[0].X, Rows[0].Y, Rows[0].Z, Rows[0].W, Rows[1].X, Rows[1].Y, Rows[1].Z, Rows[1].W,
+            Rows[2].X, Rows[2].Y, Rows[2].Z, Rows[2].W, Rows[3].X, Rows[3].Y, Rows[3].Z, Rows[3].W);
+        return Matrix4x4.Invert(matrix, out var inverse) ? Vector4.Transform(plane, inverse) : default;
+    }
 }

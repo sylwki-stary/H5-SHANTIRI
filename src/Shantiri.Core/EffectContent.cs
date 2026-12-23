@@ -35,7 +35,11 @@ public sealed record EffectTiming(float Speed, float Offset, float EndCycle, int
 /// <param name="KeepsPlace">Cząsteczka zostaje tam, gdzie się pojawiła, choć kość idzie dalej.</param>
 /// <param name="Priority">Przesuwa cząsteczki w kolejności rysowania, od najdalszych do najbliższych.</param>
 public sealed record ParticleEmitter(EffectPlace Place, EffectTiming Timing, ParticleRecording Recording, IReadOnlyList<EffectPicture?> Pictures,
-    Vector2 Pivot, bool KeepsPlace, float Priority);
+    Vector2 Pivot, bool KeepsPlace, float Priority)
+{
+    /// <summary>Co ile jednostek nagranie powtarza się w poziomie i wypełnia okolicę kamery, jak deszcz i śnieg. Zero oznacza jedno miejsce.</summary>
+    public Vector2 WrapSize { get; init; }
+}
 
 /// <param name="Texture">Obrazek z przezroczystym brzegiem.</param>
 /// <param name="TakesLightColor">Obrazek przyciemnia się razem ze światłem sceny, tak jak dym.</param>
@@ -79,7 +83,15 @@ public sealed record LightRecording(float FrameRate, float Start, float End, Key
 /// <param name="Number">Numer cząsteczki w nagraniu.</param>
 /// <param name="Copy">Numer powtórzenia nagrania.</param>
 public readonly record struct ParticleSprite(EffectPicture Picture, Vector3 Position, Vector2 Size, Vector2 Pivot, float Rotation, uint Color,
-    int Number, int Copy, float Priority);
+    int Number, int Copy, float Priority)
+{
+    /// <summary>Obszar, w którym cząsteczka powtarza się wokół kamery, albo null.</summary>
+    public ParticleArea? Area { get; init; }
+}
+
+/// <param name="Size">Bok komórki, po której cząsteczka się powtarza.</param>
+/// <param name="Place">Miejsce nagrania na scenie.</param>
+public sealed record ParticleArea(Vector2 Size, Matrix4x4 Place);
 
 /// <summary>Światło punktowe w jednej chwili.</summary>
 public readonly record struct PointLight(Vector3 Position, float Radius, Vector3 Color);

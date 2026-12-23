@@ -17,6 +17,8 @@ public sealed class ClipAnimator : IAnimator
         {
             Sprites = [.. (animation.Effect?.Emitters ?? []).SelectMany(effect.GetSprites)],
             Lights = [.. (animation.Effect?.Lights ?? []).Select(effect.GetLight).OfType<PointLight>()],
+            Trails = animation.Trail is { } trail && motion is not null
+                ? [.. TrailAnimator.GetTrails(trail, model.Skeleton!, effect.ToSeconds(time), (bone, seconds) => motion.Find(bone, effect.ToClip(seconds)).Translation)] : [],
             Models = [.. (animation.Effect?.Models ?? []).Select(effect.GetModel)],
             Seconds = effect.Seconds,
         };

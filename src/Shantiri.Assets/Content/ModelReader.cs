@@ -50,8 +50,6 @@ internal sealed class ModelReader(ResourceLibrary library)
         for (var i = 0; i < Math.Min(count, meshes.Count); i++)
         {
             var isInWind = i < wind.Count && FieldValues.IsTrue(wind[i].Text);
-            if (isInWind)
-                Report("Kołysanie na wietrze nie jest jeszcze pokazane");
             // Wiele postaci ma tę listę pustą, a w grze się ruszają. Dlatego bez wpisu decyduje to, czy siatka ma kości.
             // To założenie: badania nie podają, co gra robi z krótszą listą.
             var isRigid = i < animated.Count && !FieldValues.IsTrue(animated[i].Text);
@@ -67,8 +65,7 @@ internal sealed class ModelReader(ResourceLibrary library)
                 if (!ready.TryGetValue(used, out var material))
                     ready.Add(used, material = used < 0 ? DefaultMaterial : ReadMaterial(materials[used], used));
                 if (meshes[i].Parts[part] is { Indices.Length: > 0 } mesh)
-                    // Na wietrze ta sama liczba steruje kołysaniem, a nie obrotem tekstury.
-                    parts.Add(new(isRigid ? mesh with { Skin = [] } : mesh, isInWind ? material with { Spin = 0 } : material) { MeshName = i < names.Count ? names[i].Text : "" });
+                    parts.Add(new(isRigid ? mesh with { Skin = [] } : mesh, isInWind ? PutInWind(material) : material) { MeshName = i < names.Count ? names[i].Text : "" });
             }
         }
         if (parts.Count == 0)
@@ -77,11 +74,15 @@ internal sealed class ModelReader(ResourceLibrary library)
         var (min, max) = (new Vector3(float.MaxValue), new Vector3(float.MinValue));
         foreach (var vertex in parts.SelectMany(part => part.Mesh.Vertices))
             (min, max) = (Vector3.Min(min, vertex.Position), Vector3.Max(max, vertex.Position));
-        return new(name, parts, min, max, [.. _problems.Select(problem => problem.Value.Count == 0 ? $"{problem.Key}."
-            : $"{problem.Key}: {string.Join(", ", problem.Value.Take(NamesShown))}"
-                + (problem.Value.Count > NamesShown ? $" i jeszcze {problem.Value.Count - NamesShown}." : "."))])
-        { Skeleton = skeleton };
+        return new(name, parts, min, max, DescribeProblems()) { Skeleton = skeleton };
     }
+
+    // Na wietrze ta sama liczba steruje tempem kołysania, a nie obrotem tekstury. Kołyszą się tylko zwykłe materiały.
+    // H5-Render: docs/engine/09b-material-setup.md §4, VA 00896EB0 (kategorie 105 i 108)
+    private static ModelMaterial PutInWind(ModelMaterial material) =>
+        material is { Kind: MaterialKind.Generic, Alpha: MaterialAlpha.Transparent } or { Kind: MaterialKind.Generic, Gloss: null, Detail: null, Bump: null }
+            ? material with { Spin = 0, WindSpeed = material.Spin + 1 }
+            : material with { Spin = 0 };
 
     // Bez szkieletu model stoi w pozie z siatki. H5-Render: docs/pseudocode/skinned-model.md §1, VA 009DC210
     private SkeletonContent? ReadSkeleton(ResourceObject model)
@@ -124,15 +125,36 @@ internal sealed class ModelReader(ResourceLibrary library)
             return DefaultMaterial;
         }
 
-        var effect = source.Text("Effect");
-        var isClouds = effect == "M_CLOUDS_H5";
-        var isGeneric = effect is "" or "M_GENERIC";
-        if (!isGeneric && !isClouds)
-            Report($"Efekt {effect} nie jest obsługiwany, więc materiał wygląda jak zwykły", name);
-        if (source.Number("MetalMirror") != 0 || source.Number("DielMirror") != 0)
-            Report("Odbicie otoczenia nie jest jeszcze pokazane", name);
-        if (source.Flag("ProjectOnTerrain"))
+        // Nieznany tekst gra czyta jak M_GENERIC. H5-Render: docs/pseudocode/materials.md, VA 00C76410
+        var kind = source.Text("Effect") switch
+        {
+            "M_CLOUDS_H5" => MaterialKind.Clouds,
+            "M_SIMPLE_SKY" or "M_VIRTUAL_SKY" => MaterialKind.Sky,
+            "M_WATER" => MaterialKind.Water,
+            "M_ANIM_WATER" => MaterialKind.AnimatedWater,
+            "M_REFLECT_WATER" => MaterialKind.ReflectingWater,
+            "M_SURF" => MaterialKind.Surf,
+            "M_TERRAIN" => MaterialKind.Terrain,
+            "M_TRACKS" => MaterialKind.Tracks,
+            _ => MaterialKind.Generic,
+        };
+        var isGeneric = kind == MaterialKind.Generic;
+        var number = source.Number("FloatParam");
+        var alpha = source.Text("AlphaMode") switch
+        {
+            "AM_OVERLAY" => MaterialAlpha.Overlay,
+            "AM_OVERLAY_ZWRITE" => MaterialAlpha.OverlayWithDepth,
+            "AM_TRANSPARENT" => MaterialAlpha.Transparent,
+            "AM_ALPHA_TEST" => MaterialAlpha.Test,
+            "AM_DECAL" => MaterialAlpha.Decal,
+            _ => MaterialAlpha.Opaque,
+        };
+        if (isGeneric && source.Flag("ProjectOnTerrain"))
             Report("Materiał układa się w grze na terenie", name);
+        if (kind == MaterialKind.Tracks)
+            Report("Badania nie mówią, jak wierzchołki rozjaśniają ślady, więc widać samą teksturę", name);
+        if (kind == MaterialKind.ReflectingWater && source.Number("DielMirror") <= 0)
+            Report("DielMirror wynosi 0, więc w grze z włączonym odbiciem wody tej tafli nie widać. Tutaj jest bez odbicia", name);
 
         return new()
         {
@@ -142,20 +164,21 @@ internal sealed class ModelReader(ResourceLibrary library)
             Detail = ReadTexture(source, "DetailTexture", name),
             SpecFactor = source.Number("SpecFactor"),
             DetailScale = source.Number("DetailScale", 5),
-            // Chmury leżą w kolejce jak materiał nakładany, bez względu na AlphaMode.
-            // H5-Render: docs/pseudocode/water-sky.md §1 i §7, VA 0089A790 i 00897C30; obrót tekstury: docs/pseudocode/shaders.md §6
-            IsClouds = isClouds,
-            Scroll = isClouds ? source.Number("FloatParam") * 1000 / 1024 : 0,
-            Spin = isGeneric ? source.Number("FloatParam") : 0,
-            Alpha = isClouds ? MaterialAlpha.Overlay : source.Text("AlphaMode") switch
-            {
-                "AM_OVERLAY" => MaterialAlpha.Overlay,
-                "AM_OVERLAY_ZWRITE" => MaterialAlpha.OverlayWithDepth,
-                "AM_TRANSPARENT" => MaterialAlpha.Transparent,
-                "AM_ALPHA_TEST" => MaterialAlpha.Test,
-                "AM_DECAL" => MaterialAlpha.Decal,
-                _ => MaterialAlpha.Opaque,
-            },
+            Mirror = ReadTexture(source, "Mirror", name),
+            MetalMirror = source.Number("MetalMirror"),
+            DielMirror = source.Number("DielMirror"),
+            // Inne rodzaje niż zwykły leżą w kolejce jak materiał nakładany, bez względu na AlphaMode.
+            // H5-Render: docs/pseudocode/water-sky.md §1, §3–§7 i §9; obrót tekstury: docs/pseudocode/shaders.md §6
+            Kind = kind,
+            Alpha = isGeneric ? alpha : MaterialAlpha.Overlay,
+            Spin = isGeneric ? number : 0,
+            Scroll = kind == MaterialKind.Clouds ? number * 1000 / 1024 : 0,
+            Zoom = kind == MaterialKind.Sky && Math.Abs(number) > 1.1920929e-7f ? number : 1,
+            WaterLevel = kind == MaterialKind.ReflectingWater ? number : 0,
+            UsesVertexAlpha = kind is MaterialKind.Water or MaterialKind.AnimatedWater or MaterialKind.ReflectingWater or MaterialKind.Surf or MaterialKind.Terrain,
+            // Założenie: pozostałe rodzaje nie rzucają cienia. Badania mówią to tylko o wodzie animowanej (docs/pseudocode/shadows.md §5).
+            CastsShadow = isGeneric && alpha is not (MaterialAlpha.Overlay or MaterialAlpha.Decal) && source.Flag("CastShadow", true),
+            IsDynamic = source.Text("DynamicMode") == "DM_FORCE_DYNAMIC",
             IsAdditive = source.Flag("AddPlaced"),
             IsTwoSided = source.Flag("Is2Sided"),
             IsSelfLit = source.Text("LightingMode") == "L_SELFILLUM",
@@ -173,25 +196,43 @@ internal sealed class ModelReader(ResourceLibrary library)
         if (_textures.TryGetValue(key, out var known))
             return known;
 
-        ModelTexture? texture = null;
-        try
-        {
-            if (library.ReadObject(field) is { ContentFile: { } file } source)
-            {
-                // H5-Render: docs/pseudocode/shaders.md, VA 00A9D0D0
-                var wrap = source.Text("AddrType");
-                texture = new(library.Read(file, DdsReader.ReadLevels), wrap is "WRAP" or "WRAP_X", wrap is "WRAP" or "WRAP_Y");
-            }
-        }
-        catch (Exception e) when (IsReadProblem(e))
-        {
-            // Brak i uszkodzenie wyglądają tak samo: zgłasza je wiersz niżej, a szczegóły pokazuje zaznaczona tekstura.
-        }
+        var texture = ReadTexture(library, field);
         if (texture is null)
             Report("Nie odczytano tekstury", $"{materialName}, pole {fieldName}");
         _textures.Add(key, texture);
         return texture;
     }
+
+    /// <summary>Null, gdy tekstury brakuje albo jest uszkodzona. Szczegóły pokazuje sama tekstura w przeglądarce.</summary>
+    public static ModelTexture? ReadTexture(ResourceLibrary library, ResourceField field)
+    {
+        try
+        {
+            if (library.ReadObject(field) is not { ContentFile: { } file } source)
+                return null;
+            // H5-Render: docs/pseudocode/shaders.md, VA 00A9D0D0
+            var wrap = source.Text("AddrType");
+            return new(library.Read(file, DdsReader.ReadLevels), wrap is "WRAP" or "WRAP_X", wrap is "WRAP" or "WRAP_Y");
+        }
+        catch (Exception e) when (IsReadProblem(e))
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Materiał smugi za bronią. Smuga gaśnie kryciem wierzchołków i nie rzuca cienia.</summary>
+    /// <param name="problems">Dostaje to, czego nie udało się odczytać.</param>
+    public ModelMaterial ReadTrailMaterial(ResourceField field, ICollection<string> problems)
+    {
+        var material = ReadMaterial(field, 0);
+        foreach (var problem in DescribeProblems())
+            problems.Add(problem);
+        return material with { UsesVertexAlpha = true, CastsShadow = false };
+    }
+
+    private string[] DescribeProblems() => [.. _problems.Select(problem => problem.Value.Count == 0 ? $"{problem.Key}."
+        : $"{problem.Key}: {string.Join(", ", problem.Value.Take(NamesShown))}"
+            + (problem.Value.Count > NamesShown ? $" i jeszcze {problem.Value.Count - NamesShown}." : "."))];
 
     private void Report(string problem, string? name = null)
     {
