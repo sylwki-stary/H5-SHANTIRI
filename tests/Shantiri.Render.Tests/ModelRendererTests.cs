@@ -128,8 +128,9 @@ public sealed class ModelRendererTests
         // Dodawanie do tła, które ma 51 w każdym kolorze.
         Assert.Equal((151, 51, 51), Draw(new() { Texture = texture, Alpha = MaterialAlpha.Transparent, IsAdditive = true }));
 
-        // Zanikanie: połowa koloru ściany i połowa tła. Potem ściana, którą kość wyniosła poza obraz.
-        Assert.Equal((125, 25, 25), Draw(new() { Texture = texture, IsSelfLit = true }, new([], [0.5f])));
+        // Zanikanie: ćwierć koloru ściany i trzy czwarte tła. Przy połowie wychodzi 125,5, a karty różnie to zaokrąglają.
+        Assert.Equal((88, 38, 38), Draw(new() { Texture = texture, IsSelfLit = true }, new([], [0.25f])));
+        // Ściana niewidoczna i ściana, którą kość wyniosła poza obraz.
         Assert.Equal((51, 51, 51), Draw(new() { Texture = texture }, new([], [0])));
         Assert.Equal((51, 51, 51), Draw(new() { Texture = texture }, new([Matrix4x4.CreateTranslation(50, 0, 0)], [1])));
 
