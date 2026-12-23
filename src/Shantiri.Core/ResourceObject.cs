@@ -4,7 +4,11 @@ namespace Shantiri.Core;
 /// <param name="Type">Typ z pliku, na przykład Character albo Model.</param>
 /// <param name="Id">Identyfikator obiektu zapisanego w środku innego, w pozostałych null.</param>
 /// <param name="Fields">Tylko pola zapisane w pliku. Pozostałym gra daje wartości domyślne.</param>
-public sealed record ResourceObject(string Type, ResourceKind Kind, string? Id, IReadOnlyList<ResourceField> Fields);
+public sealed record ResourceObject(string Type, ResourceKind Kind, string? Id, IReadOnlyList<ResourceField> Fields)
+{
+    /// <summary>Plik z danymi tego obiektu, na przykład DDS tekstury albo BIN siatki. Null, gdy obiekt go nie ma albo brakuje go w grze.</summary>
+    public ResourceFile? ContentFile => Fields.FirstOrDefault(item => item.Name is "DestName" or "uid")?.Link?.File;
+}
 
 /// <param name="Name">Nazwa pola. Elementy tablic nazywają się Item.</param>
 /// <param name="Text">Wartość, a przy odwołaniu ścieżka. Puste, gdy pole ma podpola albo obiekt.</param>

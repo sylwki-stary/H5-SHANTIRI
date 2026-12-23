@@ -14,7 +14,7 @@ public sealed class AssetsModule : IShantiriModule
     [
         new("Przeglądanie archiwów i modów", "3a", IsReady: true),
         new("Powiązania między plikami", "3b", IsReady: true),
-        new("Tekstury i dane modeli", "3c"),
+        new("Tekstury i dane modeli", "3c", IsReady: true),
         new("Składanie obiektów i zapis moda", "5"),
     ];
 }

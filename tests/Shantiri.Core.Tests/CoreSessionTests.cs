@@ -178,6 +178,8 @@ public sealed class CoreSessionTests : IDisposable
         public Stream Open(ResourceFile file, ResourceVersion version) => throw new NotSupportedException();
         public ResourceFile? GetFile(string path) => null;
         public ResourceObject ReadObject(ResourceFile file, string? id) => throw new NotSupportedException();
+        public ResourceContent? ReadContent(ResourceFile file, int textureSize) => null;
+        public ResourceFile? FindTexture(ResourceObject source) => null;
         public Func<IResourceLibrary>? CreateLinks { get; init; }
         public IResourceLibrary WithLinks(CancellationToken cancellation) => CreateLinks?.Invoke() ?? this;
         public bool HasLinks => false;

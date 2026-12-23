@@ -57,13 +57,15 @@ internal static class ResourceText
         _ => $"{bytes / 1048576.0:N1} MB",
     };
 
-    public static string Files(int count) => $"{count:N0} {Plural(count, "plik", "pliki", "plików")}";
+    public static string Files(int count) => Count(count, "plik", "pliki", "plików");
 
-    public static string Folders(int count) => $"{count:N0} {Plural(count, "folder", "foldery", "folderów")}";
+    public static string Folders(int count) => Count(count, "folder", "foldery", "folderów");
 
     /// <summary>Biernik: "Używa go 1 plik", "Używają go 3 pliki".</summary>
     public static string Users(int count) =>
         $"{(count % 10 is >= 2 and <= 4 && count % 100 is < 12 or > 14 ? "Używają" : "Używa")} go {Files(count)}";
+
+    public static string Count(int count, string one, string few, string many) => $"{count:N0} {Plural(count, one, few, many)}";
 
     private static string Plural(int count, string one, string few, string many) =>
         count == 1 ? one : count % 10 is >= 2 and <= 4 && count % 100 is < 12 or > 14 ? few : many;

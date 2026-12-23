@@ -1,4 +1,4 @@
-<!-- Układ z makiety. Podgląd 3D i animacje wypełnia etap 4 z docs/PLAN.md. -->
+<!-- Układ z makiety. Podgląd modelu i animacje wypełnia etap 4 z docs/PLAN.md. -->
 <UserControl x:Class="Shantiri.GUI.Views.ObjectView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
@@ -56,8 +56,26 @@
         <RowDefinition Height="4" />
         <RowDefinition Height="196" MinHeight="120" />
       </Grid.RowDefinitions>
-      <HeaderedContentControl Header="Podgląd 3D" Style="{DynamicResource Panel}" Background="{DynamicResource FrameBackground}">
-        <TextBlock Text="Obiekt wybrany w zasobach. Etap 4a." Style="{DynamicResource Secondary}" />
+      <HeaderedContentControl Header="{Binding PreviewTitle}" Style="{DynamicResource Panel}" Background="{DynamicResource FrameBackground}">
+        <Grid>
+          <TextBlock Text="Obiekt wybrany w zasobach. Etap 4a.">
+            <TextBlock.Style>
+              <Style TargetType="TextBlock" BasedOn="{StaticResource Secondary}">
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding HasImage}" Value="True">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                  </DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </TextBlock.Style>
+          </TextBlock>
+          <DockPanel Visibility="{Binding HasImage, Converter={StaticResource ShowWhen}}">
+            <CheckBox DockPanel.Dock="Bottom" Content="Przezroczystość" IsChecked="{Binding ShowsAlpha}" Margin="0,8,0,0"
+                      ToolTip="Pokazuje kanał alfa jako przezroczystość. W teksturach modeli kanał ten często znaczy coś innego." />
+            <Image Source="{Binding Image}" StretchDirection="DownOnly" RenderOptions.BitmapScalingMode="HighQuality"
+                   AutomationProperties.Name="Tekstura" />
+          </DockPanel>
+        </Grid>
       </HeaderedContentControl>
       <GridSplitter Grid.Row="1" />
       <HeaderedContentControl Grid.Row="2" Header="Animacje i odtwarzanie" Style="{DynamicResource Panel}">
@@ -81,12 +99,13 @@
           <TextBlock Text="{Binding Kind}" Style="{StaticResource OptionalText}" />
           <TextBlock Text="{Binding Type}" Style="{StaticResource OptionalText}" />
           <TextBlock Text="{Binding Path}" Style="{StaticResource OptionalText}" />
+          <TextBlock Text="{Binding Facts}" Style="{StaticResource OptionalText}" Margin="0,8,0,0" />
           <TextBlock x:Name="Warning" Text="{Binding Warning}" Style="{StaticResource OptionalText}"
                      Foreground="{DynamicResource WarningText}" Margin="0,8,0,0" />
           <Button Content="Pokaż w zasobach" HorizontalAlignment="Left" Margin="0,8,0,0" Click="ShowInAssets"
                   Visibility="{Binding CanShow, Converter={StaticResource ShowWhen}}" />
         </StackPanel>
-        <!-- Tylko pola zapisane w pliku. -->
+        <!-- Tylko pola zapisane w pliku, a pod nimi zawartość plików z danymi. -->
         <ListView ItemsSource="{Binding Rows}" SelectionMode="Single" AutomationProperties.Name="Pola">
           <ListView.View>
             <GridView AllowsColumnReorder="False">

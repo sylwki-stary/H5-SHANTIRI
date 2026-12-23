@@ -1,3 +1,4 @@
+using Shantiri.Assets.Content;
 using Shantiri.Assets.Database;
 using Shantiri.Core;
 
@@ -111,6 +112,47 @@ internal sealed class ResourceLibrary : IResourceLibrary
     {
         using var stream = Open(file, file.Winner);
         return new ObjectReader(GetFile).Read(file, stream, id);
+    }
+
+    public ResourceContent? ReadContent(ResourceFile file, int textureSize)
+    {
+        Func<byte[], ResourceContent>? read = file.Extension == ".dds" ? bytes => DdsReader.Read(bytes, textureSize)
+            : IsInside(file.Folder, "bin/Geometries") ? GeometryReader.Read
+            : IsInside(file.Folder, "bin/Skeletons") ? GrannyReader.ReadSkeleton
+            : IsInside(file.Folder, "bin/Animations") ? GrannyReader.ReadClip
+            : null;
+        if (read is null)
+            return null;
+
+        using var stream = Open(file, file.Winner);
+        var bytes = new byte[stream.Length];
+        stream.ReadExactly(bytes);
+        try
+        {
+            return read(bytes);
+        }
+        catch (Exception e) when (e is ArgumentException or IndexOutOfRangeException or OverflowException)
+        {
+            throw new InvalidDataException("Plik jest ucięty albo uszkodzony.", e);
+        }
+    }
+
+    public ResourceFile? FindTexture(ResourceObject source)
+    {
+        // Materiał wskazuje teksturę, a ona plik DDS. Granica chroni przed odwołaniami w kółko.
+        for (var step = 0; step < 4; step++)
+        {
+            if (source.ContentFile is { Extension: ".dds" } found)
+                return found;
+            var field = source.Fields.FirstOrDefault(field => field.Name == "Texture");
+            if (field?.Object is { } inline)
+                source = inline;
+            else if (field?.Link is { IsMissing: false, File: { Extension: ".xdb" } file } link)
+                source = ReadObject(file, link.ObjectId);
+            else
+                return null;
+        }
+        return null;
     }
 
     public IResourceLibrary WithLinks(CancellationToken cancellation) => new ResourceLibrary(this, LinkIndex.Create(this, cancellation));
