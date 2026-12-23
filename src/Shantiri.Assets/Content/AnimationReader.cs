@@ -43,7 +43,7 @@ internal sealed class AnimationReader(ResourceLibrary library)
         }
     }
 
-    public AnimationContent Read(ModelAnimation animation)
+    public AnimationContent Read(ModelAnimation animation, IReadOnlyList<EffectPart>? parts = null)
     {
         if (library.ReadObject(animation.Field) is not { } source)
             throw new InvalidDataException("Gra nie ma tej animacji.");
@@ -55,7 +55,7 @@ internal sealed class AnimationReader(ResourceLibrary library)
             .. source.Find("SpeedLineMaterial") is { Link: not null } or { Object: not null } ? ["smug ruchu"] : (string[])[],
         ];
         var effects = new EffectReader(library);
-        var effect = effects.Read(source.Find("Effect"));
+        var effect = parts is null ? effects.Read(source.Find("Effect")) : effects.Read(parts);
         var clip = library.Read(file, GrannyReader.ReadClip);
         var speed = source.Number("SpeedFactor", 1);
         // W grze taki efekt gra dalej razem z następną animacją.

@@ -31,7 +31,8 @@ Adresy plików odnoszą się do `docs` w H5-Render.
 - **Efekt jest zestawem klocków.** Plik `SEffect` ma trzy listy: cząsteczki, światła i modele (`engine/13-effects.md`). Kilka efektów można więc połączyć, zbierając ich elementy w jednym nowym pliku.
 - **Element może trzymać się kości.** Wskazuje ją nazwa w `GlueToNamedBone`. Gdy kości nie ma, gra używa korzenia szkieletu, więc projektant musi ostrzegać (`pseudocode/attachments.md`).
 - **Efekt jednostki należy do klipu animacji** (`BasicSkelAnim.Effect`). Stały efekt trzeba podpiąć do każdego klipu, w którym ma być widoczny.
-- **Model w efekcie potrzebuje animacji.** Bez niej gra odrzuca cały efekt.
+- **Model w efekcie ma własną animację.** Gdy gra nie potrafi jej uruchomić, odrzuca cały efekt. Model bez wpisanej animacji stoi nieruchomo i efektu nie psuje (`engine/13a-effect-functions.md`).
+- **Światło trzyma się tylko kości z numerem.** Nie ma pola z nazwą, więc działa tylko z kośćmi `Effect1`, `Effect2` i dalszymi.
 - **Ruch cząsteczek jest nagrany w pliku BIN.** Projektant może go użyć ponownie, przesunąć, obrócić, przeskalować i zmienić prędkość. Tworzenie nowego ruchu jest osobnym tematem.
 - **Gra czyta mody z `UserMODs/*.h5u`.** To zwykłe archiwa ZIP (`engine/02-files.md`).
 

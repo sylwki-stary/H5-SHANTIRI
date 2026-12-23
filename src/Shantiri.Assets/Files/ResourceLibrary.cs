@@ -129,7 +129,9 @@ internal sealed class ResourceLibrary : IResourceLibrary
 
     public IReadOnlyList<ModelAnimation> FindAnimations(ResourceFile file, ResourceObject source) => new AnimationReader(this).Find(file, source);
 
-    public AnimationContent ReadAnimation(ModelAnimation animation) => new AnimationReader(this).Read(animation);
+    public AnimationContent ReadAnimation(ModelAnimation animation, IReadOnlyList<EffectPart>? parts) => new AnimationReader(this).Read(animation, parts);
+
+    public EffectBlocks? ReadEffect(ResourceObject source, string name) => new EffectReader(this).ReadBlocks(source, name);
 
     public SceneLight ReadLight(ResourceFile file) => LightReader.Read(file.Name, ReadObject(file));
 

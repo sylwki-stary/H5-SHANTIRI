@@ -181,7 +181,8 @@ public sealed class CoreSessionTests : IDisposable
         public ResourceObject? ReadObject(ResourceField? field) => null;
         public ModelContent? ReadModel(ResourceFile file, ResourceObject source) => null;
         public IReadOnlyList<ModelAnimation> FindAnimations(ResourceFile file, ResourceObject source) => [];
-        public AnimationContent ReadAnimation(ModelAnimation animation) => throw new NotSupportedException();
+        public AnimationContent ReadAnimation(ModelAnimation animation, IReadOnlyList<EffectPart>? parts) => throw new NotSupportedException();
+        public EffectBlocks? ReadEffect(ResourceObject source, string name) => throw new NotSupportedException();
         public SceneLight ReadLight(ResourceFile file) => SceneLight.Default;
         public ResourceContent? ReadContent(ResourceFile file, int textureSize) => null;
         public ResourceFile? FindTexture(ResourceObject source) => null;

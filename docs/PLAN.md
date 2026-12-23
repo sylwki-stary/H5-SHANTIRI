@@ -12,7 +12,9 @@ Kolejność ustalił właściciel 23 grudnia 2026. Każdy etap zaczyna się na j
 | 4a. Model nieruchomy | siatka, materiały i światło | podgląd 3D obiektu wybranego w przeglądarce |
 | 4b. Animacje | lista animacji obiektu, odtwarzanie, pauza, przewijanie, pętla i prędkość | wybrana animacja działa w podglądzie 3D |
 | 4c. Efekty | cząsteczki i światła razem z animacją | efekt animacji widać w podglądzie 3D |
-| 5. Projektant i edycja | składanie obiektów, zapis kopii i moda | gra wczytuje złożony obiekt |
+| 5a. Składanie | klocki z gry, łączenie efektów i ustawienia klocka, na razie tylko w podglądzie | złożony obiekt gra w podglądzie 3D |
+| 5b. Zapis | kopie zmienionych plików i mod `.h5u` | gra wczytuje złożony obiekt |
+| 5c. Modele w efektach | podgląd modeli, które są częścią efektu | dołożony model widać w podglądzie i w grze |
 
 Teren i całe sceny są na później, bez ustalonego etapu.
 
@@ -22,5 +24,5 @@ Teren i całe sceny są na później, bez ustalonego etapu.
 - **Kolory i style tylko z `Themes`**, już od pierwszego okna. Wartości kolorów nie wpisuje się w `GUI`.
 - **Najpierw motyw ciemny.** Jasny można dodać później bez zmiany okien.
 - **Assets i przeglądarka rosną razem.** Każdy krok etapu 3 daje coś, co widać w programie.
-- **Do etapu 5 program tylko czyta pliki.**
+- **Do etapu 5b program tylko czyta pliki.** Potem zapisuje wyłącznie nowy mod.
 - **Wierność sprawdza się na plikach gry właściciela**, osobnym testem na jego dysku. Testy w repozytorium używają danych utworzonych w kodzie.

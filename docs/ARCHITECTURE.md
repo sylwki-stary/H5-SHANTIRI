@@ -93,6 +93,8 @@ Mniejsze tematy są folderami w module, na przykład `Render/Lighting`, a nie os
 
 [Projektant](PURPOSE.md) nie ma osobnego projektu. Opis składanego obiektu jest w `Core`, okna w `GUI`, podgląd w `Render`, a zapis kopii i moda w `Assets`.
 
+Składany obiekt opisuje niezmienny `ObjectDesign`. Każda zmiana tworzy nowy opis, dlatego cofanie to powrót do poprzedniego. Efekty rozkłada na klocki `Assets`, a podgląd dostaje klocki zamiast efektu z gry. Zmiana klocka nie przerywa animacji.
+
 Kolejność prac jest w [PLAN.md](PLAN.md).
 
 ## Technologia

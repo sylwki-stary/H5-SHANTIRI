@@ -6,7 +6,11 @@ namespace Shantiri.Core;
 /// <param name="Name">Nazwa, pod którą zna ją gra, na przykład idle00, albo nazwa pliku.</param>
 /// <param name="Source">Skąd obiekt ją bierze, na przykład zestaw areny.</param>
 /// <param name="Field">Pole, które prowadzi do obiektu BasicSkelAnim.</param>
-public sealed record ModelAnimation(string Name, string Source, ResourceField Field);
+public sealed record ModelAnimation(string Name, string Source, ResourceField Field)
+{
+    /// <summary>Odróżnia animacje jednego obiektu. Dwie nazwy tej samej animacji mają ten sam klucz.</summary>
+    public string Key => Field.Link is { } link ? $"{link.Path}#{link.ObjectId}" : $"#{Field.Object?.Id}";
+}
 
 /// <param name="SpeedFactor">O ile gra przyspiesza klip.</param>
 /// <param name="MovementSpeed">O ile jednostek na sekundę klip przesuwa model do przodu. Zero, gdy klip gra w miejscu.</param>

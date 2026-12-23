@@ -37,8 +37,12 @@ internal sealed class AnimationPlayer(IAnimator? animator) : INotifyPropertyChan
     private PlaybackClock _clock = new();
     private long _lastTick;
     private bool _isTicking;
+    private int _load;
 
     public event PropertyChangedEventHandler? PropertyChanged;
+
+    /// <summary>Podaje klocki, które mają grać zamiast efektu z gry. Null, gdy gra efekt z gry.</summary>
+    public Func<ModelAnimation, IReadOnlyList<EffectPart>>? FindParts { get; init; }
 
     public IReadOnlyList<AnimationChoice> Choices { get; private set; } = [];
     public bool HasChoices => Choices.Count > 1;
@@ -139,6 +143,17 @@ internal sealed class AnimationPlayer(IAnimator? animator) : INotifyPropertyChan
     public void SelectFile(string path) =>
         Selected = Choices.FirstOrDefault(choice => string.Equals(choice.Path, path, StringComparison.OrdinalIgnoreCase)) ?? Selected;
 
+    /// <summary>Zaznacza animację o tym kluczu, jeśli jest na liście.</summary>
+    public void SelectKey(string key) =>
+        Selected = Choices.FirstOrDefault(choice => string.Equals(choice.Animation?.Key, key, StringComparison.OrdinalIgnoreCase)) ?? Selected;
+
+    /// <summary>Czyta wybraną animację jeszcze raz, bo zmieniły się jej klocki. Odtwarzanie idzie dalej od tego samego miejsca.</summary>
+    public void Refresh()
+    {
+        if (Selected is { } choice)
+            Load(choice, keepsPlace: _content is not null);
+    }
+
     public void TogglePlaying()
     {
         // Po dojściu do końca bez pętli odtwarzanie zaczyna się od nowa.
@@ -147,30 +162,37 @@ internal sealed class AnimationPlayer(IAnimator? animator) : INotifyPropertyChan
         SetPlaying(!IsPlaying && CanPlay);
     }
 
-    private async void Load(AnimationChoice choice)
+    private async void Load(AnimationChoice choice, bool keepsPlace = false)
     {
-        (_content, _clock, Pose, Facts, Problem) = (null, new(), null, "", "");
-        SetPlaying(false);
-        PropertyChanged?.Invoke(this, new(null));
+        var load = ++_load;
+        if (!keepsPlace)
+        {
+            (_content, _clock, Pose, Facts, Problem) = (null, new(), null, "", "");
+            SetPlaying(false);
+            PropertyChanged?.Invoke(this, new(null));
+        }
         if (choice.Animation is not { } animation || _library is not { } library || _model is not { } model)
             return;
 
         AnimationContent? content = null;
         var problem = "";
+        var parts = FindParts?.Invoke(animation);
         try
         {
-            content = await Task.Run(() => library.ReadAnimation(animation));
+            content = await Task.Run(() => library.ReadAnimation(animation, parts));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             problem = $"Nie da się odtworzyć animacji {choice.Name}. {e.Message}";
         }
-        if (choice != Selected || model != _model)
-            return; // W tym czasie wybrano co innego.
+        if (load != _load)
+            return; // W tym czasie wybrano co innego albo znowu zmieniono klocki.
 
+        _content = content;
         if (content is not null)
         {
-            (_content, _clock) = (content, new() { Duration = content.Clip.Duration, IsLooped = IsLooped });
+            if (!keepsPlace)
+                _clock = new() { Duration = content.Clip.Duration, IsLooped = IsLooped };
             SetClockSpeed();
             Facts = string.Join('\n',
             [
@@ -182,7 +204,8 @@ internal sealed class AnimationPlayer(IAnimator? animator) : INotifyPropertyChan
         }
         Problem = problem;
         ShowTime();
-        SetPlaying(content is not null);
+        if (!keepsPlace || content is null)
+            SetPlaying(content is not null);
         PropertyChanged?.Invoke(this, new(null));
     }
 

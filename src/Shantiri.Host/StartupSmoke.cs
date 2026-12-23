@@ -19,6 +19,7 @@ namespace Shantiri.Host;
 internal static class StartupSmoke
 {
     private const string TestObject = "Units/Test.(Model).xdb";
+    private const string TestBlock = "Effects/Test.(ParticleInstance).xdb";
     private const string TestTexture = "Units/test.dds";
     private const string TestGeometry = "bin/Geometries/00000000-0000-0000-0000-000000000001";
     private const string TestClip = "bin/animations/00000000-0000-0000-0000-000000000002";
@@ -55,6 +56,12 @@ internal static class StartupSmoke
                   </Materials>
                 </Model>
                 """);
+            Add(TestBlock, """
+                <ParticleInstance>
+                  <Particle href="#n:inline(Particle)" id="p"><Particle><uid>00000000-0000-0000-0000-000000000003</uid></Particle></Particle>
+                  <Textures><Item href="#n:inline(Texture)" id="t"><Texture><DestName href="/Units/test.dds"/></Texture></Item></Textures>
+                </ParticleInstance>
+                """);
             AddBytes(TestTexture, CreateTexture());
             AddBytes(TestGeometry, CreateGeometry());
             AddBytes(TestClip, CreateClip());
@@ -88,7 +95,7 @@ internal static class StartupSmoke
                 await VisitAllViews(window);
                 session.SetGameFolder(game);
                 await session.LibraryLoading;
-                if (session.Library is not { Files.Count: 6, HasLinks: true } library || library.GetMissing(library.GetFile(TestObject)!).Count != 1)
+                if (session.Library is not { Files.Count: 7, HasLinks: true } library || library.GetMissing(library.GetFile(TestObject)!).Count != 1)
                     errors.WriteLine("Nie odczytano archiwum utworzonego na próbę.");
                 await VisitAllViews(window);
                 foreach (var (view, path) in new[]
@@ -102,6 +109,9 @@ internal static class StartupSmoke
                         await CheckAnimation(window, errors);
                     }
                 }
+                await CheckDesigner(window, errors);
+                window.Shell.Navigate(ViewIds.Assets);
+                await Task.Delay(200);
                 var tiles = Find<ToggleButton>(window).First(button => button.Name == "TilesToggle");
                 tiles.IsChecked = true;
                 tiles.RaiseEvent(new(ButtonBase.ClickEvent));
@@ -151,6 +161,29 @@ internal static class StartupSmoke
             errors.WriteLine("Animacja się nie odtwarza.");
         if (Find<ModelViewport>(window).FirstOrDefault() is not { Pose.Sprites.Count: 1, HasImage: true })
             errors.WriteLine("Podgląd nie pokazuje efektu animacji.");
+    }
+
+    /// <summary>Otwiera obiekt, dodaje klocek do animacji, która ma już efekt, i łączy oba.</summary>
+    private static async Task CheckDesigner(MainWindow window, StringWriter errors)
+    {
+        window.Shell.Show(ViewIds.Designer, TestObject);
+        await Task.Delay(1000);
+        window.Shell.Show(ViewIds.Designer, TestBlock);
+        await Task.Delay(1000);
+        if (Find<TreeView>(window).FirstOrDefault(tree => tree.Name == "Tree") is not { Items.Count: 2 } tree)
+        {
+            errors.WriteLine("Projektant nie dodał klocka do obiektu.");
+            return;
+        }
+        if (Find<Button>(window).FirstOrDefault(button => button.Content is "Połącz w jeden") is not { } merge)
+        {
+            errors.WriteLine("Projektant nie zgłasza dwóch efektów jednej animacji.");
+            return;
+        }
+        merge.RaiseEvent(new(ButtonBase.ClickEvent));
+        await Task.Delay(1000);
+        if (tree.Items.Count != 1 || Find<ModelViewport>(window).FirstOrDefault() is not { Pose.Sprites.Count: 2, HasImage: true })
+            errors.WriteLine("Podgląd projektanta nie pokazuje połączonych efektów.");
     }
 
     /// <summary>Plik Granny z minutowym klipem bez ruchu kości, w jednej niespakowanej sekcji.</summary>

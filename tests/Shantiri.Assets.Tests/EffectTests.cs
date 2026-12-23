@@ -90,7 +90,7 @@ public sealed class EffectTests : IDisposable
                 <Item href="#n:inline(ParticleInstance)" id="a"><ParticleInstance><Particle href="brak.xdb#xpointer(/Particle)"/></ParticleInstance></Item>
               </Instances>
               <Lights><Item href="/brak.xdb#xpointer(/LightInstance)"/></Lights>
-              <Models><Item href="/brak.xdb#xpointer(/ModelInstance)"/></Models>
+              <Models><Item href="/inny.xdb#xpointer(/ModelInstance)"/></Models>
             </Effect>
             """);
 
@@ -100,6 +100,42 @@ public sealed class EffectTests : IDisposable
         Assert.Equal(3, problems.Count);
         Assert.Contains("Nie odczytano cząsteczek efektu: brak.xdb.", problems);
         Assert.Equal((null, 1), (Read("brak.xdb").Effect, Read("brak.xdb").Problems.Count));
+    }
+
+    [Fact]
+    public void Effect_is_split_into_blocks_that_can_be_changed()
+    {
+        _game.AddLoose(ParticleFile, CreateParticles());
+        AddText("particle.xdb", "<Particle><uid>00000000-0000-0000-0000-000000000003</uid></Particle>");
+        AddText("Head.(ParticleInstance).xdb", """
+            <ParticleInstance><Particle href="particle.xdb#xpointer(/Particle)"/><GlueToNamedBone>Head</GlueToNamedBone><Speed>2</Speed><Offset>1</Offset></ParticleInstance>
+            """);
+        AddText("Fire.(Effect).xdb", """
+            <Effect>
+              <Instances><Item href="Head.(ParticleInstance).xdb#xpointer(/ParticleInstance)"/><Item/></Instances>
+              <Lights><Item href="#n:inline(LightInstance)" id="a"><LightInstance><GlueToBone>2</GlueToBone></LightInstance></Item><Item href="/brak.xdb#xpointer(/LightInstance)"/></Lights>
+              <Models><Item href="#n:inline(ModelInstance)" id="b"><ModelInstance><Scale>3</Scale></ModelInstance></Item></Models>
+            </Effect>
+            """);
+        AddText("animation.xdb", "<BasicSkelAnim><Effect href=\"Fire.(Effect).xdb#xpointer(/Effect)\"/></BasicSkelAnim>");
+        var library = _game.Load();
+
+        var blocks = library.ReadEffect(library.ReadObject(library.GetFile("animation.xdb")!), "idle00")!;
+
+        Assert.Equal("Fire", blocks.Name);
+        Assert.Equal([(EffectPartKind.Particles, "Head", "Head", 1f, 2f), (EffectPartKind.Light, "Światło 1", "Effect2", 1f, 1f), (EffectPartKind.Model, "Model 1", "", 3f, 1f)],
+            blocks.Parts.Select(part => (part.Kind, part.Name, part.Place.Bone, part.Place.Scale, part.Speed)));
+        Assert.Equal(["Nie odczytano części efektu: brak.xdb."], blocks.Problems);
+        var single = library.ReadEffect(library.ReadObject(library.GetFile("Head.(ParticleInstance).xdb")!), "Head")!;
+        Assert.Equal("Head", Assert.Single(single.Parts).Place.Bone);
+        Assert.Null(library.ReadEffect(library.ReadObject(library.GetFile("particle.xdb")!), "x"));
+
+        // Zmieniony klocek gra z nowymi ustawieniami, a reszta pochodzi z pliku.
+        var changed = blocks.Parts[0] with { Speed = 0.5f, Place = blocks.Parts[0].Place with { Bone = "", Position = new(1, 2, 3) } };
+        var effect = new EffectReader((ResourceLibrary)library).Read([changed, changed])!;
+        Assert.Equal(2, effect.Emitters.Count);
+        Assert.Equal((new Vector3(1, 2, 3), "", new EffectTiming(0.5f, 1, 0, 1)), (effect.Emitters[0].Place.Position, effect.Emitters[0].Place.Bone, effect.Emitters[0].Timing));
+        Assert.Null(new EffectReader((ResourceLibrary)library).Read([]));
     }
 
     private (EffectContent? Effect, IReadOnlyList<string> Problems) Read(string path)
