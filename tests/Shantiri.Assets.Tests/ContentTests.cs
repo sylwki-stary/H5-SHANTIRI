@@ -77,7 +77,7 @@ public sealed class ContentTests
             .. Vector(2, 2, [.. Floats(1, 2, 3), .. Floats(-1, 5, 0)]),
             // UV 1 i -0,5, druga para 0,5 i 0, normalna wzdłuż Y: bajty z, y, x.
             .. Vector(3, 3, [.. new byte[20], 0, 8, 0, 0xFC, 0, 4, 0, 0, 128, 255, 128, 0, .. new byte[8], .. new byte[20]]),
-            .. Vector(4, 2, new byte[48]),
+            .. Vector(4, 2, [.. new byte[24], .. Floats(0.75f, 0.25f, 0, 0), 191, 64, 0, 0, 5, 7, 0, 0]),
             .. Vector(5, 3, [0, 0, 1, 0, 0, 0]),
             .. Vector(7, 1, [0, 0, 1, 0, 2, 0]),
             .. Block(8, [.. Block(2, [1, 0, 0, 0]), .. Block(1, [.. Block(2, [0xD, 0, 0, 0]), .. Vector(3, 3, [.. new byte[4], 1, 2, 3, 4, .. new byte[4]])])])]);
@@ -88,7 +88,8 @@ public sealed class ContentTests
         Assert.Equal([1, 2], geometry.Meshes.Select(mesh => mesh.Parts.Count));
         Assert.Equal((new Vector3(-1, 2, 0), new Vector3(1, 5, 3)), (geometry.Min, geometry.Max));
         var first = geometry.Meshes[0].Parts[0];
-        Assert.True(first.IsSkinned);
+        // Wierzchołek 1 ma drugie położenie, a z nim jego kości.
+        Assert.Equal([default, new(new(0.75f, 0.25f, 0, 0), 191 | 64 << 8, 5 | 7 << 8), default], first.Skin);
         Assert.Equal([0, 1, 2], first.Indices);
         Assert.Equal(new(new(-1, 5, 0), Vector3.UnitY, new(1, -0.5f), new(0.5f, 0), 0x04030201), first.Vertices[1]);
     }
@@ -117,10 +118,17 @@ public sealed class ContentTests
         file.Link(0x114, 0x120).Text(0x120, 0x180, "Imp").Int(0x124, 2).Link(0x128, 0x200);
         file.Text(0x200, 0x190, "Root").Int(0x204, -1).Text(0x29C, 0x1A0, "Head").Int(0x2A0, 0);
 
+        // Druga kość ma położenie, obrót i skalę, a pierwsza tylko obrót. Jej skala bez bitu 4 się nie liczy.
+        file.Int(0x208, 2).Float(0x224, 1).Float(0x228, 9);
+        file.Int(0x2A4, 7).Floats(0x2A8, 1, 2, 3, 0, 0, 0, 1, 1, 2, 3, 4, 5, 6, 7, 8, 9).Float(0x2E8, 5);
+
         var skeleton = GrannyReader.ReadSkeleton(file.ToArray());
 
         Assert.Equal("Imp", skeleton.Name);
-        Assert.Equal([new("Root", -1), new("Head", 0)], skeleton.Bones);
+        Assert.Equal([("Root", -1), ("Head", 0)], skeleton.Bones.Select(bone => (bone.Name, bone.Parent)));
+        Assert.Equal(new(Vector3.Zero, Quaternion.Identity, Matrix4x4.Identity), skeleton.Bones[0].Rest);
+        Assert.Equal(new(new(1, 2, 3), Quaternion.Identity, new(1, 4, 7, 0, 2, 5, 8, 0, 3, 6, 9, 0, 0, 0, 0, 1)), skeleton.Bones[1].Rest);
+        Assert.Equal(5, skeleton.Bones[1].InverseBind.M11);
         Assert.Throws<InvalidDataException>(() => GrannyReader.ReadSkeleton(file.Int(0x2A0, 2).ToArray()));
     }
 
@@ -130,14 +138,25 @@ public sealed class ContentTests
         var file = new GrannyFile();
         file.Int(0x4C, 1).Link(0x50, 0x100).Link(0x100, 0x110);
         file.Text(0x110, 0x180, "attack").Float(0x114, 1.5f).Float(0x118, 0.04f).Int(0x120, 1).Link(0x124, 0x130).Link(0x130, 0x140);
-        file.Int(0x14C, 7).Int(0x15C, 1).Link(0x160, 0x170).Int(0x174, 1).Link(0x178, 0x1A0);
+        file.Int(0x144, 1).Link(0x148, 0x240).Int(0x14C, 1).Link(0x150, 0x200).Int(0x15C, 1).Link(0x160, 0x170).Int(0x174, 1).Link(0x178, 0x1A0);
         file.Float(0x1A0, 0.5f).Text(0x1A4, 0x190, "hit");
+        // Kość z krzywą położenia stopnia 1 i jedna liczba stała.
+        file.Text(0x200, 0x1B0, "Head").Int(0x204, 1).Int(0x208, 2).Link(0x20C, 0x280).Int(0x210, 6).Link(0x214, 0x290);
+        file.Floats(0x280, 0, 1.5f).Floats(0x290, 1, 2, 3, 4, 5, 6);
+        file.Text(0x240, 0x1C0, "Flag.Transparency").Int(0x24C, 1).Link(0x250, 0x280).Int(0x254, 1).Link(0x258, 0x290);
 
         var clip = GrannyReader.ReadClip(file.ToArray());
 
-        Assert.Equal(("attack", 1.5f, 0.04f, 7), (clip.Name, clip.Duration, clip.TimeStep, clip.Tracks));
+        Assert.Equal(("attack", 1.5f, 0.04f), (clip.Name, clip.Duration, clip.TimeStep));
+        var track = Assert.Single(clip.Tracks);
+        Assert.Equal(("Head", 1), (track.Bone, track.Position.Degree));
+        Assert.Equal([0, 1.5f], track.Position.Knots);
+        Assert.Equal([1, 2, 3, 4, 5, 6], track.Position.Points);
+        Assert.Empty(track.Rotation.Points);
+        Assert.Equal(("Flag.Transparency", 1f), (Assert.Single(clip.Numbers).Name, clip.Numbers[0].Curve.Points[0]));
         Assert.Equal([new(0.5f, "hit")], clip.Markers);
         Assert.Throws<InvalidDataException>(() => GrannyReader.ReadSkeleton(file.ToArray()));
+        Assert.Throws<InvalidDataException>(() => GrannyReader.ReadClip(file.Int(0x210, 5).ToArray()));
     }
 
     // Strumień i wynik utworzył modelem z badań skrypt research/reproduction/rn22a.py w H5-Render. To losowe dane, nie plik gry.
@@ -227,6 +246,13 @@ public sealed class ContentTests
         }
 
         public GrannyFile Float(int at, float value) => Int(at, BitConverter.SingleToInt32Bits(value));
+
+        public GrannyFile Floats(int at, params float[] values)
+        {
+            foreach (var (index, value) in values.Index())
+                Float(at + index * 4, value);
+            return this;
+        }
 
         public GrannyFile Link(int at, int target)
         {

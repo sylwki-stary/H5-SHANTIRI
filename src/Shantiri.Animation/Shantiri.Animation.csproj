@@ -4,5 +4,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Shantiri.Core/Shantiri.Core.csproj" />
+    <InternalsVisibleTo Include="Shantiri.Animation.Tests" />
   </ItemGroup>
 </Project>

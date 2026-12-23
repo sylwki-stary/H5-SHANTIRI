@@ -97,6 +97,11 @@ internal sealed class PartNode : INotifyPropertyChanged
     /// <param name="root">Wynik <see cref="ReadAsync"/>.</param>
     public ModelContent? ReadModel(ResourceObject? root) => root is null || _library is null ? null : _library.ReadModel(File!, root);
 
+    /// <summary>Animacje, które da się odtworzyć na modelu tej części. Czyta pliki, więc wołaj poza wątkiem okna.</summary>
+    /// <param name="root">Wynik <see cref="ReadAsync"/>.</param>
+    public IReadOnlyList<ModelAnimation> FindAnimations(ResourceObject? root) =>
+        root is null || _library is null ? [] : _library.FindAnimations(File!, root);
+
     private async void LoadChildren()
     {
         _isLoaded = true;
@@ -207,10 +212,13 @@ internal sealed class ObjectModel : INotifyPropertyChanged
     private IResourceLibrary? _library;
     private string? _path;
     private ModelContent? _rootModel;
+    private IReadOnlyList<ModelAnimation> _rootAnimations = [];
+    private AnimationChoice? _wantedAnimation;
 
     public ObjectModel(CoreSession session)
     {
         _session = session;
+        Player = new(session.Animator);
         session.PropertyChanged += (_, _) =>
         {
             // Nowy spis zna dokładniejsze rodzaje plików, a po odświeżeniu gry także inną zawartość.
@@ -234,6 +242,7 @@ internal sealed class ObjectModel : INotifyPropertyChanged
     public bool HasModel => Model is not null && !HasImage;
     public string ModelProblems => Model is null ? "" : string.Join('\n', Model.Problems);
     public IModelRenderer? Renderer => _session.Renderer;
+    public AnimationPlayer Player { get; }
 
     /// <summary>Dlaczego nie ma czego pokazać.</summary>
     public string PreviewNote { get; private set; } = "";
@@ -276,13 +285,16 @@ internal sealed class ObjectModel : INotifyPropertyChanged
     {
         if (_library != _session.Library)
             FindLights(_session.Library);
+        // Nowy spis otwiera ten sam obiekt ponownie. Wybrana animacja ma wtedy grać dalej.
+        _wantedAnimation = path == _path ? Player.Selected : null;
         (_library, _path) = (_session.Library, path);
         var file = path is null ? null : _library?.GetFile(path);
         EmptyText = path is null ? "Wybierz w zasobach plik, na przykład postać, model albo teksturę, i otwórz go."
             : _session.IsLibraryLoading ? "Wczytywanie spisu plików…"
             : $"Gra nie ma już pliku {path}.";
         Roots = file is null ? [] : [new(_library!, file) { IsExpanded = true, IsSelected = true }];
-        (Details, Model, _rootModel, HasImage) = (null, null, null, false);
+        (Details, Model, _rootModel, _rootAnimations, HasImage) = (null, null, null, [], false);
+        Player.Show(_library, null, [], null);
         PreviewNote = IsEmpty ? "Tu pojawi się model otwartego obiektu." : "Wczytywanie…";
         PropertyChanged?.Invoke(this, new(null));
         if (!IsEmpty)
@@ -304,22 +316,40 @@ internal sealed class ObjectModel : INotifyPropertyChanged
         }
 
         ModelContent? model = null;
+        IReadOnlyList<ModelAnimation> animations = [];
+        // Animacja i zestaw same nie mają modelu. W drzewie postaci należą do niej, a otwarte osobno do kogoś, kto ich używa.
+        var isAnimation = root?.Type is "BasicSkelAnim" or "AnimSet";
+        var belongsToRoot = isAnimation && !Roots.Contains(node) && _rootModel is not null;
         var note = "Ten obiekt nie ma modelu.";
         try
         {
-            model = await Task.Run(() => node.ReadModel(root));
+            if (!belongsToRoot)
+                (model, animations) = await Task.Run(() => node.ReadModel(root) is { } found ? (found, node.FindAnimations(root)) : (null, []));
+            if (isAnimation && model is null)
+                note = _library is { HasLinks: true } ? "Żadna postać nie używa tej animacji, więc nie ma jej na czym pokazać."
+                    : "Animację pokaże model postaci, która jej używa. Program zna ją dopiero po odczycie powiązań.";
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             note = $"Nie da się pokazać modelu. {e.Message}";
         }
         if (Roots.Contains(node))
-            _rootModel = model;
+            (_rootModel, _rootAnimations) = (model, animations);
         if (!node.IsSelected)
             return; // W tym czasie zaznaczono co innego.
+        var previous = Model;
         (Details, Model, PreviewNote) = (details, model ?? _rootModel, note);
         HasImage = model is null && details.Preview is { HasTexture: true };
         PropertyChanged?.Invoke(this, new(null));
+
+        if (Model != previous)
+        {
+            var list = model is null ? _rootAnimations : animations;
+            Player.Show(_library, Model, list, _wantedAnimation ?? (isAnimation && list.Count > 0 ? new(list[0]) : null));
+            _wantedAnimation = null;
+        }
+        if (belongsToRoot && root!.Type == "BasicSkelAnim")
+            Player.SelectFile(node.Path);
     }
 
     private void FindLights(IResourceLibrary? library)

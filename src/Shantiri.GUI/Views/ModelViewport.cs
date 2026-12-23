@@ -10,7 +10,7 @@ namespace Shantiri.GUI.Views;
 /// <summary>
 /// Podgląd modelu. Lewy przycisk myszy obraca, prawy przesuwa, kółko zbliża, a dwuklik wraca do początku.
 /// To samo robią strzałki, strzałki z klawiszem Shift, plus i minus oraz Home.
-/// Rysuje tylko wtedy, gdy coś się zmieni, i poza wątkiem okna.
+/// Rysuje tylko wtedy, gdy coś się zmieni, na przykład poza, i poza wątkiem okna.
 /// </summary>
 public sealed class ModelViewport : FrameworkElement
 {
@@ -23,6 +23,7 @@ public sealed class ModelViewport : FrameworkElement
     public static readonly DependencyProperty RendererProperty = Register<IModelRenderer>(nameof(Renderer), view => view.Redraw());
     public static readonly DependencyProperty LightProperty = Register<SceneLight>(nameof(Light), view => view.Redraw());
     public static readonly DependencyProperty ModelProperty = Register<ModelContent>(nameof(Model), view => view.ResetCamera());
+    public static readonly DependencyProperty PoseProperty = Register<ModelPose>(nameof(Pose), view => view.Redraw());
     public static readonly DependencyProperty BackgroundProperty = Register<SolidColorBrush>(nameof(Background), view => view.Redraw());
     private static readonly DependencyPropertyKey ProblemKey = DependencyProperty.RegisterReadOnly(
         nameof(Problem), typeof(string), typeof(ModelViewport), new(""));
@@ -44,6 +45,7 @@ public sealed class ModelViewport : FrameworkElement
     public IModelRenderer? Renderer { get => (IModelRenderer?)GetValue(RendererProperty); set => SetValue(RendererProperty, value); }
     public SceneLight? Light { get => (SceneLight?)GetValue(LightProperty); set => SetValue(LightProperty, value); }
     public ModelContent? Model { get => (ModelContent?)GetValue(ModelProperty); set => SetValue(ModelProperty, value); }
+    public ModelPose? Pose { get => (ModelPose?)GetValue(PoseProperty); set => SetValue(PoseProperty, value); }
     public SolidColorBrush? Background { get => (SolidColorBrush?)GetValue(BackgroundProperty); set => SetValue(BackgroundProperty, value); }
 
     /// <summary>Dlaczego nie udało się narysować modelu. Puste, gdy wszystko działa.</summary>
@@ -201,7 +203,9 @@ public sealed class ModelViewport : FrameworkElement
         var scale = VisualTreeHelper.GetDpi(this);
         var color = Background?.Color ?? default;
         var view = new ModelView(light, new(_target, FindDistance(), _yaw, _pitch, FieldOfView),
-            (int)Math.Ceiling(ActualWidth * scale.DpiScaleX), (int)Math.Ceiling(ActualHeight * scale.DpiScaleY), new Vector3(color.R, color.G, color.B) / 255);
+            (int)Math.Ceiling(ActualWidth * scale.DpiScaleX), (int)Math.Ceiling(ActualHeight * scale.DpiScaleY), new Vector3(color.R, color.G, color.B) / 255,
+            // Przy zmianie modelu nowa poza przychodzi chwilę później niż sam model.
+            Pose is { } pose && pose.Opacity.Length == model.Parts.Count ? pose : null);
         try
         {
             Show(await Task.Run(() => renderer.Draw(model, view)), "");

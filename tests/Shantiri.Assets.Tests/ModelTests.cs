@@ -102,6 +102,83 @@ public sealed class ModelTests : IDisposable
         Assert.Throws<InvalidDataException>(() => library.ReadLight(library.GetFile("other.xdb")!));
     }
 
+    [Fact]
+    public void Missing_skeleton_is_reported_and_rigid_meshes_lose_their_bones()
+    {
+        AddGeometry("<NumMeshes>1</NumMeshes><MeshNames><Item>Flag</Item></MeshNames><MeshAnimated><Item>false</Item></MeshAnimated>", 1);
+        AddText("model.xdb", """
+            <Model><Skeleton href="/brak.xdb#xpointer(/Skeleton)"/><Geometry href="/geometry.xdb#xpointer(/Geometry)"/></Model>
+            """);
+
+        var model = Read("model.xdb");
+
+        Assert.Null(model.Skeleton);
+        Assert.Equal(["Nie odczytano szkieletu, więc model się nie porusza."], model.Problems);
+        Assert.Equal("Flag", model.Parts[0].MeshName);
+        Assert.Empty(model.Parts[0].Mesh.Skin);
+    }
+
+    [Fact]
+    public void Animations_come_from_sets_models_and_skeletons()
+    {
+        AddGeometry("<NumMeshes>1</NumMeshes>", 1);
+        AddText("skeleton.xdb", "<Skeleton><Animations><Item href=\"wave.xdb#xpointer(/BasicSkelAnim)\"/></Animations></Skeleton>");
+        AddText("model.xdb", """
+            <Model><Skeleton href="/skeleton.xdb#xpointer(/Skeleton)"/><Geometry href="/geometry.xdb#xpointer(/Geometry)"/></Model>
+            """);
+        AddText("set.xdb", """
+            <AnimSet><animations>
+              <Item><Kind>idle00</Kind><Anim href="idle.xdb#xpointer(/BasicSkelAnim)"/></Item>
+              <Item><Kind>death</Kind><Anim/></Item>
+            </animations></AnimSet>
+            """);
+        AddText("unit.xdb", """
+            <Character><Model href="/model.xdb#xpointer(/Model)"/><ArenaAnimSet href="/set.xdb#xpointer(/AnimSet)"/><AdvMapAnimSet/></Character>
+            """);
+
+        Assert.Equal([("idle00", "Arena"), ("wave", "Szkielet")], Find("unit.xdb"));
+        Assert.Equal([("wave", "Szkielet")], Find("model.xdb"));
+    }
+
+    [Fact]
+    public void Model_and_animation_find_the_character_that_uses_them()
+    {
+        AddGeometry("<NumMeshes>1</NumMeshes>", 1);
+        AddModel("");
+        AddText("idle.xdb", "<BasicSkelAnim/>");
+        AddText("other.xdb", "<BasicSkelAnim/>");
+        AddText("set.xdb", """
+            <AnimSet><animations><Item><Kind>idle00</Kind><Anim href="idle.xdb#xpointer(/BasicSkelAnim)"/></Item></animations></AnimSet>
+            """);
+        AddText("unit.xdb", """
+            <Character><Model href="/model.xdb#xpointer(/Model)"/><AdvMapAnimSet href="/set.xdb#xpointer(/AnimSet)"/></Character>
+            """);
+
+        Assert.Empty(Find("model.xdb"));
+        var library = _game.Load().WithLinks(TestContext.Current.CancellationToken);
+        Assert.Equal([("idle00", "Mapa przygody, unit.xdb")], Find("model.xdb", library));
+        Assert.Equal([("idle", "Animacja")], Find("idle.xdb", library));
+        Assert.Equal(["model.xdb", "model.xdb", null], new[] { "idle.xdb", "set.xdb", "other.xdb" }
+            .Select(path => library.ReadModel(library.GetFile(path)!, library.ReadObject(library.GetFile(path)!))?.Name));
+    }
+
+    [Fact]
+    public void Animation_without_a_clip_is_an_error()
+    {
+        AddText("idle.xdb", "<BasicSkelAnim><uid>00000000-0000-0000-0000-000000000002</uid></BasicSkelAnim>");
+        var library = _game.Load();
+        var animation = Assert.Single(library.FindAnimations(library.GetFile("idle.xdb")!, library.ReadObject(library.GetFile("idle.xdb")!)));
+
+        Assert.Throws<InvalidDataException>(() => library.ReadAnimation(animation));
+    }
+
+    private (string, string)[] Find(string path, IResourceLibrary? library = null)
+    {
+        library ??= _game.Load();
+        return [.. library.FindAnimations(library.GetFile(path)!, library.ReadObject(library.GetFile(path)!))
+            .Select(animation => (animation.Name, animation.Source))];
+    }
+
     private ModelContent Read(string path)
     {
         var library = _game.Load();

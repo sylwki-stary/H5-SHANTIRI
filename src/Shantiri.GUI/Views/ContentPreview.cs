@@ -86,7 +86,7 @@ internal sealed record ContentPreview(TextureImage? Texture, string Facts, IRead
                 Triangles(geometry.Meshes.Sum(mesh => mesh.Parts.Sum(part => part.Indices.Length / 3))))
             + $"\nWymiary: {geometry.Max.X - geometry.Min.X:N2} × {geometry.Max.Y - geometry.Min.Y:N2} × {geometry.Max.Z - geometry.Min.Z:N2}",
         SkeletonContent skeleton => ResourceText.Count(skeleton.Bones.Count, "kość", "kości", "kości"),
-        ClipContent clip => $"{clip.Duration:N2} s, {ResourceText.Count(clip.Tracks, "ścieżka kości", "ścieżki kości", "ścieżek kości")}, "
+        ClipContent clip => $"{clip.Duration:N2} s, {ResourceText.Count(clip.Tracks.Count, "ścieżka kości", "ścieżki kości", "ścieżek kości")}, "
             + ResourceText.Count(clip.Markers.Count, "znacznik", "znaczniki", "znaczników"),
         _ => "",
     };
@@ -102,7 +102,7 @@ internal sealed record ContentPreview(TextureImage? Texture, string Facts, IRead
         // Każda część siatki ma własny materiał.
         GeometryContent geometry => geometry.Meshes.SelectMany((mesh, m) => mesh.Parts
             .Select((part, p) => new FieldRow($"Część {p + 1}",
-                $"{Vertices(part.Vertices.Length)}, {Triangles(part.Indices.Length / 3)}{(part.IsSkinned ? ", porusza się z kośćmi" : "")}", 2, false))
+                $"{Vertices(part.Vertices.Length)}, {Triangles(part.Indices.Length / 3)}{(part.Skin.Length > 0 ? ", porusza się z kośćmi" : "")}", 2, false))
             .Prepend(new($"Siatka {m + 1}", "", 1, false))),
         SkeletonContent skeleton => skeleton.Bones.Select(bone =>
             new FieldRow(bone.Name, bone.Parent < 0 ? "kość główna" : $"pod kością {skeleton.Bones[bone.Parent].Name}", 1, false)),
@@ -111,7 +111,7 @@ internal sealed record ContentPreview(TextureImage? Texture, string Facts, IRead
             new("Nazwa", clip.Name, 1, false),
             new("Czas", $"{clip.Duration:N3} s", 1, false),
             new("Odstęp klatek", $"{clip.TimeStep:N3} s", 1, false),
-            new("Ścieżki kości", $"{clip.Tracks}", 1, false),
+            new("Ścieżki kości", $"{clip.Tracks.Count}", 1, false),
             .. clip.Markers.Select(marker => new FieldRow($"Znacznik {marker.Time:N3} s", marker.Text, 1, false)),
         ],
         _ => [],

@@ -32,7 +32,7 @@ GUI nie zna modułów. Dostaje je przez kontrakty z `Core`.
 
 ## Moduły
 
-Każdy moduł zależy tylko od `Core`. Współpracują przez kontrakty z `Core`: `Assets` czyta i zapisuje dane, `Animation` liczy położenia kości, a `Render` rysuje. `Animation` ma na razie tylko opis. Rozdziały są w `docs/engine` w H5-Render.
+Każdy moduł zależy tylko od `Core`. Współpracują przez kontrakty z `Core`: `Assets` czyta i zapisuje dane, `Animation` liczy położenia kości, a `Render` rysuje. Rozdziały są w `docs/engine` w H5-Render.
 
 | Moduł | Odpowiedzialność | Rozdziały badań |
 |---|---|---|
@@ -61,7 +61,7 @@ Mniejsze tematy są folderami w module, na przykład `Render/Lighting`, a nie os
 ## Zawartość plików
 
 - **Kontrakt** jest w `Core/ResourceContent.cs`, a odczyt w `Assets/Content`. `ReadContent` czyta tekstury DDS, siatki, szkielety i klipy animacji. Rodzaj pliku BIN wynika z katalogu.
-- **Klipy to na razie opis.** Szkielety i klipy podają liczby i nazwy, a siatki także wierzchołki i trójkąty. Klatki dojdą w etapie 4b.
+- **Dane do ruchu.** Siatka ma wagi kości przy wierzchołkach, szkielet pozę spoczynkową, a klip krzywe ruchu kości i liczb.
 - **Miniatury powstają w tle.** `Thumbnail` czyta najmniejszy wystarczający poziom tekstury i pamięta kilkaset ostatnich. `TilePanel` tworzy tylko widoczne kafelki.
 - **Bez kanału alfa.** Miniatury i inspektor pokazują sam kolor, bo w teksturach modeli alfa często nie oznacza przezroczystości. Widok Obiekt ma do tego przełącznik.
 
@@ -72,6 +72,14 @@ Mniejsze tematy są folderami w module, na przykład `Render/Lighting`, a nie os
 - **Braki są wypisane.** Wszystko, czego podgląd nie pokazuje tak, jak gra, trafia do `ModelContent.Problems` i na ekran.
 - **Wzory koloru** są w `Render/Models/Model.hlsl`, a kolejność rysowania w `DrawOrder.cs`. Program karty jest kompilowany przy pierwszym rysowaniu.
 - **Test rysowania** działa tylko w Windows. Gdzie indziej jest pomijany.
+
+## Animacje
+
+- **Kontrakt** jest w `Core/ModelAnimation.cs`. `Assets` znajduje animacje obiektu i czyta klip, `ClipAnimator` z `Animation` zamienia klip i czas na `ModelPose`, a `Render` rysuje model w tej pozie. Host przekazuje `ClipAnimator` przez `CoreSession.Animator`.
+- **Skąd lista.** Animacje są w zestawach `AnimSet` postaci. Dla samego modelu program szuka ich w obiektach, które go używają, więc potrzebuje spisu powiązań.
+- **Odtwarzanie** jest w `GUI/Views/AnimationPlayer.cs`, a zegar w `Core/PlaybackClock.cs`. Gdy podglądu nie widać, zegar stoi.
+- **Wierzchołki liczy procesor** w `Render/Models/Skinning.cs`. Wygląd materiału się przez to nie zmienia.
+- **Chód w miejscu.** Klip chodu sam przesuwa model, a gra to znosi, bo przesuwa cały obiekt. Podgląd robi to samo według `MovementSpeed`.
 
 ## Projektant i edycja
 

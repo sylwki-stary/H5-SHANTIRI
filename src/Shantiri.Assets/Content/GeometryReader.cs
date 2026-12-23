@@ -36,6 +36,7 @@ internal static class GeometryReader
     {
         var positions = part.ReadVector<Vector3>(2);
         var packed = part.ReadVector<PackedVertex>(3);
+        var skin = part.ReadVector<SkinRecord>(4);
         var remap = part.ReadVector<ushort>(5);
         var colors = ReadColors(part);
         if (remap.Length != packed.Length || colors.Length > 0 && colors.Length != packed.Length)
@@ -53,7 +54,19 @@ internal static class GeometryReader
         var indices = MemoryMarshal.Cast<Triangle, ushort>(part.ReadVector<Triangle>(7)).ToArray();
         return indices.Any(index => index >= vertices.Length)
             ? throw new InvalidDataException("Trójkąt wskazuje wierzchołek, którego nie ma.")
-            : new(vertices, indices, part.ReadVector<SkinRecord>(4).Length > 0);
+            : new(vertices, indices, skin.Length > 0 ? ReadSkin(skin, remap) : []);
+    }
+
+    // Plik podaje kości raz na położenie, a nie na wierzchołek.
+    private static SkinWeights[] ReadSkin(ReadOnlySpan<SkinRecord> skin, ReadOnlySpan<ushort> remap)
+    {
+        var result = new SkinWeights[remap.Length];
+        for (var i = 0; i < result.Length; i++)
+        {
+            var record = skin[remap[i]];
+            result[i] = new(record.Position, record.Normal, record.Bones);
+        }
+        return result;
     }
 
     private static ReadOnlySpan<uint> ReadColors(TaggedBlock part)
@@ -74,6 +87,6 @@ internal static class GeometryReader
     [StructLayout(LayoutKind.Sequential, Pack = 1)]
     private readonly record struct Triangle(ushort A, ushort B, ushort C);
 
-    [StructLayout(LayoutKind.Sequential, Size = 24)]
-    private readonly record struct SkinRecord;
+    [StructLayout(LayoutKind.Sequential, Pack = 1)]
+    private readonly record struct SkinRecord(Vector4 Position, uint Normal, uint Bones);
 }

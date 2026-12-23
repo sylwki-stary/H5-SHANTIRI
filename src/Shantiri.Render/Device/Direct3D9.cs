@@ -82,6 +82,7 @@ internal static unsafe partial class Direct3D9
         AlphaCompare = 25,
         Blend = 27,
         Lighting = 137,
+        ColorWrite = 168,
     }
 
     public enum SamplerState

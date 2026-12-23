@@ -117,7 +117,19 @@ internal sealed class ResourceLibrary : IResourceLibrary
     public ResourceObject? ReadObject(ResourceField? field) => field?.Object
         ?? (field?.Link is { IsMissing: false, File: { Extension: ".xdb" } file } link ? ReadObject(file, link.ObjectId) : null);
 
-    public ModelContent? ReadModel(ResourceFile file, ResourceObject source) => new ModelReader(this).Read(file, source);
+    public ModelContent? ReadModel(ResourceFile file, ResourceObject source)
+    {
+        if (source.Type is not ("AnimSet" or "BasicSkelAnim"))
+            return new ModelReader(this).Read(file, source);
+        foreach (var (user, owner) in new AnimationReader(this).FindOwners(file))
+            if (new ModelReader(this).Read(user, owner) is { } model)
+                return model;
+        return null;
+    }
+
+    public IReadOnlyList<ModelAnimation> FindAnimations(ResourceFile file, ResourceObject source) => new AnimationReader(this).Find(file, source);
+
+    public AnimationContent ReadAnimation(ModelAnimation animation) => new AnimationReader(this).Read(animation);
 
     public SceneLight ReadLight(ResourceFile file) => LightReader.Read(file.Name, ReadObject(file));
 

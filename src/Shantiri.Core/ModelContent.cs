@@ -6,9 +6,17 @@ namespace Shantiri.Core;
 /// <param name="Name">Nazwa pliku z modelem.</param>
 /// <param name="Min">Róg pudełka wokół wszystkich części.</param>
 /// <param name="Problems">Czego brakuje i czego podgląd nie pokazuje tak, jak gra.</param>
-public sealed record ModelContent(string Name, IReadOnlyList<ModelPart> Parts, Vector3 Min, Vector3 Max, IReadOnlyList<string> Problems);
+public sealed record ModelContent(string Name, IReadOnlyList<ModelPart> Parts, Vector3 Min, Vector3 Max, IReadOnlyList<string> Problems)
+{
+    /// <summary>Szkielet, który porusza częściami, albo null.</summary>
+    public SkeletonContent? Skeleton { get; init; }
+}
 
-public sealed record ModelPart(MeshPart Mesh, ModelMaterial Material);
+public sealed record ModelPart(MeshPart Mesh, ModelMaterial Material)
+{
+    /// <summary>Nazwa siatki. Po niej animacja znajduje przezroczystość części.</summary>
+    public string MeshName { get; init; } = "";
+}
 
 /// <summary>Materiał z odczytanymi teksturami. Wartości początkowe są takie, jakie gra daje polom, których nie ma w pliku.</summary>
 public sealed record ModelMaterial
@@ -83,7 +91,8 @@ public sealed record SceneLight(string Name, Vector3 Light, Vector3 Ambient, Vec
 public sealed record SceneCamera(Vector3 Target, float Distance, float Yaw, float Pitch, float FieldOfView);
 
 /// <param name="Background">Kolor tła, każda składowa od 0 do 1.</param>
-public sealed record ModelView(SceneLight Light, SceneCamera Camera, int Width, int Height, Vector3 Background);
+/// <param name="Pose">Poza modelu albo null, gdy ma stać tak, jak zapisano go w siatce.</param>
+public sealed record ModelView(SceneLight Light, SceneCamera Camera, int Width, int Height, Vector3 Background, ModelPose? Pose = null);
 
 /// <summary>Rysuje modele. Implementuje go moduł Render. Można go wołać z dowolnego wątku.</summary>
 public interface IModelRenderer : IDisposable

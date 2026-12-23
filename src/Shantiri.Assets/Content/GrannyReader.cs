@@ -1,4 +1,6 @@
 using System.Buffers.Binary;
+using System.Numerics;
+using System.Runtime.InteropServices;
 using System.Text;
 using Shantiri.Core;
 
@@ -12,6 +14,8 @@ internal sealed class GrannyReader
     private const int SectionHeaderSize = 44;
     private const int MaxSectionSize = 256 << 20;
     private const int BoneSize = 0x9C;
+    private const int BoneTrackSize = 0x40;
+    private const int NumberTrackSize = 0x1C;
 
     private static readonly byte[] Magic = Convert.FromHexString("b867b0caf86db10f84728c7e5e19001e");
 
@@ -58,9 +62,9 @@ internal sealed class GrannyReader
         var count = granny.Int(skeleton + 4);
         if (count == 0 || granny.Follow(skeleton + 8) is not { } bones)
             return new(granny.Text(skeleton), []);
-        Bone[] list = [.. Enumerable.Range(0, count).Select(i => bones + i * BoneSize).Select(bone => new Bone(granny.Text(bone), granny.Int(bone + 4)))];
-        if (list.Any(bone => bone.Parent < -1 || bone.Parent >= count))
-            throw new InvalidDataException("Kość wskazuje kość nadrzędną, której nie ma.");
+        Bone[] list = [.. Enumerable.Range(0, count).Select(i => granny.ReadBone(bones + i * BoneSize))];
+        if (list.Index().Any(bone => bone.Item.Parent < -1 || bone.Item.Parent >= bone.Index))
+            throw new InvalidDataException("Kość wskazuje kość nadrzędną, której przed nią nie ma.");
         return new(granny.Text(skeleton), list);
     }
 
@@ -69,17 +73,40 @@ internal sealed class GrannyReader
         var granny = new GrannyReader(file);
         if (granny.Items(granny._root + 0x4C).FirstOrDefault() is not { } clip)
             throw new InvalidDataException("Plik nie zawiera animacji.");
-        var tracks = 0;
+        IReadOnlyList<BoneTrack> tracks = [];
+        IReadOnlyList<NumberTrack> numbers = [];
         var markers = new List<ClipMarker>();
-        // Znaczniki gra bierze z pierwszej listy pierwszej grupy (H08 00884BD0).
+        // Znaczniki gra bierze z pierwszej listy pierwszej grupy (H08 00884BD0), a ruch też z pierwszej grupy.
         if (granny.Items(clip + 0x10).FirstOrDefault() is { } group)
         {
-            tracks = granny.Int(group + 0x0C);
+            tracks = granny.ReadList(group + 0x0C, BoneTrackSize, track =>
+                new BoneTrack(granny.Text(track), granny.ReadCurve(track + 0x04, 3), granny.ReadCurve(track + 0x18, 4), granny.ReadCurve(track + 0x2C, 9)));
+            numbers = granny.ReadList(group + 0x04, NumberTrackSize, track => new NumberTrack(granny.Text(track), granny.ReadCurve(track + 0x08, 1)));
             if (granny.Int(group + 0x1C) > 0 && granny.Follow(group + 0x20) is { } texts && granny.Follow(texts + 8) is { } entries)
                 for (var i = 0; i < granny.Int(texts + 4); i++)
                     markers.Add(new(granny.Float(entries + i * 8), granny.Text(entries + i * 8 + 4)));
         }
-        return new(granny.Text(clip), granny.Float(clip + 4), granny.Float(clip + 8), tracks, markers);
+        return new(granny.Text(clip), granny.Float(clip + 4), granny.Float(clip + 8), tracks, numbers, markers);
+    }
+
+    // H5-Render: docs/pseudocode/granny-sampling.md §1
+    private Bone ReadBone(Pointer bone)
+    {
+        const int hasScale = 4;
+        var rest = MemoryMarshal.Read<PositionAndRotation>(Bytes(bone + 0x0C, 28));
+        var scale = (Int(bone + 8) & hasScale) != 0 ? BoneTransform.CreateScale(Floats(bone + 0x28, 9)) : Matrix4x4.Identity;
+        return new(Text(bone), Int(bone + 4), new(rest.Position, rest.Rotation, scale), MemoryMarshal.Read<Matrix4x4>(Bytes(bone + 0x4C, 64)));
+    }
+
+    private MotionCurve ReadCurve(Pointer curve, int size)
+    {
+        var (degree, knots, points) = (Int(curve), Int(curve + 4), Int(curve + 12));
+        if (degree is < 0 or > 3 || knots < 0 || points < 0 || points % size != 0 || (knots > 0 && points != knots * size))
+            throw new InvalidDataException("Klip ma nieprawidłową krzywą ruchu.");
+        return new(degree, Values(curve + 8, knots), Values(curve + 16, points));
+
+        float[] Values(Pointer at, int count) => count == 0 ? []
+            : Follow(at) is { } start ? Floats(start, count) : throw new InvalidDataException("W klipie brakuje punktów ruchu.");
     }
 
     private static byte[] Unpack(byte[] file, ReadOnlySpan<byte> header)
@@ -103,11 +130,20 @@ internal sealed class GrannyReader
         ? Enumerable.Range(0, Int(list)).Select(i => Follow(array + i * 4))
         : [];
 
+    /// <summary>Elementy tablicy zapisanej jako liczba i wskaźnik na elementy leżące jeden za drugim.</summary>
+    private T[] ReadList<T>(Pointer list, int size, Func<Pointer, T> read) => Follow(list + 4) is { } start
+        ? [.. Enumerable.Range(0, Int(list)).Select(i => read(start + i * size))]
+        : [];
+
     private Pointer? Follow(Pointer at) => _targets.TryGetValue(at, out var target) ? target : null;
 
     private int Int(Pointer at) => I32(_sections[at.Section], at.Offset);
 
     private float Float(Pointer at) => BinaryPrimitives.ReadSingleLittleEndian(_sections[at.Section].AsSpan(at.Offset));
+
+    private float[] Floats(Pointer at, int count) => MemoryMarshal.Cast<byte, float>(Bytes(at, count * 4)).ToArray();
+
+    private ReadOnlySpan<byte> Bytes(Pointer at, int count) => _sections[at.Section].AsSpan(at.Offset, count);
 
     private string Text(Pointer at)
     {
@@ -119,4 +155,7 @@ internal sealed class GrannyReader
     }
 
     private static int I32(ReadOnlySpan<byte> data, int at) => BinaryPrimitives.ReadInt32LittleEndian(data[at..]);
+
+    [StructLayout(LayoutKind.Sequential, Pack = 1)]
+    private readonly record struct PositionAndRotation(Vector3 Position, Quaternion Rotation);
 }
