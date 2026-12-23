@@ -1,0 +1,18 @@
+.build/
+bin/
+obj/
+.vs/
+.idea/
+*.user
+TestResults/
+
+# Pliki gry i programy nie trafiają do repozytorium
+*.pak
+*.exe
+*.dll
+*.h5m
+*.h5c
+*.h5u
+*.gr2
+*.dds
+*.xdb

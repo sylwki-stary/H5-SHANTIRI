@@ -1,0 +1,43 @@
+# Architektura
+
+Program to wyspecjalizowane moduły połączone przez `Core`. Podział wzorowano na ARKATH.
+
+```
+Host ── GUI ── Themes
+  │      │
+  │      └──── Core
+  └── moduły ──┘
+```
+
+## Części wspólne
+
+| Projekt | Odpowiedzialność | Zależy od |
+|---|---|---|
+| `Core` | kontrakty między modułami i wspólny stan programu | niczego |
+| `Themes` | kolory i style | niczego |
+| `GUI` | okna i widoki (WPF) | `Core`, `Themes` |
+| `Host` | `SHANTIRI.exe`: tworzy moduły i łączy je w program | wszystkich |
+
+GUI nie zna modułów. Dostaje je przez kontrakty z `Core`.
+
+## Moduły
+
+Każdy moduł zależy tylko od `Core`. Współpracują przez kontrakty z `Core`: `Assets` czyta i zapisuje dane, `Animation` liczy położenia kości, a `Render` rysuje. Teraz moduły mają tylko opis. Rozdziały są w `docs/engine` w H5-Render.
+
+| Moduł | Odpowiedzialność | Rozdziały badań |
+|---|---|---|
+| `Assets` | archiwa gry i mody, baza zasobów XDB, odczyt modeli, tekstur, szkieletów, klipów i terenu, zapis kopii i modów | `02-files.md`, `03-database.md`, `04-serializer.md`, `05-ndb-classes.md`, `06-geometry.md` |
+| `Animation` | odtwarzanie klipów, położenia kości, zegary animacji | `07-animation.md` |
+| `Render` | karta graficzna, scena, kamera, materiały, światło, efekty, teren i klatka | od `08-parts.md` do `16-camera.md` |
+
+Mniejsze tematy są folderami w module, na przykład `Render/Lighting`, a nie osobnymi projektami. Nowy projekt w `src` wymaga decyzji właściciela, bo każdy to kolejny plik DLL.
+
+## Projektant i edycja
+
+[Projektant](PURPOSE.md) nie ma osobnego projektu. Opis składanego obiektu jest w `Core`, okna w `GUI`, podgląd w `Render`, a zapis kopii i moda w `Assets`.
+
+Kolejność prac jest w [PLAN.md](PLAN.md).
+
+## Technologia
+
+WPF i .NET 10 przejęto z dawnego programu. Program korzysta z .NET zainstalowanego w systemie. Biblioteka graficzna nie jest wybrana: dawny program używał DirectX 11, oryginalna gra używa Direct3D 9.

@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Shantiri.Core/Shantiri.Core.csproj" />
+    <ProjectReference Include="../Shantiri.Themes/Shantiri.Themes.csproj" />
+  </ItemGroup>
+</Project>
