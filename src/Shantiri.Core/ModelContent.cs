@@ -79,6 +79,12 @@ public sealed record ModelTexture(IReadOnlyList<TextureImage> Levels, bool WrapX
 /// <param name="Yaw">Kierunek promieni wokół osi pionowej, w stopniach.</param>
 public sealed record SceneLight(string Name, Vector3 Light, Vector3 Ambient, Vector3 Shade, Vector3 IncidentShadow, Vector3 Gloss, float Pitch, float Yaw)
 {
+    /// <summary>Kolor dymu i chmur. 0,25 oznacza obrazek bez zmian.</summary>
+    public Vector3 Particles { get; init; } = new(0.25f);
+
+    /// <summary>Mnoży kolor świateł z efektów.</summary>
+    public Vector3 PointLights { get; init; } = Vector3.One;
+
     /// <summary>Światło, które działa bez plików gry. Wartości są takie, jak w 0_Default_AmbientLight.xdb z gry.</summary>
     public static SceneLight Default { get; } = new("Domyślne", new(0.372549f, 0.333333f, 0.313726f), new(0.109804f, 0.117647f, 0.14902f),
         new(0.156863f, 0.156863f, 0.207843f), new(0.145098f, 0.180392f, 0.270588f), Vector3.One, 35, 40);

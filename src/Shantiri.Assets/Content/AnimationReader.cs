@@ -12,6 +12,9 @@ internal sealed class AnimationReader(ResourceLibrary library)
     // Animację wskazuje zestaw, a jego dopiero postać.
     private const int MaxOwnerDepth = 2;
 
+    // Krótszego ucięcia nie warto zgłaszać: to zwykle puste ostatnie klatki nagrania.
+    private const float MaxCut = 0.25f;
+
     // H5-Render: docs/engine/05-ndb-classes.md (SCharacter, SAnimSet, SModel, SSkeleton, SModelInstance)
     private static readonly (string Field, string Source)[] AnimationSets =
         [("ArenaAnimSet", "Arena"), ("AdvMapAnimSet", "Mapa przygody"), ("AnimSet", "Zestaw animacji")];
@@ -48,13 +51,28 @@ internal sealed class AnimationReader(ResourceLibrary library)
             throw new InvalidDataException("Gra nie ma pliku z ruchem tej animacji.");
         string[] missing =
         [
-            .. source.Find("Effect") is { Link: not null } or { Object: not null } ? ["efektu"] : (string[])[],
             .. source.Find("Sound") is { Link: not null } or { Object: not null } ? ["dźwięku"] : (string[])[],
             .. source.Find("SpeedLineMaterial") is { Link: not null } or { Object: not null } ? ["smug ruchu"] : (string[])[],
         ];
-        return new(library.Read(file, GrannyReader.ReadClip), source.Number("SpeedFactor", 1), source.Number("MovementSpeed"),
-            missing.Length == 0 ? [] : [$"Podgląd nie ma jeszcze {string.Join(", ", missing)} tej animacji."]);
+        var effects = new EffectReader(library);
+        var effect = effects.Read(source.Find("Effect"));
+        var clip = library.Read(file, GrannyReader.ReadClip);
+        var speed = source.Number("SpeedFactor", 1);
+        // W grze taki efekt gra dalej razem z następną animacją.
+        string[] cut = effect is not null && FindEnd(effect) * Math.Max(speed, 0) > clip.Duration + MaxCut
+            ? ["Efekt trwa dłużej niż animacja, więc podgląd nie pokazuje jego końca."] : [];
+        return new(clip, speed, source.Number("MovementSpeed"),
+            [.. effects.Problems, .. cut, .. missing.Length == 0 ? [] : (string[])[$"Podgląd nie ma jeszcze {string.Join(", ", missing)} tej animacji."]])
+        {
+            Effect = effect,
+        };
     }
+
+    private static float FindEnd(EffectContent effect) =>
+        effect.Emitters.Select(item => (item.Timing, item.Recording.Duration)).Concat(effect.Lights.Select(item => (item.Timing, Duration: item.Recording.End)))
+            .Where(item => !item.Timing.IsEndless)
+            .Select(item => item.Timing.FindEnd(item.Duration))
+            .DefaultIfEmpty(0).Max();
 
     private void AddFrom(ResourceFile file, ResourceObject source, string suffix)
     {

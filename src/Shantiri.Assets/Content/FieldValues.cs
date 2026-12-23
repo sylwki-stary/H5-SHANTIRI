@@ -16,6 +16,13 @@ internal static class FieldValues
         public Vector3 Vector(string name) => source.Find(name) is not { } field ? default
             : new(ToNumber(Part(field, "x")), ToNumber(Part(field, "y")), ToNumber(Part(field, "z")));
 
+        public Vector2 Pair(string name) => source.Find(name) is not { } field ? default
+            : new(ToNumber(Part(field, "x")), ToNumber(Part(field, "y")));
+
+        /// <summary>Brakujący obrót to brak obrotu.</summary>
+        public Quaternion Rotation(string name) => source.Find(name) is not { } field ? Quaternion.Identity
+            : new(ToNumber(Part(field, "x")), ToNumber(Part(field, "y")), ToNumber(Part(field, "z")), ToNumber(Part(field, "w")));
+
         public string Text(string name) => source.Find(name)?.Text ?? "";
 
         public IReadOnlyList<ResourceField> Items(string name) => source.Find(name)?.Fields ?? [];

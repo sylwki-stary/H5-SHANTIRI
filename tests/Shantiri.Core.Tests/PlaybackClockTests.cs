@@ -12,8 +12,10 @@ public sealed class PlaybackClockTests
 
         Assert.True(clock.Advance(1));
         Assert.Equal(0.5f, clock.Time);
+        Assert.Equal(0, clock.Repeats);
         Assert.True(clock.Advance(8));
         Assert.Equal(0.5f, clock.Time);
+        Assert.Equal(2, clock.Repeats);
     }
 
     [Fact]

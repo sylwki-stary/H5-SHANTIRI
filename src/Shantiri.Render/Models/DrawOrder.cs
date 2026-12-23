@@ -31,7 +31,7 @@ internal static class DrawOrder
             .Where(index => opacity[index] > 0)
             .SelectMany(index => Passes(index, parts[index].Material, opacity[index] < 1))
             .OrderBy(item => item.Key)
-            .ThenByDescending(item => parts[item.Draw.Part].Material.Alpha == MaterialAlpha.Transparent ? Vector3.Dot(centers[item.Draw.Part], forward) : 0)
+            .ThenByDescending(item => parts[item.Draw.Part].Material.Alpha == MaterialAlpha.Transparent ? GetDepth(centers[item.Draw.Part], forward) : 0)
             .Select(item => item.Draw);
 
     private static (int Key, PartDraw Draw)[] Passes(int index, ModelMaterial material, bool fades) => material.Alpha switch
@@ -42,6 +42,10 @@ internal static class DrawOrder
         MaterialAlpha.Transparent => [(256, new(index, PartPass.Normal))],
         _ => [(material.Priority + 0x1F + (fades ? 0x46 : 0) & 255, new(index, PartPass.Normal))], // Gra zapisuje klucz w jednym bajcie.
     };
+
+    /// <summary>Odległość części wzdłuż patrzenia. Według niej części przezroczyste mieszają się z cząsteczkami.</summary>
+    // H5-Render: docs/pseudocode/transparent.md, VA 0087FEC0
+    public static float GetDepth(Vector3 center, Vector3 forward) => Vector3.Dot(center, forward);
 
     /// <summary>Trójkąty części przezroczystej, od najdalszego według sumy głębokości rogów.</summary>
     /// <param name="vertices">Wierzchołki siatki w bieżącej pozie.</param>

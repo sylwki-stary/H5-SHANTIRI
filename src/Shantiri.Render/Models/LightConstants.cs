@@ -21,6 +21,26 @@ internal sealed record LightConstants(Vector3 ToSun, Vector3 Ambient, Vector3 Li
     // H5-Render: docs/pseudocode/lighting.md §3, VA 00CF92C0
     public Vector3 Back(ModelMaterial material) => material.Translucency == Vector3.Zero ? Shade : Light * material.Translucency;
 
+    /// <summary>Położenia świateł efektów, a po nich ich kolory. Niezajęte miejsca są ciemne.</summary>
+    /// <param name="factor">Kolor, przez który scena mnoży te światła.</param>
+    // H5-Render: docs/pseudocode/lighting.md §2, VA 00CF9060
+    public static Vector4[] CreatePoints(IReadOnlyList<PointLight> lights, Vector3 factor)
+    {
+        var result = new Vector4[EffectContent.MaxLights * 2];
+        for (var i = 0; i < lights.Count; i++)
+        {
+            var color = lights[i].Color * factor;
+            result[i] = new(lights[i].Position, 1 / (lights[i].Radius * lights[i].Radius));
+            result[EffectContent.MaxLights + i] = new(color * color * color, 0);
+        }
+        return result;
+    }
+
+    /// <summary>Światła efektów padają na część ruszaną kośćmi z jednej strony, tak jakby cała była w swoim środku.</summary>
+    /// <param name="half">Połowa pudełka wokół części.</param>
+    // H5-Render: docs/pseudocode/lighting.md §4, VA 00CF9880. Założenie: promień części to promień kuli wokół jej pudełka.
+    public static Vector4 CreateLitPart(Vector3 center, Vector3 half, bool isAnimated) => new(center, isAnimated ? half.LengthSquared() / 4 : -1);
+
     /// <summary>Udział odblasku tępego, średniego i ostrego.</summary>
     // H5-Render: docs/pseudocode/shaders.md §4, VA 00897535
     public static Vector3 GlossWeights(float specFactor) => specFactor switch

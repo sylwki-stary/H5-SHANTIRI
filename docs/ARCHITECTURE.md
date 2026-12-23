@@ -37,7 +37,7 @@ Każdy moduł zależy tylko od `Core`. Współpracują przez kontrakty z `Core`:
 | Moduł | Odpowiedzialność | Rozdziały badań |
 |---|---|---|
 | `Assets` | archiwa gry i mody, baza zasobów XDB, odczyt modeli, tekstur, szkieletów, klipów i terenu, zapis kopii i modów | `02-files.md`, `03-database.md`, `04-serializer.md`, `05-ndb-classes.md`, `06-geometry.md` |
-| `Animation` | odtwarzanie klipów, położenia kości, zegary animacji | `07-animation.md` |
+| `Animation` | odtwarzanie klipów, położenia kości, ruch cząsteczek i świateł efektu | `07-animation.md`, `13-effects.md` |
 | `Render` | karta graficzna, scena, kamera, materiały, światło, efekty, teren i klatka | od `08-parts.md` do `16-camera.md` |
 
 Mniejsze tematy są folderami w module, na przykład `Render/Lighting`, a nie osobnymi projektami. Nowy projekt w `src` wymaga decyzji właściciela, bo każdy to kolejny plik DLL.
@@ -80,6 +80,14 @@ Mniejsze tematy są folderami w module, na przykład `Render/Lighting`, a nie os
 - **Odtwarzanie** jest w `GUI/Views/AnimationPlayer.cs`, a zegar w `Core/PlaybackClock.cs`. Gdy podglądu nie widać, zegar stoi.
 - **Wierzchołki liczy procesor** w `Render/Models/Skinning.cs`. Wygląd materiału się przez to nie zmienia.
 - **Chód w miejscu.** Klip chodu sam przesuwa model, a gra to znosi, bo przesuwa cały obiekt. Podgląd robi to samo według `MovementSpeed`.
+
+## Efekty
+
+- **Kontrakt** jest w `Core/EffectContent.cs`. `EffectReader` z `Assets` czyta nagrania i obrazki, `EffectAnimator` z `Animation` liczy z nich cząsteczki i światła jednej chwili, a `Render` je rysuje. Wynik trafia do `ModelPose`.
+- **Tylko czas decyduje o obrazie.** Program nie pamięta poprzedniej klatki, więc animację z efektem można przewijać w obie strony.
+- **Powtórzenia.** Efekt z końcem rusza od nowa razem z klipem, a efekt bez końca trwa dalej. Dlatego zegar liczy powtórzenia.
+- **Jedna kolejność.** Cząsteczki i części przezroczyste są rysowane razem, od najdalszych. Pilnuje tego `ModelRenderer`, a `SpriteRenderer` rysuje same cząsteczki.
+- **Światła efektu** dodają się do światła sceny w programie wierzchołków, najwyżej 16 naraz.
 
 ## Projektant i edycja
 

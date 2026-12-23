@@ -3,8 +3,8 @@ using Shantiri.Core;
 
 namespace Shantiri.Render.Models;
 
-/// <summary>Położenie kamery i cztery wiersze macierzy, która zamienia punkt świata na punkt obrazu.</summary>
-internal sealed record ViewTransform(Vector3 Eye, Vector3 Forward, Vector4[] Rows)
+/// <summary>Położenie i osie kamery oraz cztery wiersze macierzy, która zamienia punkt świata na punkt obrazu.</summary>
+internal sealed record ViewTransform(Vector3 Eye, Vector3 Forward, Vector3 Right, Vector3 Up, Vector4[] Rows)
 {
     private const float DepthRange = 5000;
 
@@ -26,7 +26,7 @@ internal sealed record ViewTransform(Vector3 Eye, Vector3 Forward, Vector4[] Row
         var near = Math.Max((middle - radius) * 0.99f, far / DepthRange);
         var scale = 1 / MathF.Tan(camera.FieldOfView * MathF.PI / 360);
         var depth = far / (far - near);
-        return new(eye, forward,
+        return new(eye, forward, right, up,
         [
             Row(right * (scale / aspect), 0),
             Row(up * scale, 0),
