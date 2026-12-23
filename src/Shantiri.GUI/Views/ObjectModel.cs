@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.IO;
 using System.Windows;
+using System.Windows.Media.Imaging;
 using Shantiri.Core;
 
 namespace Shantiri.GUI.Views;
@@ -87,6 +88,11 @@ internal sealed class PartNode : INotifyPropertyChanged
     public Task<ResourceObject?> ReadAsync() =>
         _inline is not null || !IsObject ? Task.FromResult(_inline) : Task.Run<ResourceObject?>(() => _library!.ReadObject(File!, _objectId));
 
+    /// <summary>Czyta pliki z danymi, więc wołaj poza wątkiem okna.</summary>
+    /// <param name="root">Wynik <see cref="ReadAsync"/>.</param>
+    public ContentPreview? ReadPreview(ResourceObject? root) =>
+        File is null || IsMissing || _library is null ? null : ContentPreview.Read(_library, File, root);
+
     private async void LoadChildren()
     {
         _isLoaded = true;
@@ -165,7 +171,7 @@ internal sealed record FieldRow(string Name, string Value, int Depth, bool IsMis
 }
 
 /// <summary>Panel właściwości zaznaczonej części.</summary>
-internal sealed record PartDetails(PartNode Node, ResourceObject? Object, string? Problem)
+internal sealed record PartDetails(PartNode Node, ResourceObject? Object, ContentPreview? Preview, string? Problem)
 {
     private const int MissingShown = 10;
 
@@ -174,9 +180,10 @@ internal sealed record PartDetails(PartNode Node, ResourceObject? Object, string
     public string? Type => Object is null ? null : $"Typ XDB: {Object.Type}";
     public string Path => Node.Path;
     public bool CanShow => Node.File is not null;
-    public FieldRow[] Rows { get; } = Object is null ? [] : [.. FieldRow.Create(Object.Fields)];
+    public FieldRow[] Rows { get; } = [.. Object is null ? [] : FieldRow.Create(Object.Fields), .. Preview?.Rows ?? []];
+    public string? Facts => Preview?.Facts;
 
-    public string? Warning { get; } = Problem ?? (Node.IsMissing
+    public string? Warning { get; } = Problem ?? Preview?.Problem ?? (Node.IsMissing
         ? "Gra nie ma tego pliku ani obiektu, więc to odwołanie prowadzi donikąd."
         : Object is null ? null : DescribeMissing([.. FindMissing(Object.Fields)]));
 
@@ -212,6 +219,22 @@ internal sealed class ObjectModel : INotifyPropertyChanged
 
     public IReadOnlyList<PartNode> Roots { get; private set; } = [];
     public PartDetails? Details { get; private set; }
+
+    /// <summary>Tekstura zaznaczonej części albo null.</summary>
+    public BitmapSource? Image => Details?.Preview?.Texture is { } texture ? ContentPreview.CreateImage(texture, ShowsAlpha) : null;
+    public bool HasImage => Details?.Preview is { HasTexture: true };
+    public string PreviewTitle => HasImage ? "Podgląd tekstury" : "Podgląd 3D";
+
+    public bool ShowsAlpha
+    {
+        get;
+        set
+        {
+            field = value;
+            PropertyChanged?.Invoke(this, new(nameof(Image)));
+        }
+    }
+
     public bool IsEmpty => Roots.Count == 0;
     public string EmptyText { get; private set; } = "";
 
@@ -219,7 +242,7 @@ internal sealed class ObjectModel : INotifyPropertyChanged
     {
         (_library, _path) = (_session.Library, path);
         var file = path is null ? null : _library?.GetFile(path);
-        EmptyText = path is null ? "Wybierz w zasobach plik XDB, na przykład postać albo model, i otwórz go."
+        EmptyText = path is null ? "Wybierz w zasobach plik, na przykład postać, model albo teksturę, i otwórz go."
             : _session.IsLibraryLoading ? "Wczytywanie spisu plików…"
             : $"Gra nie ma już pliku {path}.";
         Roots = file is null ? [] : [new(_library!, file) { IsExpanded = true, IsSelected = true }];
@@ -235,15 +258,15 @@ internal sealed class ObjectModel : INotifyPropertyChanged
         try
         {
             var root = await node.ReadAsync();
-            details = await Task.Run(() => new PartDetails(node, root, null));
+            details = await Task.Run(() => new PartDetails(node, root, node.ReadPreview(root), null));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            details = new(node, null, e.Message);
+            details = new(node, null, null, e.Message);
         }
         if (!node.IsSelected)
             return; // W tym czasie zaznaczono co innego.
         Details = details;
-        PropertyChanged?.Invoke(this, new(nameof(Details)));
+        PropertyChanged?.Invoke(this, new(null));
     }
 }

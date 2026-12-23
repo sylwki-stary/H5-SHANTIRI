@@ -5,4 +5,7 @@
   <ItemGroup>
     <ProjectReference Include="../Shantiri.Core/Shantiri.Core.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Shantiri.Assets.Tests" />
+  </ItemGroup>
 </Project>

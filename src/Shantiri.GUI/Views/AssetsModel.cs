@@ -1,5 +1,7 @@
 using System.ComponentModel;
+using System.IO;
 using System.Runtime.CompilerServices;
+using System.Windows.Media.Imaging;
 using Shantiri.Core;
 
 namespace Shantiri.GUI.Views;
@@ -59,8 +61,8 @@ internal sealed class FolderNode(ResourceLocation location, IResourceLibrary lib
 /// <param name="Detail">Folder pliku, tylko w wynikach szukania.</param>
 internal sealed record ResourceRow(ResourceLocation Location, ResourceFile? File, string? Detail)
 {
-    /// <summary>Plik XDB, który można otworzyć w widoku Obiekt.</summary>
-    public bool IsObject => File?.Extension == ".xdb";
+    /// <summary>Plik, który można otworzyć w widoku Obiekt.</summary>
+    public bool IsObject => File is { Extension: ".xdb" or ".dds" } or { Kind: ResourceKind.Geometry or ResourceKind.Skeleton or ResourceKind.Animation };
 
     public string Name => File?.Name ?? Location.Name;
     public string Icon => File is null ? "IconFolder" : ResourceText.Icon(File.Kind);
@@ -119,6 +121,12 @@ internal sealed class FilterChoice(string anyLabel, Action changed) : INotifyPro
 /// <summary>Stan przeglądarki: miejsce, historia, filtry, wynik i zaznaczenie.</summary>
 internal sealed class AssetsModel : INotifyPropertyChanged
 {
+    // Przy przewijaniu listy strzałkami nie czytamy każdego pliku po drodze.
+    private const int PreviewDelay = 80;
+
+    // Inspektor jest wąski, więc wystarcza mniejszy poziom dużej tekstury.
+    private const int PreviewPixels = 512;
+
     private readonly CoreSession _session;
     private readonly Stack<ResourceLocation> _back = [];
     private readonly Stack<ResourceLocation> _forward = [];
@@ -126,6 +134,7 @@ internal sealed class AssetsModel : INotifyPropertyChanged
     private CancellationTokenSource _searching = new();
     private bool _quiet;
     private string? _pathToSelect;
+    private CancellationTokenSource _previewing = new();
 
     public AssetsModel(CoreSession session)
     {
@@ -185,6 +194,8 @@ internal sealed class AssetsModel : INotifyPropertyChanged
     public ResourceOrder Order { get; private set; }
     public bool Descending { get; private set; }
 
+    public IResourceLibrary? Library => _library;
+
     public IReadOnlyList<ResourceRow> Rows { get; private set; } = [];
     public string Status { get; private set; } = "";
     public string? EmptyText { get; private set; }
@@ -195,6 +206,8 @@ internal sealed class AssetsModel : INotifyPropertyChanged
         get;
         set
         {
+            if (field?.File != value?.File)
+                ShowPreview(value?.File);
             field = value;
             Notify(nameof(Selected));
             Notify(nameof(Details));
@@ -205,6 +218,11 @@ internal sealed class AssetsModel : INotifyPropertyChanged
 
     public bool CanOpenSelected => Selected is { } row && (row.File is null || row.IsObject);
     public bool CanRevealSelected => Selected?.File is not null && CanClear;
+
+    /// <summary>Obraz i opis zaznaczonego pliku. Null, gdy jeszcze się wczytuje albo nie ma czego pokazać.</summary>
+    public ContentPreview? Preview { get; private set; }
+
+    public BitmapSource? PreviewImage { get; private set; }
 
     public ResourceDetails Details => new(Selected, Location, _library, _session.AreLinksLoading);
 
@@ -420,6 +438,50 @@ internal sealed class AssetsModel : INotifyPropertyChanged
             }.OfType<string>());
         EmptyText = rows.Length > 0 ? null : query.IsSearch ? "Nic nie pasuje do wyszukiwania i filtrów." : "Ten folder jest pusty.";
         Notify(null);
+    }
+
+    private async void ShowPreview(ResourceFile? file)
+    {
+        _previewing.Cancel();
+        _previewing = new();
+        var cancellation = _previewing.Token;
+        SetPreview(null, null);
+        if (file is null || _library is not { } library)
+            return;
+        try
+        {
+            await Task.Delay(PreviewDelay, cancellation);
+            var (preview, image) = await Task.Run(() =>
+            {
+                var found = ReadPreview(library, file);
+                return (found, found?.Texture is { } texture ? ContentPreview.CreateImage(texture, hasAlpha: false) : null);
+            }, cancellation);
+            if (!cancellation.IsCancellationRequested)
+                SetPreview(preview, image);
+        }
+        catch (OperationCanceledException)
+        {
+            // Zaznaczono już inny plik.
+        }
+    }
+
+    private static ContentPreview? ReadPreview(IResourceLibrary library, ResourceFile file)
+    {
+        try
+        {
+            return ContentPreview.Read(library, file, file.Extension == ".xdb" ? library.ReadObject(file) : null, PreviewPixels);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            return new(null, "", [], e.Message);
+        }
+    }
+
+    private void SetPreview(ContentPreview? preview, BitmapSource? image)
+    {
+        (Preview, PreviewImage) = (preview, image);
+        Notify(nameof(Preview));
+        Notify(nameof(PreviewImage));
     }
 
     private static string Where(ResourceQuery query, ResourceLocation location) =>

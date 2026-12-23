@@ -2,9 +2,12 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Windows;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
 using System.Windows.Threading;
 using Shantiri.Core;
 using Shantiri.GUI;
+using Shantiri.GUI.Views;
 
 namespace Shantiri.Host;
 
@@ -15,6 +18,7 @@ namespace Shantiri.Host;
 internal static class StartupSmoke
 {
     private const string TestObject = "Units/Test.(Model).xdb";
+    private const string TestTexture = "Units/test.dds";
 
     public static void Run(Application app, Func<string, CoreSession> createSession, string marker)
     {
@@ -35,6 +39,8 @@ internal static class StartupSmoke
                   </Materials>
                 </Model>
                 """);
+            using (var texture = archive.CreateEntry(TestTexture).Open())
+                texture.Write(CreateTexture());
 
             void Add(string name, string content)
             {
@@ -58,14 +64,21 @@ internal static class StartupSmoke
                 await VisitAllViews(window);
                 session.SetGameFolder(game);
                 await session.LibraryLoading;
-                if (session.Library is not { Files.Count: 2, HasLinks: true } library || library.GetMissing(library.GetFile(TestObject)!).Count != 1)
+                if (session.Library is not { Files.Count: 3, HasLinks: true } library || library.GetMissing(library.GetFile(TestObject)!).Count != 1)
                     errors.WriteLine("Nie odczytano archiwum utworzonego na próbę.");
                 await VisitAllViews(window);
-                foreach (var view in new[] { ViewIds.Assets, ViewIds.GameObject })
+                foreach (var (view, path) in new[]
+                    { (ViewIds.GameObject, TestObject), (ViewIds.GameObject, TestTexture), (ViewIds.Assets, TestObject), (ViewIds.Assets, TestTexture) })
                 {
-                    window.Shell.Show(view, TestObject);
+                    window.Shell.Show(view, path);
                     await Task.Delay(500); // Plik jest czytany w tle.
                 }
+                var tiles = Find<ToggleButton>(window).First(button => button.Name == "TilesToggle");
+                tiles.IsChecked = true;
+                tiles.RaiseEvent(new(ButtonBase.ClickEvent));
+                await Task.Delay(500);
+                if (!Find<Thumbnail>(window).Any(thumbnail => thumbnail.Source is not null))
+                    errors.WriteLine("Kafelki nie pokazały miniatury tekstury.");
                 await OpenThemeSamples(window);
             }
             catch (Exception e)
@@ -81,6 +94,29 @@ internal static class StartupSmoke
             app.Shutdown(passed ? 0 : 1);
         };
         window.Show();
+    }
+
+    /// <summary>Tekstura DDS o boku 2 pikseli, 32 bity na piksel.</summary>
+    private static byte[] CreateTexture()
+    {
+        var file = new byte[128 + 16];
+        "DDS "u8.CopyTo(file);
+        foreach (var (at, value) in new[] { (12, 2), (16, 2), (28, 1), (80, 0x41), (88, 32), (96, 0xFF00) })
+            BitConverter.TryWriteBytes(file.AsSpan(at), value);
+        file.AsSpan(128).Fill(0x80);
+        return file;
+    }
+
+    private static IEnumerable<T> Find<T>(DependencyObject parent) where T : DependencyObject
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is T found)
+                yield return found;
+            foreach (var deeper in Find<T>(child))
+                yield return deeper;
+        }
     }
 
     /// <summary>Wzornik używa każdego stylu, więc błąd w motywie wychodzi tutaj, zanim trafi do widoku.</summary>

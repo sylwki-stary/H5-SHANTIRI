@@ -58,6 +58,13 @@ Mniejsze tematy są folderami w module, na przykład `Render/Lighting`, a nie os
 - **Typ pól nie jest sprawdzany.** Program pokazuje to, co jest w pliku. Wartości domyślnych, które gra daje brakującym polom, nie dopisuje.
 - **Powiązania dotyczą tylko XDB.** Skrypty i kod gry też wskazują pliki, a tego spis nie obejmuje.
 
+## Zawartość plików
+
+- **Kontrakt** jest w `Core/ResourceContent.cs`, a odczyt w `Assets/Content`. `ReadContent` czyta tekstury DDS, siatki, szkielety i klipy animacji. Rodzaj pliku BIN wynika z katalogu.
+- **Na razie opis, nie geometria.** Siatki, szkielety i klipy podają liczby, nazwy i wymiary. Wierzchołki i klatki dojdą z podglądem 3D w etapach 4a i 4b.
+- **Miniatury powstają w tle.** `Thumbnail` czyta najmniejszy wystarczający poziom tekstury i pamięta kilkaset ostatnich. `TilePanel` tworzy tylko widoczne kafelki.
+- **Bez kanału alfa.** Miniatury i inspektor pokazują sam kolor, bo w teksturach modeli alfa często nie oznacza przezroczystości. Widok Obiekt ma do tego przełącznik.
+
 ## Projektant i edycja
 
 [Projektant](PURPOSE.md) nie ma osobnego projektu. Opis składanego obiektu jest w `Core`, okna w `GUI`, podgląd w `Render`, a zapis kopii i moda w `Assets`.

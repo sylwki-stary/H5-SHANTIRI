@@ -23,4 +23,10 @@
       </ContentControl.Tag>
     </ContentControl>
   </DataTemplate>
+  <!-- Ta sama ikona w kafelku. -->
+  <DataTemplate x:Key="LargeIcon">
+    <Viewbox Width="48" Height="48">
+      <ContentPresenter ContentTemplate="{StaticResource ItemIcon}" Content="{Binding}" />
+    </Viewbox>
+  </DataTemplate>
 </ResourceDictionary>
