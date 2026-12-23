@@ -8,7 +8,7 @@ using Shantiri.GUI;
 namespace Shantiri.Host;
 
 /// <summary>
-/// Test startu z TEST_SHANTIRI.cmd: otwiera okno i każdy widok, bez folderu gry i z pustym folderem utworzonym na próbę.
+/// Test startu z TEST_SHANTIRI.cmd: otwiera okno, każdy widok i wzornik motywu, bez folderu gry i z pustym folderem utworzonym na próbę.
 /// Znacznik powstaje tylko wtedy, gdy wszystko się wczytało. Ustawień użytkownika test nie czyta ani nie zmienia.
 /// </summary>
 internal static class StartupSmoke
@@ -37,6 +37,7 @@ internal static class StartupSmoke
                 await VisitAllViews(window);
                 session.SetGameFolder(game);
                 await VisitAllViews(window);
+                await OpenThemeSamples(window);
             }
             catch (Exception e)
             {
@@ -51,6 +52,19 @@ internal static class StartupSmoke
             app.Shutdown(passed ? 0 : 1);
         };
         window.Show();
+    }
+
+    /// <summary>Wzornik używa każdego stylu, więc błąd w motywie wychodzi tutaj, zanim trafi do widoku.</summary>
+    private static async Task OpenThemeSamples(MainWindow window)
+    {
+        var samples = new ThemeSamplesWindow { Owner = window };
+        samples.Show();
+        foreach (var tab in samples.Tabs.Items)
+        {
+            samples.Tabs.SelectedItem = tab;
+            await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+        }
+        samples.Close();
     }
 
     private static async Task VisitAllViews(MainWindow window)

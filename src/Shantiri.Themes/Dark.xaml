@@ -16,7 +16,13 @@
   <SolidColorBrush x:Key="ButtonHover" Color="#3E4248" />
   <SolidColorBrush x:Key="ButtonBorder" Color="#4A4E55" />
   <SolidColorBrush x:Key="FieldBorder" Color="#5A5F67" />
+  <SolidColorBrush x:Key="ButtonPressed" Color="#2A2D31" />
+  <SolidColorBrush x:Key="AccentPressed" Color="#6FA3D4" />
+  <SolidColorBrush x:Key="ScrollThumb" Color="#5A5F67" />
   <SolidColorBrush x:Key="SuccessText" Color="#8CCB9B" />
   <SolidColorBrush x:Key="WarningText" Color="#E8BC6E" />
   <SolidColorBrush x:Key="ErrorText" Color="#F29488" />
+
+  <!-- Kolor systemowy, którego WPF używa w rogu między paskami przewijania. -->
+  <SolidColorBrush x:Key="{x:Static SystemColors.ControlBrushKey}" Color="#1E1F22" />
 </ResourceDictionary>

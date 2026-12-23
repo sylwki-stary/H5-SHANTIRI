@@ -1,0 +1,176 @@
+<!-- Wzornik: każdy styl z Themes w jednym miejscu. Teksty są przykładowe. -->
+<Window x:Class="Shantiri.GUI.ThemeSamplesWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Wzornik motywu" Width="1040" Height="700" MinWidth="760" MinHeight="480"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Style="{DynamicResource AppWindow}">
+  <TabControl x:Name="Tabs" x:FieldModifier="public">
+    <TabItem Header="Kontrolki">
+      <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+        <StackPanel Margin="24">
+          <TextBlock Text="Nagłówek" Style="{DynamicResource Heading}" />
+          <TextBlock Text="Zdanie wprowadzające" Style="{DynamicResource Lead}" Margin="0,4,0,8" />
+          <TextBlock Text="Nagłówek sekcji" Style="{DynamicResource SectionHeading}" />
+          <TextBlock Text="Tekst zwykły" />
+          <TextBlock Text="Tekst wyróżniony" Style="{DynamicResource Strong}" />
+          <TextBlock Text="Tekst pomocniczy" Style="{DynamicResource Secondary}" />
+          <TextBlock Text="Podpis" Style="{DynamicResource Caption}" />
+          <StackPanel Orientation="Horizontal" Margin="0,4,0,20">
+            <TextBlock Text="Działa" Foreground="{DynamicResource SuccessText}" Margin="0,0,16,0" />
+            <TextBlock Text="Ostrzeżenie" Foreground="{DynamicResource WarningText}" Margin="0,0,16,0" />
+            <TextBlock Text="Błąd" Foreground="{DynamicResource ErrorText}" />
+          </StackPanel>
+
+          <TextBlock Text="Przyciski" Style="{DynamicResource SectionHeading}" />
+          <StackPanel Orientation="Horizontal" Margin="0,0,0,20">
+            <Button Content="Główny" Style="{DynamicResource PrimaryButton}" Margin="0,0,8,0" />
+            <Button Content="Zwykły" Margin="0,0,8,0" />
+            <Button Content="Wyłączony" IsEnabled="False" Margin="0,0,8,0" />
+            <ToggleButton Content="Włączony" IsChecked="True" Margin="0,0,8,0" />
+            <ToggleButton Content="Przełącznik" Margin="0,0,8,0" />
+            <Button Style="{DynamicResource IconButton}" Tag="{DynamicResource IconBack}" Margin="0,0,4,0"
+                    ToolTip="Wstecz" AutomationProperties.Name="Wstecz" />
+            <Button Style="{DynamicResource IconButton}" Tag="{DynamicResource IconForward}" Margin="0,0,4,0" IsEnabled="False"
+                    ToolTip="Naprzód" AutomationProperties.Name="Naprzód" />
+            <Button Style="{DynamicResource IconButton}" Tag="{DynamicResource IconUp}"
+                    ToolTip="Folder wyżej" AutomationProperties.Name="Folder wyżej" />
+          </StackPanel>
+
+          <TextBlock Text="Pola i wybór" Style="{DynamicResource SectionHeading}" />
+          <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+            <TextBox Width="220" Tag="Szukaj po nazwie lub ścieżce" AutomationProperties.Name="Szukaj" Margin="0,0,8,0" />
+            <TextBox Width="160" Text="Succubus" AutomationProperties.Name="Nazwa" Margin="0,0,8,0" />
+            <ComboBox Width="180" SelectedIndex="0" AutomationProperties.Name="Rodzaj">
+              <ComboBoxItem Content="Wszystkie rodzaje" />
+              <ComboBoxItem Content="Modele" />
+              <ComboBoxItem Content="Tekstury" />
+              <ComboBoxItem Content="Efekty" />
+            </ComboBox>
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+            <CheckBox Content="Zaznaczone" IsChecked="True" Margin="0,0,20,0" />
+            <CheckBox Content="Niezaznaczone" Margin="0,0,20,0" />
+            <CheckBox Content="Wyłączone" IsEnabled="False" Margin="0,0,20,0" />
+            <RadioButton Content="Szczegóły" IsChecked="True" Margin="0,0,20,0" />
+            <RadioButton Content="Kafelki" />
+          </StackPanel>
+          <Slider Width="320" HorizontalAlignment="Left" Maximum="100" Value="35" AutomationProperties.Name="Przewijanie" />
+          <ProgressBar Width="320" HorizontalAlignment="Left" Value="60" Margin="0,8,0,20" AutomationProperties.Name="Postęp" />
+
+          <Border Style="{DynamicResource Card}" Width="220" HorizontalAlignment="Left">
+            <StackPanel>
+              <TextBlock Text="12" Style="{DynamicResource Metric}" />
+              <TextBlock Text="Karta z liczbą" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+    </TabItem>
+
+    <TabItem Header="Listy">
+      <Grid>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="230" MinWidth="120" />
+          <ColumnDefinition Width="4" />
+          <ColumnDefinition MinWidth="200" />
+          <ColumnDefinition Width="4" />
+          <ColumnDefinition Width="230" MinWidth="120" />
+        </Grid.ColumnDefinitions>
+        <HeaderedContentControl Header="Drzewo" Style="{DynamicResource Panel}">
+          <TreeView>
+            <TreeViewItem Header="Zasoby gry" IsExpanded="True">
+              <TreeViewItem Header="Characters" IsExpanded="True">
+                <TreeViewItem Header="Creatures" IsSelected="True" />
+                <TreeViewItem Header="Heroes" />
+              </TreeViewItem>
+              <TreeViewItem Header="Effects">
+                <TreeViewItem Header="Spells" />
+              </TreeViewItem>
+            </TreeViewItem>
+          </TreeView>
+        </HeaderedContentControl>
+        <GridSplitter Grid.Column="1" />
+        <HeaderedContentControl Grid.Column="2" Header="Tabela, menu pod prawym przyciskiem" Style="{DynamicResource Panel}"
+                                Background="{DynamicResource WindowBackground}">
+          <ListView x:Name="Table" SelectedIndex="1">
+            <ListView.ContextMenu>
+              <ContextMenu>
+                <MenuItem Header="Pokaż w 3D" InputGestureText="Enter">
+                  <MenuItem.Icon>
+                    <ContentControl Style="{DynamicResource Icon}" Tag="{DynamicResource IconModel}" Foreground="{DynamicResource SecondaryText}" />
+                  </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="Kopiuj ścieżkę" InputGestureText="Ctrl+C" />
+                <Separator />
+                <MenuItem Header="Pokaż inspektor" IsCheckable="True" IsChecked="True" />
+                <MenuItem Header="Sortuj według">
+                  <MenuItem Header="Nazwa" />
+                  <MenuItem Header="Rozmiar" />
+                </MenuItem>
+                <MenuItem Header="Niedostępne" IsEnabled="False" />
+              </ContextMenu>
+            </ListView.ContextMenu>
+            <ListView.View>
+              <GridView>
+                <GridViewColumn Header="Nazwa" Width="190" DisplayMemberBinding="{Binding Name}" />
+                <GridViewColumn Header="Rodzaj" Width="90" DisplayMemberBinding="{Binding Kind}" />
+                <GridViewColumn Header="Rozmiar" Width="90" DisplayMemberBinding="{Binding Size}" />
+              </GridView>
+            </ListView.View>
+          </ListView>
+        </HeaderedContentControl>
+        <GridSplitter Grid.Column="3" />
+        <HeaderedContentControl Grid.Column="4" Header="Lista" Style="{DynamicResource Panel}">
+          <ListBox SelectedIndex="0">
+            <ListBoxItem Content="idle00" />
+            <ListBoxItem Content="move" />
+            <ListBoxItem Content="attack00" />
+            <ListBoxItem Content="death" IsEnabled="False" />
+          </ListBox>
+        </HeaderedContentControl>
+      </Grid>
+    </TabItem>
+
+    <TabItem Header="Kolory i ikony">
+      <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+        <StackPanel Margin="24">
+          <TextBlock Text="Kolory" Style="{DynamicResource SectionHeading}" />
+          <ItemsControl x:Name="Colors" Focusable="False">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <WrapPanel />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <StackPanel Width="132" Margin="0,0,12,12">
+                  <Border Height="44" CornerRadius="4" Background="{Binding Value}"
+                          BorderBrush="{DynamicResource Line}" BorderThickness="1" />
+                  <TextBlock Text="{Binding Key}" Style="{DynamicResource Caption}" Margin="0,4,0,0" />
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Text="Ikony" Style="{DynamicResource SectionHeading}" Margin="0,12,0,12" />
+          <ItemsControl x:Name="Icons" Focusable="False">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <WrapPanel />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <StackPanel Width="112" Margin="0,0,0,16">
+                  <ContentControl Style="{DynamicResource Icon}" Width="28" Height="28" Tag="{Binding Value}"
+                                  Foreground="{DynamicResource PrimaryText}" />
+                  <TextBlock Text="{Binding Key}" Style="{DynamicResource Caption}" HorizontalAlignment="Center" Margin="0,6,0,0" />
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </ScrollViewer>
+    </TabItem>
+  </TabControl>
+</Window>

@@ -14,6 +14,10 @@
       </DockPanel>
       <TextBlock x:Name="GameText" Style="{DynamicResource Secondary}" Margin="0,8,0,28" />
 
+      <TextBlock Text="Wygląd" Style="{DynamicResource SectionHeading}" />
+      <TextBlock Text="Motyw ciemny. Jasny można będzie dodać później." Style="{DynamicResource Secondary}" />
+      <Button Content="Pokaż wzornik motywu" HorizontalAlignment="Left" Margin="0,8,0,28" Click="ShowThemeSamples" />
+
       <TextBlock Text="O programie" Style="{DynamicResource SectionHeading}" />
       <TextBlock Style="{DynamicResource Secondary}" Margin="0,0,0,8"
                  Text="{Binding Source={x:Static core:ProductInfo.Version}, StringFormat=Wersja {0}, Mode=OneWay}" />
@@ -21,7 +25,7 @@
         <ItemsControl.ItemTemplate>
           <DataTemplate>
             <StackPanel Orientation="Horizontal" Margin="0,3">
-              <TextBlock Text="{Binding Name}" Width="110" FontWeight="SemiBold" />
+              <TextBlock Text="{Binding Name}" Width="110" Style="{DynamicResource Strong}" />
               <TextBlock Text="{Binding Description}" Style="{DynamicResource Secondary}" />
             </StackPanel>
           </DataTemplate>

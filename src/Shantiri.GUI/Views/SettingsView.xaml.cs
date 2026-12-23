@@ -36,5 +36,8 @@ public partial class SettingsView : UserControl
 
     private void ChooseGame(object sender, RoutedEventArgs e) => GameFolderPicker.Choose(this, Session);
 
+    private void ShowThemeSamples(object sender, RoutedEventArgs e) =>
+        new ThemeSamplesWindow { Owner = Window.GetWindow(this) }.ShowDialog();
+
     private void DetachGame(object sender, RoutedEventArgs e) => Session.SetGameFolder(null);
 }

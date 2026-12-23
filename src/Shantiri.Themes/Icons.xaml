@@ -6,4 +6,25 @@
   <Geometry x:Key="IconObject">M12,3 l8,4.5 v9 L12,21 l-8,-4.5 v-9 z M4,7.5 l8,4.5 l8,-4.5 M12,12 v9</Geometry>
   <Geometry x:Key="IconDesigner">M3,12 h8 v8 H3 z M13,12 h8 v8 h-8 z M8,4 h8 v8 H8 z</Geometry>
   <Geometry x:Key="IconSettings">M4,7 h9 M19,7 h1 M4,17 h1 M11,17 h9 M13,7 a3,3 0 1 0 6,0 a3,3 0 1 0 -6,0 M5,17 a3,3 0 1 0 6,0 a3,3 0 1 0 -6,0</Geometry>
+
+  <!-- Pasek przeglądarki -->
+  <Geometry x:Key="IconBack">M20,12 H5 M11,5 l-7,7 l7,7</Geometry>
+  <Geometry x:Key="IconForward">M4,12 h15 M13,5 l7,7 l-7,7</Geometry>
+  <Geometry x:Key="IconUp">M12,20 V5 M5,11 l7,-7 l7,7</Geometry>
+  <Geometry x:Key="IconRefresh">M20,12 a8,8 0 1 1 -2.5,-5.8 M20,3 v5 h-5</Geometry>
+  <Geometry x:Key="IconSearch">M4,10 a6,6 0 1 0 12,0 a6,6 0 1 0 -12,0 M14.5,14.5 L20,20</Geometry>
+
+  <!-- Rodzaje zasobów -->
+  <Geometry x:Key="IconFolder">M3,6 h7 l2,2 h9 v11 H3 z</Geometry>
+  <Geometry x:Key="IconArchive">M4,4 h16 v5 H4 z M5,9 v11 h14 V9 M10,13 h4</Geometry>
+  <Geometry x:Key="IconFile">M6,3 h8 l4,4 v14 H6 z M14,3 v4 h4</Geometry>
+  <Geometry x:Key="IconModel">M12,3 l8,4.5 v9 L12,21 l-8,-4.5 v-9 z M4,7.5 l8,4.5 l8,-4.5 M12,12 v9</Geometry>
+  <Geometry x:Key="IconTexture">M4,4 h16 v16 H4 z M4,16 l5,-5 l4,4 l3,-3 l4,4 M14,8 h2</Geometry>
+  <Geometry x:Key="IconMaterial">M4,12 a8,8 0 1 0 16,0 a8,8 0 1 0 -16,0 M8,10 a5,5 0 0 1 4,-3</Geometry>
+  <Geometry x:Key="IconSkeleton">M12,3 v6 M12,9 l-6,4 v7 M12,9 l6,4 v7 M12,9 v7</Geometry>
+  <Geometry x:Key="IconAnimation">M7,4 l12,8 l-12,8 z</Geometry>
+  <Geometry x:Key="IconEffect">M12,3 v5 M12,16 v5 M3,12 h5 M16,12 h5 M6,6 l3,3 M15,15 l3,3 M18,6 l-3,3 M9,15 l-3,3</Geometry>
+  <Geometry x:Key="IconLight">M8,14 a5,5 0 1 1 8,0 l-1,3 h-6 z M10,20 h4</Geometry>
+  <Geometry x:Key="IconSound">M4,9 h4 l5,-4 v14 l-5,-4 H4 z M16,9 a4,4 0 0 1 0,6</Geometry>
+  <Geometry x:Key="IconText">M5,6 h14 M5,10 h14 M5,14 h14 M5,18 h9</Geometry>
 </ResourceDictionary>
