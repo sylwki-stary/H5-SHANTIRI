@@ -15,6 +15,7 @@ public static class ViewCatalog
 {
     public static IReadOnlyList<ViewDescriptor> All { get; } =
     [
+        new(ViewIds.Start, "Start", "IconStart", () => new StartView(), NeedsGame: false),
         new(ViewIds.Assets, "Zasoby", "IconAssets", () => new AssetsView()),
         new(ViewIds.GameObject, "Obiekt", "IconObject", () => new ObjectView()),
         new(ViewIds.Designer, "Projektant", "IconDesigner", () => new DesignerView()),

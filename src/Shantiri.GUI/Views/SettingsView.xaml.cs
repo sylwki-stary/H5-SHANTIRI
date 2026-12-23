@@ -1,7 +1,6 @@
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
-using Microsoft.Win32;
 using Shantiri.Core;
 
 namespace Shantiri.GUI.Views;
@@ -30,19 +29,12 @@ public partial class SettingsView : UserControl
         {
             null => "Wskaż główny folder Heroes V, czyli ten, w którym jest katalog data.",
             { Problem: { } problem } => problem,
-            _ => $"Znaleziono archiwa: {string.Join(", ", game.Archives)}. Pliki gry są tylko do odczytu.",
+            _ => $"Znaleziono archiwa: {string.Join(", ", game.Archives.Select(archive => archive.Name))}. Pliki gry są tylko do odczytu.",
         };
         GameText.SetResourceReference(ForegroundProperty, game is { IsReady: false } ? "ErrorText" : "SecondaryText");
     }
 
-    private void ChooseGame(object sender, RoutedEventArgs e)
-    {
-        var dialog = new OpenFolderDialog { Title = "Wskaż folder Heroes V" };
-        if (Session.GameFolder is { IsReady: true } game)
-            dialog.InitialDirectory = game.Path;
-        if (dialog.ShowDialog(Window.GetWindow(this)) == true)
-            Session.SetGameFolder(dialog.FolderName);
-    }
+    private void ChooseGame(object sender, RoutedEventArgs e) => GameFolderPicker.Choose(this, Session);
 
     private void DetachGame(object sender, RoutedEventArgs e) => Session.SetGameFolder(null);
 }

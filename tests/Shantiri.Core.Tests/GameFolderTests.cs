@@ -18,7 +18,25 @@ public sealed class GameFolderTests : IDisposable
         var game = GameFolder.Check(_folder.Path);
 
         Assert.True(game.IsReady);
-        Assert.Equal(["A2P1-data.PAK", "data.pak"], game.Archives);
+        Assert.Equal(["A2P1-data.PAK", "data.pak"], game.Archives.Select(archive => archive.Name));
+    }
+
+    [Fact]
+    public void Counts_mods_and_maps_that_the_game_mounts()
+    {
+        var game = _folder.CreateGame();
+        foreach (var name in new[] { "UserMODs/a.h5u", "UserMODs/b.zip", "UserMODs/c.txt", "Maps/d.h5m", "Maps/Multiplayer/e.h5m" })
+        {
+            var file = Path.Combine(game, name);
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllBytes(file, [1, 2, 3]);
+        }
+
+        var result = GameFolder.Check(game);
+
+        Assert.Equal(["a.h5u", "b.zip"], result.Mods.Select(mod => mod.Name));
+        Assert.Equal(3, result.Mods[0].Size);
+        Assert.Equal(["d.h5m"], result.Maps.Select(map => map.Name));
     }
 
     [Fact]

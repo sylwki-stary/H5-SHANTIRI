@@ -140,6 +140,18 @@
     </Setter>
   </Style>
 
+  <Style x:Key="Card" TargetType="Border">
+    <Setter Property="Background" Value="{DynamicResource PanelBackground}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="16" />
+  </Style>
+  <Style x:Key="Metric" TargetType="TextBlock">
+    <Setter Property="FontSize" Value="32" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+
   <!-- Panel widoku: nagłówek i treść. Szerokość ustala widok, a użytkownik zmienia ją rozdzielaczem. -->
   <Style x:Key="Panel" TargetType="HeaderedContentControl">
     <Setter Property="Focusable" Value="False" />

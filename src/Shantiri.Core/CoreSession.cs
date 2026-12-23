@@ -41,6 +41,9 @@ public sealed class CoreSession : INotifyPropertyChanged
         ApplyGameFolder();
     }
 
+    /// <summary>Sprawdza folder jeszcze raz, na przykład po dodaniu moda do gry.</summary>
+    public void RefreshGameFolder() => ApplyGameFolder();
+
     private void ApplyGameFolder()
     {
         GameFolder = _settings.GameFolder is { } path ? GameFolder.Check(path) : null;

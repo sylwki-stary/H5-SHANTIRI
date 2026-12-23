@@ -11,4 +11,9 @@ public sealed class RenderModule : IShantiriModule
         "08-parts.md", "09-materials.md", "10-device.md", "11-scene.md", "12-light.md",
         "13-effects.md", "14-terrain.md", "15-frame.md", "16-camera.md",
     ];
+    public IReadOnlyList<ModuleFeature> Features { get; } =
+    [
+        new("Podgląd 3D", "4a"),
+        new("Efekty w podglądzie", "4c"),
+    ];
 }

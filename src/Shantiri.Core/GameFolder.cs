@@ -1,34 +1,49 @@
 namespace Shantiri.Core;
 
-/// <summary>Wynik sprawdzenia folderu gry. Sprawdzenie tylko listuje pliki i niczego w folderze nie zmienia.</summary>
-/// <param name="Archives">Nazwy archiwów PAK z katalogu data.</param>
+/// <param name="Size">Rozmiar w bajtach.</param>
+public sealed record GameFile(string Name, long Size);
+
+/// <summary>Wynik sprawdzenia folderu gry. Sprawdzenie tylko listuje pliki: nie otwiera ich i niczego nie zmienia.</summary>
+/// <param name="Archives">Archiwa PAK z katalogu data.</param>
+/// <param name="Mods">Mody z katalogu UserMODs.</param>
+/// <param name="Maps">Mapy z katalogu Maps, bez podkatalogów.</param>
 /// <param name="Problem">Powód, dla którego folderu nie można użyć, albo null.</param>
-public sealed record GameFolder(string Path, IReadOnlyList<string> Archives, string? Problem)
+public sealed record GameFolder(
+    string Path, IReadOnlyList<GameFile> Archives, IReadOnlyList<GameFile> Mods, IReadOnlyList<GameFile> Maps, string? Problem)
 {
     private static readonly EnumerationOptions AnyCase = new() { MatchCasing = MatchCasing.CaseInsensitive };
 
     public bool IsReady => Problem is null;
 
-    // H5-Render: docs/engine/02-files.md, tabela rang: gra montuje archiwa data\*.pak.
+    // H5-Render: docs/engine/02-files.md, tabela rang: gra montuje data\*.pak, Maps/*.h5m, UserMODs/*.h5u i UserMODs/*.zip.
     public static GameFolder Check(string path)
     {
         try
         {
             if (!Directory.Exists(path))
-                return new(path, [], "Folder nie istnieje albo dysk jest niedostępny.");
+                return Unusable(path, "Folder nie istnieje albo dysk jest niedostępny.");
+            if (!Directory.EnumerateDirectories(path, "data", AnyCase).Any())
+                return Unusable(path, "W tym folderze nie ma katalogu data. Wskaż główny folder Heroes V.");
 
-            var data = Directory.EnumerateDirectories(path, "data", AnyCase).FirstOrDefault();
-            if (data is null)
-                return new(path, [], "W tym folderze nie ma katalogu data. Wskaż główny folder Heroes V.");
-
-            string[] archives = [.. Directory.EnumerateFiles(data, "*.pak", AnyCase)
-                .Select(file => System.IO.Path.GetFileName(file))
-                .Order(StringComparer.OrdinalIgnoreCase)];
-            return new(path, archives, archives.Length == 0 ? "W katalogu data nie ma archiwów PAK." : null);
+            var archives = List(path, "data", ".pak");
+            return archives.Count == 0
+                ? Unusable(path, "W katalogu data nie ma archiwów PAK.")
+                : new(path, archives, List(path, "UserMODs", ".h5u", ".zip"), List(path, "Maps", ".h5m"), null);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            return new(path, [], $"Nie można odczytać folderu: {e.Message}");
+            return Unusable(path, $"Nie można odczytać folderu: {e.Message}");
         }
     }
+
+    private static GameFolder Unusable(string path, string problem) => new(path, [], [], [], problem);
+
+    private static IReadOnlyList<GameFile> List(string root, string directory, params string[] extensions) =>
+    [
+        .. new DirectoryInfo(root).EnumerateDirectories(directory, AnyCase)
+            .SelectMany(found => found.EnumerateFiles())
+            .Where(file => extensions.Contains(file.Extension, StringComparer.OrdinalIgnoreCase))
+            .OrderBy(file => file.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(file => new GameFile(file.Name, file.Length)),
+    ];
 }

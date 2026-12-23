@@ -10,4 +10,11 @@ public sealed class AssetsModule : IShantiriModule
     [
         "02-files.md", "03-database.md", "04-serializer.md", "05-ndb-classes.md", "06-geometry.md",
     ];
+    public IReadOnlyList<ModuleFeature> Features { get; } =
+    [
+        new("Przeglądanie archiwów i modów", "3a"),
+        new("Powiązania między plikami", "3b"),
+        new("Tekstury i dane modeli", "3c"),
+        new("Składanie obiektów i zapis moda", "5"),
+    ];
 }

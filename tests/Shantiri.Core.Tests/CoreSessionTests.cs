@@ -57,6 +57,20 @@ public sealed class CoreSessionTests : IDisposable
     }
 
     [Fact]
+    public void Refresh_notices_a_change_in_the_game_folder()
+    {
+        var game = _folder.CreateGame();
+        var session = CreateSession();
+        session.SetGameFolder(game);
+
+        File.Delete(Path.Combine(game, "data", "data.pak"));
+        session.RefreshGameFolder();
+
+        Assert.False(session.GameFolder!.IsReady);
+        Assert.Single(session.Messages.Items);
+    }
+
+    [Fact]
     public void Unreadable_settings_give_a_warning_instead_of_a_crash()
     {
         File.WriteAllText(Path.Combine(_folder.Create("Data"), "settings.json"), "{ uszkodzone");
@@ -86,5 +100,6 @@ public sealed class CoreSessionTests : IDisposable
     {
         public string Description => "";
         public IReadOnlyList<string> ResearchChapters => [];
+        public IReadOnlyList<ModuleFeature> Features => [];
     }
 }

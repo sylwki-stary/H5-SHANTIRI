@@ -25,6 +25,7 @@ GUI nie zna modułów. Dostaje je przez kontrakty z `Core`.
 - **Nowy widok** to plik w `GUI/Views` i jeden wpis w `GUI/ViewCatalog.cs`. Widok dostaje `CoreSession` jako `DataContext`. Okna się nie zmienia.
 - **Motyw:** `Themes/Dark.xaml` ma tylko kolory, `Icons.xaml` ikony, a `Controls.xaml` style. Okna wczytują `Theme.xaml` i odwołują się do niego przez `DynamicResource`.
 - **Komunikaty** zgłasza się przez `CoreSession.Messages`. Każde źródło podaje swój pełny stan, więc rozwiązany problem znika.
+- **Gotowość funkcji** na ekranie startowym podają moduły w `Features`. Gdy funkcja zacznie działać, moduł ustawia jej `IsReady`.
 - **Ustawienia** są w `Data/settings.json` obok programu.
 
 ## Moduły
