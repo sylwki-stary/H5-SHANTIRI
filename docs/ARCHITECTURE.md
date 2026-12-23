@@ -23,6 +23,7 @@ GUI nie zna modułów. Dostaje je przez kontrakty z `Core`.
 ## Okno
 
 - **Nowy widok** to plik w `GUI/Views` i jeden wpis w `GUI/ViewCatalog.cs`. Widok dostaje `CoreSession` jako `DataContext`. Okna się nie zmienia.
+- **Przejście do pliku** w innym widoku robi `ShellModel.Show`. Widok, który to obsługuje, implementuje `IResourceView`.
 - **Motyw:** `Themes/Dark.xaml` ma tylko kolory. Obok są ikony (`Icons`), pismo (`Text`) i style kontrolek (`Buttons`, `Inputs`, `Lists`, `Popups`, `Layout`). `Theme.Apply` wczytuje je dla całego programu, a okna odwołują się do nich przez `DynamicResource`.
 - **Wzornik motywu** otwiera się w ustawieniach i pokazuje każdy styl. Nowy styl dopisz także tam. Koloru, kroju i rozmiaru pisma nie wpisuje się w `GUI`, czego pilnuje zestaw `Architecture`.
 - **Komunikaty** zgłasza się przez `CoreSession.Messages`. Każde źródło podaje swój pełny stan, więc rozwiązany problem znika.
@@ -46,8 +47,16 @@ Mniejsze tematy są folderami w module, na przykład `Render/Lighting`, a nie os
 - **Kontrakt** jest w `Core/ResourceLibrary.cs`, a odczyt w `Assets/Files`. `CoreSession` wczytuje spis w tle po wskazaniu folderu i udostępnia go jako `Library`.
 - **Spis jest niezmienny.** Zawiera wszystkie wersje każdego pliku, od wygrywającej. Odświeżenie tworzy nowy spis. Archiwa otwiera się tylko na czas czytania, więc program ich nie blokuje.
 - **Własny czytnik ZIP.** `ZipArchive` z .NET odrzuca `data.pak`, bo plików jest więcej, niż mieści licznik w ZIP.
-- **Rodzaj zasobu** pochodzi z nazwy pliku. Pewny typ da odczyt XDB z etapu 3b.
+- **Rodzaj zasobu** pochodzi najpierw z nazwy pliku, a po odczytaniu bazy XDB z typu obiektu w pliku.
 - **Bez podpiętego moda.** Program pokazuje stan gry uruchomionej zwyczajnie. Mod podpięty przez edytor wygrywa zawsze, ale tego trybu jeszcze nie ma.
+
+## Baza XDB
+
+- **Kontrakt** jest w `Core/ResourceObject.cs`, a odczyt w `Assets/Database`. `ReadObject` czyta jeden plik wtedy, gdy ktoś go otwiera.
+- **Powiązania powstają w tle.** Najpierw jest spis samych plików i można już przeglądać. Potem `WithLinks` czyta wszystkie pliki XDB i tworzy nowy spis, który zna ich typy, użytkowników i braki. `CoreSession` podmienia wtedy `Library`.
+- **Własny czytnik XML.** Gra przyjmuje pliki, które czytnik z .NET odrzuca, i inaczej traktuje odwołania.
+- **Typ pól nie jest sprawdzany.** Program pokazuje to, co jest w pliku. Wartości domyślnych, które gra daje brakującym polom, nie dopisuje.
+- **Powiązania dotyczą tylko XDB.** Skrypty i kod gry też wskazują pliki, a tego spis nie obejmuje.
 
 ## Projektant i edycja
 

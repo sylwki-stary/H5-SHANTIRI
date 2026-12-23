@@ -1,3 +1,4 @@
+using Shantiri.Assets.Database;
 using Shantiri.Core;
 
 namespace Shantiri.Assets.Files;
@@ -5,6 +6,8 @@ namespace Shantiri.Assets.Files;
 internal sealed class ResourceLibrary : IResourceLibrary
 {
     private readonly ResourceFile[] _files;
+    private readonly Dictionary<string, ResourceFile> _byPath;
+    private readonly LinkIndex? _links;
     private readonly Dictionary<string, string[]> _allFolders;
     private readonly Dictionary<ResourceSource, Dictionary<string, string[]>> _foldersBySource;
 
@@ -18,11 +21,24 @@ internal sealed class ResourceLibrary : IResourceLibrary
             .SelectMany(file => file.Versions.Select(version => (version.Source, file.Folder)))
             .GroupBy(entry => entry.Source, entry => entry.Folder)
             .ToDictionary(group => group.Key, IndexFolders);
+        _byPath = IndexPaths(_files);
+    }
+
+    /// <summary>Te same pliki i foldery, uzupełnione o typy i powiązania.</summary>
+    private ResourceLibrary(ResourceLibrary other, LinkIndex links)
+    {
+        (Sources, Problems, _allFolders, _foldersBySource) = (other.Sources, other.Problems, other._allFolders, other._foldersBySource);
+        _links = links;
+        _files = [.. other._files.Select(file => links.GetObjectType(file) is { } type
+            ? file with { ObjectType = type, Kind = ResourceKinds.FromType(type) }
+            : file)];
+        _byPath = IndexPaths(_files);
     }
 
     public IReadOnlyList<ResourceSource> Sources { get; }
     public IReadOnlyList<ResourceFile> Files => _files;
     public IReadOnlyList<string> Problems { get; }
+    public bool HasLinks => _links is not null;
 
     public IReadOnlyList<string> GetFolders(ResourceSource? source, string folder)
     {
@@ -34,6 +50,7 @@ internal sealed class ResourceLibrary : IResourceLibrary
     {
         var files = new List<ResourceFile>();
         var kinds = new Dictionary<ResourceKind, int>();
+        var types = new Dictionary<string, int>();
         var extensions = new Dictionary<string, int>();
         var winners = new Dictionary<ResourceSource, int>();
         var sizes = new Dictionary<ResourceSize, int>();
@@ -50,37 +67,61 @@ internal sealed class ResourceLibrary : IResourceLibrary
             searched++;
             if (query.ManyVersions && file.Versions.Count < 2)
                 continue;
+            if (query.MissingLinks && GetMissing(file).Count == 0)
+                continue;
             if (!words.All(word => file.Path.Contains(word, StringComparison.OrdinalIgnoreCase)))
                 continue;
 
             var size = ResourceQuery.SizeOf(file.Winner.Size);
             var kindFits = query.Kind is null || query.Kind == file.Kind;
+            var typeFits = query.ObjectType is null || query.ObjectType == file.ObjectType;
             var extensionFits = query.Extension is null || query.Extension == file.Extension;
             var winnerFits = query.Winner is null || query.Winner == file.Winner.Source;
             var sizeFits = query.Size is null || query.Size == size;
 
             // Przy każdym filtrze liczymy pliki, które przeszły pozostałe. Dzięki temu widać, co da jego zmiana.
-            if (extensionFits && winnerFits && sizeFits)
+            var fits = new[] { kindFits, typeFits, extensionFits, winnerFits, sizeFits }.Count(fit => fit);
+            bool OthersFit(bool fit) => fits - (fit ? 1 : 0) == 4;
+            if (OthersFit(kindFits))
                 Count(kinds, file.Kind);
-            if (kindFits && winnerFits && sizeFits)
+            if (OthersFit(typeFits) && file.ObjectType is not null)
+                Count(types, file.ObjectType);
+            if (OthersFit(extensionFits))
                 Count(extensions, file.Extension);
-            if (kindFits && extensionFits && sizeFits)
+            if (OthersFit(winnerFits))
                 Count(winners, file.Winner.Source);
-            if (kindFits && extensionFits && winnerFits)
+            if (OthersFit(sizeFits))
                 Count(sizes, size);
 
-            if (kindFits && extensionFits && winnerFits && sizeFits
-                && (query.IsSearch || file.Folder.Equals(query.Folder, StringComparison.OrdinalIgnoreCase)))
+            if (fits == 5 && (query.IsSearch || file.Folder.Equals(query.Folder, StringComparison.OrdinalIgnoreCase)))
                 files.Add(file);
         }
 
         var folders = query.IsSearch ? [] : GetFolders(query.Source, query.Folder);
-        return new(folders, Sort(files, query), searched, kinds, extensions, winners, sizes);
+        return new(folders, Sort(files, query), searched, kinds, types, extensions, winners, sizes);
     }
 
     public Stream Open(ResourceFile file, ResourceVersion version) => version.Source.Kind == ResourceSourceKind.LooseFiles
         ? File.OpenRead(Path.Combine(version.Source.Path, file.Path))
         : ZipArchiveReader.Open(version.Source.Path, version.Position);
+
+    public ResourceFile? GetFile(string path) => _byPath.GetValueOrDefault(path);
+
+    public ResourceObject ReadObject(ResourceFile file, string? id = null)
+    {
+        using var stream = Open(file, file.Winner);
+        return new ObjectReader(GetFile).Read(file, stream, id);
+    }
+
+    public IResourceLibrary WithLinks(CancellationToken cancellation) => new ResourceLibrary(this, LinkIndex.Create(this, cancellation));
+
+    public IReadOnlyList<ResourceFile> GetUsers(ResourceFile file) =>
+        _links is null ? [] : [.. _links.GetUsers(file).Select(path => _byPath[path])];
+
+    public IReadOnlyList<string> GetMissing(ResourceFile file) => _links?.GetMissing(file) ?? [];
+
+    private static Dictionary<string, ResourceFile> IndexPaths(ResourceFile[] files) =>
+        files.ToDictionary(file => file.Path, StringComparer.OrdinalIgnoreCase);
 
     private static bool IsInside(string folder, string parent) =>
         parent.Length == 0

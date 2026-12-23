@@ -141,6 +141,27 @@
     </Setter>
   </Style>
 
+  <!-- Nazwa innego elementu, którą można otworzyć. -->
+  <Style x:Key="Link" TargetType="Button">
+    <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+    <Setter Property="HorizontalAlignment" Value="Left" />
+    <Setter Property="FocusVisualStyle" Value="{DynamicResource FocusFrame}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border Background="Transparent" Padding="0,3">
+            <ContentPresenter />
+          </Border>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter Property="Foreground" Value="{DynamicResource AccentHover}" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+
   <!-- Pozycja nawigacji: Tag to ikona, Content to nazwa. -->
   <Style x:Key="NavigationItem" TargetType="RadioButton">
     <Setter Property="Foreground" Value="{DynamicResource SecondaryText}" />

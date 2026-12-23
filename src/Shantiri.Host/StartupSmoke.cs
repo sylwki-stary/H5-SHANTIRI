@@ -14,6 +14,8 @@ namespace Shantiri.Host;
 /// </summary>
 internal static class StartupSmoke
 {
+    private const string TestObject = "Units/Test.(Model).xdb";
+
     public static void Run(Application app, Func<string, CoreSession> createSession, string marker)
     {
         var work = marker + ".work";
@@ -23,10 +25,21 @@ internal static class StartupSmoke
         Directory.CreateDirectory(Path.Combine(game, "data"));
         using (var archive = ZipFile.Open(Path.Combine(game, "data", "test.pak"), ZipArchiveMode.Create))
         {
-            foreach (var name in new[] { "test.txt", "Units/Test.(Model).xdb" })
+            Add("test.txt", "test");
+            Add(TestObject, """
+                <Model>
+                  <Size><x>1</x><y>2</y></Size>
+                  <Materials>
+                    <Item href="#n:inline(Material)" id="a"><Material><Texture href="/brak.xdb#xpointer(/Texture)"/></Material></Item>
+                    <Item href="/test.txt"/>
+                  </Materials>
+                </Model>
+                """);
+
+            void Add(string name, string content)
             {
                 using var file = new StreamWriter(archive.CreateEntry(name).Open());
-                file.Write("test");
+                file.Write(content);
             }
         }
 
@@ -45,9 +58,14 @@ internal static class StartupSmoke
                 await VisitAllViews(window);
                 session.SetGameFolder(game);
                 await session.LibraryLoading;
-                if (session.Library is not { Files.Count: 2 })
+                if (session.Library is not { Files.Count: 2, HasLinks: true } library || library.GetMissing(library.GetFile(TestObject)!).Count != 1)
                     errors.WriteLine("Nie odczytano archiwum utworzonego na próbę.");
                 await VisitAllViews(window);
+                foreach (var view in new[] { ViewIds.Assets, ViewIds.GameObject })
+                {
+                    window.Shell.Show(view, TestObject);
+                    await Task.Delay(500); // Plik jest czytany w tle.
+                }
                 await OpenThemeSamples(window);
             }
             catch (Exception e)

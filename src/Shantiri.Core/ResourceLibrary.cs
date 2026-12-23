@@ -28,6 +28,28 @@ public interface IResourceLibrary
     /// <summary>Otwiera zawartość jednej wersji pliku, tylko do odczytu.</summary>
     /// <exception cref="InvalidDataException">Gra także nie odczytałaby tego pliku.</exception>
     Stream Open(ResourceFile file, ResourceVersion version);
+
+    /// <summary>Plik o tej ścieżce albo null. Wielkość liter nie ma znaczenia.</summary>
+    ResourceFile? GetFile(string path);
+
+    /// <summary>Czyta obiekt z wygrywającej wersji pliku XDB.</summary>
+    /// <param name="id">Obiekt zapisany w środku pliku albo null, gdy główny.</param>
+    /// <exception cref="InvalidDataException">Plik nie zawiera takiego obiektu.</exception>
+    ResourceObject ReadObject(ResourceFile file, string? id = null);
+
+    /// <summary>
+    /// Czyta wszystkie pliki XDB i tworzy spis, który zna ich typy i powiązania. Działa długo, więc wołaj poza wątkiem okna.
+    /// </summary>
+    IResourceLibrary WithLinks(CancellationToken cancellation);
+
+    /// <summary>Czy ten spis zna powiązania. Bez nich dwie następne metody zwracają puste listy.</summary>
+    bool HasLinks { get; }
+
+    /// <summary>Pliki XDB, które odwołują się do tego pliku.</summary>
+    IReadOnlyList<ResourceFile> GetUsers(ResourceFile file);
+
+    /// <summary>Ścieżki, do których plik się odwołuje, choć gra ich nie ma.</summary>
+    IReadOnlyList<string> GetMissing(ResourceFile file);
 }
 
 public enum ResourceSourceKind
@@ -71,13 +93,17 @@ public sealed record ResourceFile(string Path, ResourceKind Kind, IReadOnlyList<
     /// <summary>Rozszerzenie małymi literami, z kropką, albo pusty tekst.</summary>
     public string Extension { get; } = System.IO.Path.GetExtension(Path).ToLowerInvariant();
 
+    /// <summary>Typ głównego obiektu XDB, znany dopiero w spisie z powiązaniami. Dla pozostałych plików null.</summary>
+    public string? ObjectType { get; init; }
+
     /// <summary>Wersja, którą wczyta gra.</summary>
     public ResourceVersion Winner => Versions[0];
 }
 
-/// <summary>Rodzaj zasobu rozpoznany po nazwie, bez czytania zawartości.</summary>
+/// <summary>Rodzaj zasobu. Spis bez powiązań rozpoznaje go po nazwie, a z powiązaniami po typie obiektu w pliku XDB.</summary>
 public enum ResourceKind
 {
+    Character,
     Model,
     Geometry,
     Texture,
@@ -124,6 +150,9 @@ public sealed record ResourceQuery
     /// <summary>Słowa oddzielone spacją. Każde musi być w ścieżce.</summary>
     public string Text { get; init; } = "";
     public ResourceKind? Kind { get; init; }
+
+    /// <summary>Typ obiektu XDB.</summary>
+    public string? ObjectType { get; init; }
     public string? Extension { get; init; }
 
     /// <summary>Źródło wygrywającej wersji.</summary>
@@ -131,10 +160,14 @@ public sealed record ResourceQuery
     public ResourceSize? Size { get; init; }
     public bool ManyVersions { get; init; }
 
+    /// <summary>Tylko pliki, które odwołują się do czegoś, czego gra nie ma.</summary>
+    public bool MissingLinks { get; init; }
+
     public ResourceOrder Order { get; init; }
     public bool Descending { get; init; }
 
-    public bool HasFilters => Kind is not null || Extension is not null || Winner is not null || Size is not null || ManyVersions;
+    public bool HasFilters => Kind is not null || ObjectType is not null || Extension is not null || Winner is not null || Size is not null
+        || ManyVersions || MissingLinks;
     public bool IsSearch => HasFilters || !string.IsNullOrWhiteSpace(Text);
 
     public static ResourceSize SizeOf(long bytes) =>
@@ -149,6 +182,7 @@ public sealed record ResourceResult(
     IReadOnlyList<ResourceFile> Files,
     int SearchedCount,
     IReadOnlyDictionary<ResourceKind, int> Kinds,
+    IReadOnlyDictionary<string, int> ObjectTypes,
     IReadOnlyDictionary<string, int> Extensions,
     IReadOnlyDictionary<ResourceSource, int> Winners,
     IReadOnlyDictionary<ResourceSize, int> Sizes);

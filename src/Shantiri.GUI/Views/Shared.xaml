@@ -1,0 +1,26 @@
+<!-- Części wspólne widoków z zasobami. -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:gui="clr-namespace:Shantiri.GUI">
+  <gui:ResourceKeyConverter x:Key="FromTheme" />
+  <BooleanToVisibilityConverter x:Key="ShowWhen" />
+  <!-- Znika, gdy nie ma tekstu. -->
+  <Style x:Key="OptionalText" TargetType="TextBlock" BasedOn="{StaticResource Secondary}">
+    <Style.Triggers>
+      <Trigger Property="Text" Value="">
+        <Setter Property="Visibility" Value="Collapsed" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+  <!-- Ikona elementu, którego właściwość Icon podaje klucz z motywu. -->
+  <DataTemplate x:Key="ItemIcon">
+    <ContentControl Style="{DynamicResource Icon}" MaxWidth="16" MaxHeight="16" Foreground="{DynamicResource SecondaryText}">
+      <ContentControl.Tag>
+        <MultiBinding Converter="{StaticResource FromTheme}">
+          <Binding RelativeSource="{RelativeSource Self}" />
+          <Binding Path="Icon" />
+        </MultiBinding>
+      </ContentControl.Tag>
+    </ContentControl>
+  </DataTemplate>
+</ResourceDictionary>
