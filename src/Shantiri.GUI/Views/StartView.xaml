@@ -67,7 +67,7 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
-            <TextBlock Text="Program sprawdził tylko, czy pliki są na miejscu. Zawartość archiwów zacznie czytać w etapie 3a."
+            <TextBlock Text="Zawartość archiwów przejrzysz w widoku Zasoby."
                        Style="{DynamicResource Secondary}" Margin="0,8,0,0" />
           </StackPanel>
         </Border>

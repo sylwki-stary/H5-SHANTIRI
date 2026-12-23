@@ -1,6 +1,7 @@
 <!-- Karty, panele, rozdzielacze i paski przewijania. -->
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=System.Runtime">
   <Style x:Key="Card" TargetType="Border">
     <Setter Property="Background" Value="{DynamicResource PanelBackground}" />
     <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
@@ -72,6 +73,10 @@
         <ControlTemplate TargetType="ScrollBar">
           <Grid Background="{TemplateBinding Background}">
             <Track x:Name="PART_Track" IsDirectionReversed="True">
+              <Track.Resources>
+                <!-- Najkrótszy uchwyt ma połowę tej wartości. Bez niej przy 100 tys. wierszy byłby nie do złapania. -->
+                <sys:Double x:Key="{x:Static SystemParameters.VerticalScrollBarButtonHeightKey}">56</sys:Double>
+              </Track.Resources>
               <Track.DecreaseRepeatButton>
                 <RepeatButton Command="ScrollBar.PageUpCommand" Style="{DynamicResource ScrollPage}" />
               </Track.DecreaseRepeatButton>

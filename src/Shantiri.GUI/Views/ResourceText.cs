@@ -1,0 +1,64 @@
+using Shantiri.Core;
+
+namespace Shantiri.GUI.Views;
+
+/// <summary>Nazwy, liczby i ikony zasobów w postaci dla użytkownika.</summary>
+internal static class ResourceText
+{
+    public static string Kind(ResourceKind kind) => kind switch
+    {
+        ResourceKind.Model => "Model",
+        ResourceKind.Geometry => "Geometria",
+        ResourceKind.Texture => "Tekstura",
+        ResourceKind.Material => "Materiał",
+        ResourceKind.Skeleton => "Szkielet",
+        ResourceKind.Animation => "Animacja",
+        ResourceKind.Effect => "Efekt",
+        ResourceKind.Particles => "Cząsteczki",
+        ResourceKind.Light => "Światło",
+        ResourceKind.Sound => "Dźwięk",
+        ResourceKind.Interface => "Interfejs gry",
+        ResourceKind.Text => "Tekst",
+        ResourceKind.Script => "Skrypt",
+        ResourceKind.Data => "Dane XDB",
+        _ => "Inny plik",
+    };
+
+    /// <summary>Klucz ikony z Themes/Icons.xaml.</summary>
+    public static string Icon(ResourceKind kind) => kind switch
+    {
+        ResourceKind.Model or ResourceKind.Geometry => "IconModel",
+        ResourceKind.Texture => "IconTexture",
+        ResourceKind.Material => "IconMaterial",
+        ResourceKind.Skeleton => "IconSkeleton",
+        ResourceKind.Animation => "IconAnimation",
+        ResourceKind.Effect or ResourceKind.Particles => "IconEffect",
+        ResourceKind.Light => "IconLight",
+        ResourceKind.Sound => "IconSound",
+        ResourceKind.Text or ResourceKind.Script => "IconText",
+        _ => "IconFile",
+    };
+
+    public static string SizeRange(ResourceSize size) => size switch
+    {
+        ResourceSize.Small => "do 10 KB",
+        ResourceSize.Medium => "10–300 KB",
+        _ => "ponad 300 KB",
+    };
+
+    public static string Extension(string extension) => extension.Length == 0 ? "bez rozszerzenia" : extension;
+
+    public static string Size(long bytes) => bytes switch
+    {
+        < 1024 => $"{bytes} B",
+        < 1024 * 1024 => $"{bytes / 1024.0:N1} KB",
+        _ => $"{bytes / 1048576.0:N1} MB",
+    };
+
+    public static string Files(int count) => $"{count:N0} {Plural(count, "plik", "pliki", "plików")}";
+
+    public static string Folders(int count) => $"{count:N0} {Plural(count, "folder", "foldery", "folderów")}";
+
+    private static string Plural(int count, string one, string few, string many) =>
+        count == 1 ? one : count % 10 is >= 2 and <= 4 && count % 100 is < 12 or > 14 ? few : many;
+}
