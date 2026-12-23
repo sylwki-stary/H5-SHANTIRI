@@ -1,13 +1,14 @@
 using System.Windows;
-using Shantiri.Engine;
+using Shantiri.Core;
 
-namespace Shantiri.App;
+namespace Shantiri.GUI;
 
 public partial class MainWindow : Window
 {
-    public MainWindow()
+    public MainWindow(CoreSession session)
     {
         InitializeComponent();
+        DataContext = session;
         Title = $"{ProductInfo.Name} {ProductInfo.Version}";
     }
 }

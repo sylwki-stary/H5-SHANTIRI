@@ -10,13 +10,24 @@
 ## Kod
 
 - Kod odtwarzający silnik ma komentarz z plikiem badań i adresem funkcji, na przykład `// H5-Render: docs/pseudocode/terrain.md, VA 00B72730`.
-- `Shantiri.Engine` nie zależy od WPF ani innych bibliotek okien. Okna są w `Shantiri.App`.
+- Program składa się z modułów opisanych w [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Moduł zależy tylko od `Core`, a łączy je `Host`. Pilnuje tego zestaw testów `Architecture`.
+- Gdy moduły muszą współpracować, dodaj kontrakt w `Core`. Bezpośrednia zależność między modułami wymaga zgody właściciela.
+- Okna są tylko w `GUI`, `Themes` i `Host`.
 - Nową logikę silnika pokrywaj testem. Zgodność z grą deklaruj tylko wtedy, gdy ją porównano.
 - Ostrzeżenia kompilatora są błędami.
+
+## Budowanie i testy
+
+- Właściciel kompiluje i testuje na lokalnym dysku przez `BRANCH.cmd`. To rozstrzygający odbiór zmiany. Budowanie na GitHubie jest tylko kontrolą pomocniczą.
+- Jedyna robocza instalacja to `.build/work/app/SHANTIRI.exe`. Nie twórz drugiej. Nie ruszaj w niej `Data` ani `Logs`.
+- Pliki robocze, logi i wyniki trafiają do `.build`, nie do katalogu głównego.
+- Zestaw testów modułu nazywa się `tests/Shantiri.<Moduł>.Tests`. `TEST_SHANTIRI.cmd` znajduje go sam.
+- Pliki `.cmd` i `.ps1` pisz bez polskich znaków i zgodnie z Windows PowerShell 5.1.
+- Podpisywania i wydań na razie nie ma. Nie dodawaj ich bez polecenia.
 
 ## Repozytorium
 
 - Nie dodawaj plików gry ani ich fragmentów (PAK, EXE, DLL, tekstury, modele). Testy używają danych utworzonych w kodzie.
-- Zmiany idą przez gałąź i PR do `main`. PR scala właściciel.
-- Przed PR uruchom `dotnet build` i `dotnet test`.
+- Każda zmiana ma osobną gałąź i PR do `main`. PR scala właściciel. W raporcie podaj nazwę gałęzi i link do PR.
+- Przed PR uruchom budowanie i testy. Poza Windows użyj `dotnet build` i `dotnet test`, a zestaw `Startup` podaj jako niewykonany.
 - Badania silnika prowadzi się w H5-Render, nie tutaj.

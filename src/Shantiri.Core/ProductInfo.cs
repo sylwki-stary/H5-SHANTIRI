@@ -1,6 +1,6 @@
 using System.Reflection;
 
-namespace Shantiri.Engine;
+namespace Shantiri.Core;
 
 public static class ProductInfo
 {

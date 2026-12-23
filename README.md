@@ -6,27 +6,33 @@ Program powstaje od nowa. Źródłem prawdy o silniku są badania w [H5-Render](
 
 ## Stan
 
-Jest szkielet: puste okno, biblioteka silnika, testy i automatyczne budowanie. Funkcji przeglądarki jeszcze nie ma.
+Jest szkielet: okno z listą modułów, moduły bez logiki, testy i skrypty. Funkcji przeglądarki jeszcze nie ma.
 
-## Układ
+Program jest do użytku własnego: bez podpisywania i bez publicznych wydań.
 
-| Ścieżka | Zawartość |
-|---|---|
-| `src/Shantiri.Engine` | logika silnika bez okien i bez zależności od Windows |
-| `src/Shantiri.App` | program z oknem (WPF) |
-| `tests/Shantiri.Engine.Tests` | testy silnika |
-| [docs/SOURCES.md](docs/SOURCES.md) | skąd bierzemy wiedzę i jak rozstrzygać sprzeczności |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | podział programu i rozdziały badań dla każdej części |
-| [AGENTS.md](AGENTS.md) | zasady pracy w repozytorium |
+## Praca na lokalnym dysku
 
-## Budowanie
+Potrzebne są Windows x64, Git i .NET SDK 10. Kopię roboczą trzymaj poza folderem synchronizowanym przez Dysk Google.
 
-Potrzebny jest .NET SDK 10. Program z oknem działa tylko na Windows.
-
-```sh
-dotnet build
-dotnet test
-dotnet run --project src/Shantiri.App
+```cmd
+git clone https://github.com/sylwki-stary/H5-SHANTIRI.git D:\H5-SHANTIRI
+cd /d D:\H5-SHANTIRI
+BRANCH.cmd
 ```
 
-Na Linuksie `dotnet build` i `dotnet test` też działają, ale okna nie da się uruchomić.
+| Polecenie | Co robi |
+|---|---|
+| `BRANCH.cmd` | pokazuje gałęzie z GitHuba, pobiera wybraną i proponuje BUILD oraz TEST |
+| `BRANCH.cmd -Main` | wraca na `main` i usuwa scalone gałęzie lokalne |
+| `BUILD.cmd` | kompiluje program do `.build/work/app/SHANTIRI.exe` |
+| `BUILD.cmd -Full` | to samo, ale od zera |
+| `TEST_SHANTIRI.cmd` | uruchamia wszystkie testy i sprawdza, czy okno się otwiera |
+| `TEST_SHANTIRI.cmd -Only Core,Startup` | uruchamia tylko wybrane zestawy |
+
+Jest jedna robocza instalacja: `.build/work/app`. BUILD wymienia w niej program, a katalogi `Data` i `Logs` zostawia. Wszystko, co tworzą skrypty, trafia do `.build`.
+
+## Dokumenty
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): moduły i kolejność prac.
+- [docs/SOURCES.md](docs/SOURCES.md): skąd bierzemy wiedzę i jak rozstrzygać sprzeczności.
+- [AGENTS.md](AGENTS.md): zasady pracy w repozytorium.

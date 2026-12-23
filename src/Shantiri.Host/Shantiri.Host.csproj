@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>SHANTIRI</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Shantiri.Core/Shantiri.Core.csproj" />
+    <ProjectReference Include="../Shantiri.GUI/Shantiri.GUI.csproj" />
+    <ProjectReference Include="../Shantiri.Files/Shantiri.Files.csproj" />
+    <ProjectReference Include="../Shantiri.Resources/Shantiri.Resources.csproj" />
+    <ProjectReference Include="../Shantiri.Geometry/Shantiri.Geometry.csproj" />
+    <ProjectReference Include="../Shantiri.Materials/Shantiri.Materials.csproj" />
+    <ProjectReference Include="../Shantiri.Animation/Shantiri.Animation.csproj" />
+    <ProjectReference Include="../Shantiri.Scene/Shantiri.Scene.csproj" />
+    <ProjectReference Include="../Shantiri.Lighting/Shantiri.Lighting.csproj" />
+    <ProjectReference Include="../Shantiri.Effects/Shantiri.Effects.csproj" />
+    <ProjectReference Include="../Shantiri.Terrain/Shantiri.Terrain.csproj" />
+    <ProjectReference Include="../Shantiri.Rendering/Shantiri.Rendering.csproj" />
+  </ItemGroup>
+</Project>

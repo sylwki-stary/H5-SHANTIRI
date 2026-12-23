@@ -1,9 +1,22 @@
 <Solution>
   <Folder Name="/src/">
-    <Project Path="src/Shantiri.App/Shantiri.App.csproj" />
-    <Project Path="src/Shantiri.Engine/Shantiri.Engine.csproj" />
+    <Project Path="src/Shantiri.Animation/Shantiri.Animation.csproj" />
+    <Project Path="src/Shantiri.Core/Shantiri.Core.csproj" />
+    <Project Path="src/Shantiri.Effects/Shantiri.Effects.csproj" />
+    <Project Path="src/Shantiri.Files/Shantiri.Files.csproj" />
+    <Project Path="src/Shantiri.Geometry/Shantiri.Geometry.csproj" />
+    <Project Path="src/Shantiri.GUI/Shantiri.GUI.csproj" />
+    <Project Path="src/Shantiri.Host/Shantiri.Host.csproj" />
+    <Project Path="src/Shantiri.Lighting/Shantiri.Lighting.csproj" />
+    <Project Path="src/Shantiri.Materials/Shantiri.Materials.csproj" />
+    <Project Path="src/Shantiri.Rendering/Shantiri.Rendering.csproj" />
+    <Project Path="src/Shantiri.Resources/Shantiri.Resources.csproj" />
+    <Project Path="src/Shantiri.Scene/Shantiri.Scene.csproj" />
+    <Project Path="src/Shantiri.Terrain/Shantiri.Terrain.csproj" />
+    <Project Path="src/Shantiri.Themes/Shantiri.Themes.csproj" />
   </Folder>
   <Folder Name="/tests/">
-    <Project Path="tests/Shantiri.Engine.Tests/Shantiri.Engine.Tests.csproj" />
+    <Project Path="tests/Shantiri.Architecture.Tests/Shantiri.Architecture.Tests.csproj" />
+    <Project Path="tests/Shantiri.Core.Tests/Shantiri.Core.Tests.csproj" />
   </Folder>
 </Solution>

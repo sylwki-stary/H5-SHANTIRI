@@ -1,0 +1,24 @@
+<Window x:Class="Shantiri.GUI.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Width="1280" Height="800"
+        WindowStartupLocation="CenterScreen">
+  <Window.Resources>
+    <ResourceDictionary Source="/Shantiri.Themes;component/Dark.xaml" />
+  </Window.Resources>
+  <Grid Background="{StaticResource WindowBackground}">
+    <StackPanel Margin="32">
+      <TextBlock Text="Moduły" FontSize="24" Foreground="{StaticResource PrimaryText}" Margin="0,0,0,16" />
+      <ItemsControl ItemsSource="{Binding Modules}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <StackPanel Orientation="Horizontal" Margin="0,4">
+              <TextBlock Text="{Binding Name}" Width="140" FontWeight="SemiBold" Foreground="{StaticResource PrimaryText}" />
+              <TextBlock Text="{Binding Description}" Foreground="{StaticResource SecondaryText}" />
+            </StackPanel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+  </Grid>
+</Window>

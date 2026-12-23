@@ -6,5 +6,6 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <ArtifactsPath>$(MSBuildThisFileDirectory).build/work</ArtifactsPath>
   </PropertyGroup>
 </Project>
