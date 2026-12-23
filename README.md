@@ -35,6 +35,7 @@ Jest jedna robocza instalacja: `.build/work/app`. BUILD wymienia w niej program,
 
 ## Dokumenty
 
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): moduły i kolejność prac.
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): moduły.
+- [docs/PLAN.md](docs/PLAN.md): kolejność prac.
 - [docs/SOURCES.md](docs/SOURCES.md): skąd bierzemy wiedzę i jak rozstrzygać sprzeczności.
 - [AGENTS.md](AGENTS.md): zasady pracy w repozytorium.
