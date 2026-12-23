@@ -6,7 +6,7 @@ Program powstaje od nowa. Źródłem prawdy o silniku są badania w [H5-Render](
 
 ## Stan
 
-Jest szkielet: okno z listą modułów, moduły bez logiki, testy i skrypty. Żadna z planowanych funkcji jeszcze nie działa.
+Jest okno z nawigacją, ustawieniami, komunikatami i paskiem stanu. Działa wskazanie folderu gry. Widoki Zasoby, Obiekt i Projektant mają układ paneli, ale jeszcze bez funkcji.
 
 Program jest do użytku własnego: bez podpisywania i bez publicznych wydań.
 
@@ -28,7 +28,7 @@ Polecenia są dla PowerShell. Skrypty można też uruchomić dwuklikiem, ale okn
 | `.\BRANCH.cmd -Main` | wraca na `main` i usuwa scalone gałęzie lokalne |
 | `.\BUILD.cmd` | kompiluje program do `.build/work/app/SHANTIRI.exe` |
 | `.\BUILD.cmd -Full` | to samo, ale od zera |
-| `.\TEST_SHANTIRI.cmd` | uruchamia wszystkie testy i sprawdza, czy okno się otwiera |
+| `.\TEST_SHANTIRI.cmd` | uruchamia wszystkie testy i sprawdza, czy otwiera się okno i każdy widok |
 | `.\TEST_SHANTIRI.cmd -Only "Core,Startup"` | uruchamia tylko wybrane zestawy |
 
 Jest jedna robocza instalacja: `.build/work/app`. BUILD wymienia w niej program, a katalogi `Data` i `Logs` zostawia. Wszystko, co tworzą skrypty, trafia do `.build`.

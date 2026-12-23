@@ -35,7 +35,7 @@ function Invoke-TestProject([string]$Suite, [string]$Log) {
 }
 
 function Invoke-Startup([string]$Log) {
-    # Uruchamia skompilowany program: okno ma sie wczytac, zapisac znacznik i samo zamknac.
+    # Uruchamia skompilowany program: okno i wszystkie widoki maja sie wczytac, zapisac znacznik i samo zamknac.
     $marker = Join-Path $latest 'Startup.marker'
     $process = Start-Process -FilePath (Join-Path $bin 'Shantiri.Host/release/SHANTIRI.exe') `
         -ArgumentList '--startup-smoke', "`"$marker`"" -PassThru
@@ -46,6 +46,9 @@ function Invoke-Startup([string]$Log) {
         return $false
     }
     "Kod wyjscia: $($process.ExitCode), znacznik: $(Test-Path -LiteralPath $marker)" | Out-File -FilePath $Log -Encoding utf8
+    if (Test-Path -LiteralPath "$marker.errors.txt") {
+        Get-Content -LiteralPath "$marker.errors.txt" -Encoding UTF8 | Out-File -FilePath $Log -Encoding utf8 -Append
+    }
     return $process.ExitCode -eq 0 -and (Test-Path -LiteralPath $marker)
 }
 

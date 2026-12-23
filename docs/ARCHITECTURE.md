@@ -20,6 +20,13 @@ Host ── GUI ── Themes
 
 GUI nie zna modułów. Dostaje je przez kontrakty z `Core`.
 
+## Okno
+
+- **Nowy widok** to plik w `GUI/Views` i jeden wpis w `GUI/ViewCatalog.cs`. Widok dostaje `CoreSession` jako `DataContext`. Okna się nie zmienia.
+- **Motyw:** `Themes/Dark.xaml` ma tylko kolory, `Icons.xaml` ikony, a `Controls.xaml` style. Okna wczytują `Theme.xaml` i odwołują się do niego przez `DynamicResource`.
+- **Komunikaty** zgłasza się przez `CoreSession.Messages`. Każde źródło podaje swój pełny stan, więc rozwiązany problem znika.
+- **Ustawienia** są w `Data/settings.json` obok programu.
+
 ## Moduły
 
 Każdy moduł zależy tylko od `Core`. Współpracują przez kontrakty z `Core`: `Assets` czyta i zapisuje dane, `Animation` liczy położenia kości, a `Render` rysuje. Teraz moduły mają tylko opis. Rozdziały są w `docs/engine` w H5-Render.
