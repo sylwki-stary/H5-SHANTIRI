@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Shantiri.App/Shantiri.App.csproj" />
+    <Project Path="src/Shantiri.Engine/Shantiri.Engine.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Shantiri.Engine.Tests/Shantiri.Engine.Tests.csproj" />
+  </Folder>
+</Solution>
