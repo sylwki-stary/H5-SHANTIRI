@@ -1,0 +1,14 @@
+using Shantiri.Core;
+
+namespace Shantiri.Render;
+
+public sealed class RenderModule : IShantiriModule
+{
+    public string Name => "Render";
+    public string Description => "Scena i rysowanie obrazu";
+    public IReadOnlyList<string> ResearchChapters { get; } =
+    [
+        "08-parts.md", "09-materials.md", "10-device.md", "11-scene.md", "12-light.md",
+        "13-effects.md", "14-terrain.md", "15-frame.md", "16-camera.md",
+    ];
+}

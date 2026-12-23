@@ -22,22 +22,23 @@ GUI nie zna modułów. Dostaje je przez kontrakty z `Core`.
 
 ## Moduły
 
-Każdy moduł zależy tylko od `Core`. Teraz moduły mają tylko opis, a logika powstaje w proponowanej kolejności z tabeli. Rozdziały są w `docs/engine` w H5-Render.
+Każdy moduł zależy tylko od `Core`. Współpracują przez kontrakty z `Core`: `Assets` czyta dane, `Animation` liczy położenia kości, a `Render` rysuje. Teraz moduły mają tylko opis. Rozdziały są w `docs/engine` w H5-Render.
 
-| Krok | Moduł | Odpowiedzialność | Rozdziały badań |
-|---|---|---|---|
-| 1 | `Files` | archiwa gry, mody, strumienie | `02-files.md` |
-| 2 | `Resources` | baza zasobów: XDB i pliki binarne | `03-database.md`, `04-serializer.md`, `05-ndb-classes.md` |
-| 3 | `Geometry` | siatki i części modelu | `06-geometry.md`, `08-parts.md` |
-| 4 | `Materials` | materiały i tekstury | `09-materials.md` |
-| 5 | `Rendering` | karta graficzna i rysowanie klatki | `10-device.md`, `15-frame.md` |
-| 5 | `Scene` | scena, kamera, widoczne części | `11-scene.md`, `16-camera.md` |
-| 6 | `Animation` | szkielety i animacje | `07-animation.md` |
-| 7 | `Lighting` | światło i cienie | `12-light.md` |
-| 8 | `Effects` | efekty i cząsteczki | `13-effects.md` |
-| 8 | `Terrain` | teren, skały, woda | `14-terrain.md` |
+| Moduł | Odpowiedzialność | Rozdziały badań |
+|---|---|---|
+| `Assets` | archiwa gry i mody, baza zasobów XDB, odczyt modeli, tekstur, szkieletów, klipów i terenu | `02-files.md`, `03-database.md`, `04-serializer.md`, `05-ndb-classes.md`, `06-geometry.md` |
+| `Animation` | odtwarzanie klipów, położenia kości, zegary animacji | `07-animation.md` |
+| `Render` | karta graficzna, scena, kamera, materiały, światło, efekty, teren i klatka | od `08-parts.md` do `16-camera.md` |
 
-Nowy moduł to projekt `src/Shantiri.<Moduł>`, klasa implementująca `IShantiriModule`, wpis w `Host` i wiersz w tej tabeli.
+Mniejsze tematy są folderami w module, na przykład `Render/Lighting`, a nie osobnymi projektami. Nowy projekt w `src` wymaga decyzji właściciela, bo każdy to kolejny plik DLL.
+
+## Proponowana kolejność prac
+
+1. `Assets`: archiwa i mody, potem baza zasobów.
+2. `Assets`: modele i tekstury.
+3. `Render`: karta graficzna, scena, kamera i materiały.
+4. `Animation`: szkielety i klipy.
+5. `Render`: światło, efekty i teren.
 
 ## Technologia
 

@@ -16,6 +16,13 @@ public class ModuleReferenceTests
 
     public static TheoryData<string> Projects => [.. ReadProjects().Keys.Where(name => name != "Host")];
 
+    [Fact]
+    public void Source_contains_only_the_agreed_projects()
+    {
+        Assert.Equal(["Animation", "Assets", "Core", "GUI", "Host", "Render", "Themes"],
+            ReadProjects().Keys.Order(StringComparer.Ordinal));
+    }
+
     [Theory]
     [MemberData(nameof(Projects))]
     public void Project_references_only_what_the_architecture_allows(string project)

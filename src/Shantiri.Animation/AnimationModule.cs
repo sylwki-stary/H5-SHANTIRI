@@ -6,5 +6,8 @@ public sealed class AnimationModule : IShantiriModule
 {
     public string Name => "Animation";
     public string Description => "Szkielety i animacje";
-    public IReadOnlyList<string> ResearchChapters { get; } = ["07-animation.md"];
+    public IReadOnlyList<string> ResearchChapters { get; } =
+    [
+        "07-animation.md",
+    ];
 }

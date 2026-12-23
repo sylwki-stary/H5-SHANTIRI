@@ -2,17 +2,10 @@ using System.IO;
 using System.Windows;
 using System.Windows.Threading;
 using Shantiri.Animation;
+using Shantiri.Assets;
 using Shantiri.Core;
-using Shantiri.Effects;
-using Shantiri.Files;
-using Shantiri.Geometry;
 using Shantiri.GUI;
-using Shantiri.Lighting;
-using Shantiri.Materials;
-using Shantiri.Rendering;
-using Shantiri.Resources;
-using Shantiri.Scene;
-using Shantiri.Terrain;
+using Shantiri.Render;
 
 namespace Shantiri.Host;
 
@@ -39,15 +32,8 @@ public partial class App : Application
 
     private static CoreSession CreateSession() => new(
     [
-        new FilesModule(),
-        new ResourcesModule(),
-        new GeometryModule(),
-        new MaterialsModule(),
+        new AssetsModule(),
         new AnimationModule(),
-        new SceneModule(),
-        new LightingModule(),
-        new EffectsModule(),
-        new TerrainModule(),
-        new RenderingModule(),
+        new RenderModule(),
     ]);
 }
