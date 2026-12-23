@@ -14,20 +14,22 @@ Program jest do użytku własnego: bez podpisywania i bez publicznych wydań.
 
 Potrzebne są Windows x64, Git i .NET SDK 10. Kopię roboczą trzymaj poza folderem synchronizowanym przez Dysk Google.
 
-```cmd
+```powershell
 git clone https://github.com/sylwki-stary/H5-SHANTIRI.git D:\H5_SHANTIRI_DEV
-cd /d D:\H5_SHANTIRI_DEV
-BRANCH.cmd
+cd D:\H5_SHANTIRI_DEV
+.\BRANCH.cmd
 ```
+
+Polecenia są dla PowerShell. Skrypty można też uruchomić dwuklikiem, ale okno zamknie się od razu po zakończeniu.
 
 | Polecenie | Co robi |
 |---|---|
-| `BRANCH.cmd` | pokazuje gałęzie z GitHuba, pobiera wybraną i proponuje BUILD oraz TEST |
-| `BRANCH.cmd -Main` | wraca na `main` i usuwa scalone gałęzie lokalne |
-| `BUILD.cmd` | kompiluje program do `.build/work/app/SHANTIRI.exe` |
-| `BUILD.cmd -Full` | to samo, ale od zera |
-| `TEST_SHANTIRI.cmd` | uruchamia wszystkie testy i sprawdza, czy okno się otwiera |
-| `TEST_SHANTIRI.cmd -Only Core,Startup` | uruchamia tylko wybrane zestawy |
+| `.\BRANCH.cmd` | pokazuje gałęzie z GitHuba, pobiera wybraną i proponuje BUILD oraz TEST |
+| `.\BRANCH.cmd -Main` | wraca na `main` i usuwa scalone gałęzie lokalne |
+| `.\BUILD.cmd` | kompiluje program do `.build/work/app/SHANTIRI.exe` |
+| `.\BUILD.cmd -Full` | to samo, ale od zera |
+| `.\TEST_SHANTIRI.cmd` | uruchamia wszystkie testy i sprawdza, czy okno się otwiera |
+| `.\TEST_SHANTIRI.cmd -Only Core,Startup` | uruchamia tylko wybrane zestawy |
 
 Jest jedna robocza instalacja: `.build/work/app`. BUILD wymienia w niej program, a katalogi `Data` i `Logs` zostawia. Wszystko, co tworzą skrypty, trafia do `.build`.
 
