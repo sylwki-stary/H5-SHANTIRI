@@ -92,6 +92,49 @@ public sealed class EffectAnimatorTests
     }
 
     [Fact]
+    public void Rain_carries_its_cell()
+    {
+        var emitter = CreateEmitter(Once, [CreateParticle(0, 9)]) with { WrapSize = new(10, 20), Place = Origin with { Position = Vector3.UnitZ } };
+
+        Assert.Equal(new(new(10, 20), Matrix4x4.CreateTranslation(0, 0, 1)), Assert.Single(GetSprites(emitter, 0)).Area);
+        Assert.Null(Assert.Single(GetSprites(emitter with { WrapSize = default }, 0)).Area);
+    }
+
+    [Fact]
+    public void Trail_follows_the_bones_and_fades()
+    {
+        // Ostrze idzie w bok z prędkością 10, a smuga pamięta jego ostatnie ćwierć sekundy.
+        MotionCurve slide = new(1, [0, 1], [0, 0, 0, 10, 0, 0]);
+        var tip = CreateBone("SL_2_blade") with { Rest = new(Vector3.UnitZ, Quaternion.Identity, Matrix4x4.Identity) };
+        var model = new ModelContent("test", [], default, default, []) { Skeleton = new("test", [CreateBone("SL_1_blade"), tip]) };
+        BoneTrack[] tracks = [new("SL_1_blade", slide, Empty, Empty), new("SL_2_blade", new(1, [0, 1], [0, 0, 1, 10, 0, 1]), Empty, Empty)];
+        var material = new ModelMaterial();
+        var animation = new AnimationContent(new("", 1, 0.1f, tracks, [], []), 1, 0, []) { Trail = new(material, 0.25f) };
+
+        Assert.Empty(new ClipAnimator().GetPose(model, animation, 0).Trails);
+        var trail = Assert.Single(new ClipAnimator().GetPose(model, animation, 0.5f).Trails);
+
+        var vertices = trail.Mesh.Vertices;
+        Assert.Same(material, trail.Material);
+        // Rogi: początek smugi przy kości z mniejszym numerem i koniec przy drugiej. Krzywa kończy się tuż przed ostatnią próbką.
+        Assert.InRange(vertices[0].Position.X, 2.3f, 2.6f);
+        Assert.InRange(vertices[^1].Position.X, 4.7f, 4.95f);
+        Assert.Equal((0, 1, new Vector2(0, 0), new Vector2(1, 1)), (vertices[0].Position.Z, vertices[^1].Position.Z, vertices[0].Texture, vertices[^1].Texture));
+        Assert.InRange(vertices[0].Color >> 24, 1u, 20u);
+        Assert.Equal(255u, vertices[^1].Color >> 24);
+        Assert.Equal((vertices.Length / 2 - 1) * 6, trail.Mesh.Indices.Length);
+        Assert.True(trail.Mesh.Indices.All(index => index < vertices.Length));
+    }
+
+    [Fact]
+    public void Trail_needs_two_neighbouring_bones_of_one_name()
+    {
+        var skeleton = new SkeletonContent("test", [.. new[] { "SL_1_a", "SL_2_a", "SL_1_b", "Hand", "SL_3_a", "SL_4_c", "SL_5_c", "SL_6_c" }.Select(CreateBone)]);
+
+        Assert.Equal(["SL_1_a SL_2_a", "SL_4_c SL_5_c SL_6_c"], TrailAnimator.FindGroups(skeleton).Select(group => string.Join(' ', group)));
+    }
+
+    [Fact]
     public void Light_moves_with_the_effect_and_goes_out()
     {
         var recording = new LightRecording(10, 0.1f, 1, new([0, 10], [Vector3.Zero, Vector3.UnitZ]), Constant(Vector3.One), Constant(3f));

@@ -85,7 +85,7 @@ public sealed class ModelRendererTests
     [Fact]
     public void Clouds_keep_their_place_while_fading()
     {
-        ModelMaterial[] materials = [new() { Alpha = MaterialAlpha.Overlay, IsClouds = true, Priority = 1 }, new() { Alpha = MaterialAlpha.Overlay }];
+        ModelMaterial[] materials = [new() { Alpha = MaterialAlpha.Overlay, Kind = MaterialKind.Clouds, Priority = 1 }, new() { Alpha = MaterialAlpha.Overlay }];
         var parts = Array.ConvertAll(materials, material => new ModelPart(new([], [], []), material));
 
         Assert.Equal([0, 1], DrawOrder.SortParts(parts, new Vector3[2], [0.5f, 0.5f], Vector3.UnitY).Select(draw => draw.Part));
@@ -100,6 +100,117 @@ public sealed class ModelRendererTests
         // Ćwierć obrotu: środek zostaje, a wszystkie cztery liczby są skończone i małe.
         var turn = TextureMotion.Create(new() { Spin = MathF.PI }, 0.5f);
         Assert.InRange(Vector4.Distance(new(0, 1, 1, 0), turn), 0, 0.0001f);
+    }
+
+    [Fact]
+    public void Water_shows_frames_from_its_sheet()
+    {
+        ModelMaterial water = new() { Kind = MaterialKind.ReflectingWater };
+
+        Assert.Equal(new(0.25f, 0, 0.25f, 0.25f), TextureMotion.Create(water, 5.5f * 0.075f));
+        Assert.Equal(new(0.25f, 0, 0, 0), TextureMotion.Create(water with { Kind = MaterialKind.AnimatedWater }, 5.5f * 0.075f));
+        Assert.Equal(new(0.1f, 0, 0, 0.1f), Vector4.Abs(TextureMotion.CreateSway(water, 0)));
+        Assert.Equal(Vector4.Zero, TextureMotion.CreateSway(new(), 1));
+    }
+
+    [Fact]
+    public void Wind_moves_high_vertices_more()
+    {
+        MeshVertex[] vertices = [new(new(5, 0, 10), default, default, default, 0), new(new(5, 0, 0), default, default, new(9), 0)];
+        var material = new ModelMaterial { WindSpeed = 1 };
+
+        var swing = Array.ConvertAll(MaterialShape.Create(new(new(vertices, [], []), material)).Vertices, vertex => vertex.Texture2);
+
+        Assert.InRange(Vector2.Distance(new Vector2(MathF.Cos(1), MathF.Sin(1)) * 0.1f, swing[0]), 0, 0.001f);
+        Assert.Equal(Vector2.Zero, swing[1]);
+        Assert.Equal(new(2, 0, 0, 0.4f), TextureMotion.CreateSway(material, 0));
+        Assert.Same(vertices, MaterialShape.Create(new(new(vertices, [], []), new())).Vertices);
+    }
+
+    [Fact]
+    public void Surf_edge_comes_ashore_and_draws_back()
+    {
+        var surf = new ModelMaterial { Kind = MaterialKind.Surf };
+
+        Assert.Equal<(float, float, float)>((0, 0, 0), Find(1));       // jedynka oznacza krawędź
+        Assert.Equal<(float, float, float)>((2, 255, 0), Find(1.5f));
+        Assert.Equal<(float, float, float)>((0, 191, 0), Find(0.25f)); // reszta w pierwszej połowie stoi
+        Assert.Equal<(float, float, float)>((-0.25f, 191, 0), Find(0.75f));
+        Assert.Equal<(float, float, float)>((1.75f, 191, 1), Find(1.75f, 2.6f));
+
+        (float Move, float Alpha, float Row) Find(float phase, float strip = 0.6f)
+        {
+            var mesh = new MeshPart([new(default, default, new(strip, phase), new(2, 0), 0xFF123456)], [], []);
+            var vertex = MaterialShape.Create(new(mesh, surf)).Vertices[0];
+            Assert.InRange(vertex.Texture.X, 1.199f, 1.201f);
+            Assert.Equal(0x123456u, vertex.Color & 0xFFFFFF);
+            return (vertex.Position.X, vertex.Color >> 24, vertex.Texture.Y);
+        }
+    }
+
+    [Fact]
+    public void Mirrors_come_after_solid_parts_and_the_sky_before()
+    {
+        ModelMaterial[] materials =
+        [
+            new() { MetalMirror = 1 }, new() { DielMirror = 1, Alpha = MaterialAlpha.Transparent }, new() { Alpha = MaterialAlpha.Overlay },
+            new() { Alpha = MaterialAlpha.Overlay, Kind = MaterialKind.Sky, Priority = 9 }, new() { Alpha = MaterialAlpha.Overlay, Kind = MaterialKind.Terrain },
+        ];
+        var parts = Array.ConvertAll(materials, material => new ModelPart(new([], [], []), material));
+
+        Assert.Equal(
+            [new(3, PartPass.Normal), new(0, PartPass.Normal), new(4, PartPass.Normal), new(2, PartPass.Normal), new(0, PartPass.Mirror), new(1, PartPass.Normal)],
+            DrawOrder.SortParts(parts, new Vector3[5], [1, 1, 1, 1, 1], Vector3.UnitY));
+        Assert.DoesNotContain(DrawOrder.SortParts(parts, new Vector3[5], [0.5f, 1, 1, 1, 1], Vector3.UnitY), draw => draw.Pass == PartPass.Mirror);
+    }
+
+    [Fact]
+    public void Shadow_map_holds_the_whole_model_and_needs_slanted_light()
+    {
+        var (min, max) = (new Vector3(-1, -2, 0), new Vector3(3, 4, 5));
+        var light = SceneLight.Default with { ShadowDirection = (60, 10), MaxShadowHeight = 10 };
+
+        var shadow = ShadowProjection.Create(light, min, max)!;
+
+        Assert.Equal(0.1f, shadow.HeightScale);
+        foreach (var row in new[] { shadow.RowU, shadow.RowV })
+        {
+            float[] places = [.. Enumerable.Range(0, 8).Select(i => Vector4.Dot(row, new((i & 1) == 0 ? min.X : max.X, (i & 2) == 0 ? min.Y : max.Y, (i & 4) == 0 ? min.Z : max.Z, 1)))];
+            Assert.Equal((0.045f, 0.955f), (MathF.Round(places.Min(), 3), MathF.Round(places.Max(), 3)));
+            // Punkty na jednym promieniu mają to samo miejsce na mapie.
+            Assert.InRange(Vector4.Dot(row, new(LightConstants.FindDirection(60, 10), 0)), -0.0001f, 0.0001f);
+        }
+        Assert.Null(ShadowProjection.Create(light with { ShadowDirection = null, Pitch = 90 }, min, max));
+    }
+
+    [Fact]
+    public void Reflection_is_the_scene_mirrored_in_the_water_upside_down()
+    {
+        var camera = Camera with { Pitch = -30, Yaw = 20, Target = new(1, 2, 3) };
+        var straight = ViewTransform.Create(camera, Vector3.Zero, 5, 1.5f);
+        var mirrored = ViewTransform.CreateMirrored(camera, Vector3.Zero, 5, 1.5f, 1);
+
+        var expected = Project(straight, new(1, 2, -1.5f));
+        Assert.InRange(Vector2.Distance(expected with { Y = -expected.Y }, Project(mirrored, new(1, 2, 3.5f))), 0, 0.0001f);
+        Assert.InRange(Vector3.Distance(straight.Eye with { Z = 2 - straight.Eye.Z }, mirrored.Eye), 0, 0.0001f);
+
+        // Płaszczyzna w układzie obrazu daje ten sam znak i liczbę co w świecie.
+        var point = new Vector3(1, 2, 3.5f);
+        var clip = new Vector4(Row(mirrored, 0, point), Row(mirrored, 1, point), Row(mirrored, 2, point), Row(mirrored, 3, point));
+        Assert.InRange(Vector4.Dot(mirrored.FindClipPlane(new(0, 0, 1, -0.8f)), clip), 2.69f, 2.71f);
+    }
+
+    [Fact]
+    public void Rain_stays_around_the_camera()
+    {
+        // Kamera patrzy pod kątem 45 stopni z punktu nad ziemią, więc środkiem ekranu jest cel na poziomie zero.
+        var view = ViewTransform.Create(Camera with { Pitch = -45, Target = new(100, 50, 0) }, Vector3.Zero, 2, 1);
+        var area = new ParticleArea(new(10, 20), Matrix4x4.CreateTranslation(3, 0, 0));
+
+        var moved = SpriteQuads.MoveToCamera(new(4, 1, 7), area, view);
+
+        // Najbliższe kopie komórki, liczone w układzie nagrania.
+        Assert.InRange(Vector3.Distance(new(104, 41, 7), moved), 0, 0.001f);
     }
 
     [Fact]
@@ -210,7 +321,7 @@ public sealed class ModelRendererTests
 
         // Chmury mieszają się kryciem tekstury i przesuwają ją z czasem.
         ModelTexture half = new([new(1, 1, [200, 0, 0, 128])], true, true);
-        Assert.InRange(Draw(new() { Texture = half, Alpha = MaterialAlpha.Overlay, IsClouds = true }).Blue, 120, 130);
+        Assert.InRange(Draw(new() { Texture = half, Alpha = MaterialAlpha.Overlay, Kind = MaterialKind.Clouds }).Blue, 120, 130);
 
         ModelPose Extra(float y, float opacity) => new([], [1])
         {
@@ -238,6 +349,68 @@ public sealed class ModelRendererTests
         }
 
         static MeshVertex Corner(float x, float z) => new(new(x, 0, z), -Vector3.UnitY, default, default, uint.MaxValue);
+    }
+
+    [Fact]
+    public void Picture_shows_shadows_mirrors_water_and_sky()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Direct3D 9 jest tylko w Windows.");
+        // Słońce świeci w dół pod kątem 45 stopni, a ściana w cieniu ma 0,125 · (1 − cos 45°) zamiast 0,125.
+        var light = SceneLight.Default with { Light = new(0.125f), Ambient = new(0.125f), IncidentShadow = default, Pitch = 45, Yaw = 90 };
+        var wall = new ModelMaterial { Texture = Flat(200, 0, 0) };
+        using var renderer = new ModelRenderer();
+
+        // Daszek przed ścianą i nad nią, poza środkiem obrazu.
+        Assert.Equal((100, 0, 0), Draw([Wall(wall, 0, 0)]));
+        Assert.Equal((29, 0, 0), Draw([Wall(wall, 0, 0), Wall(new(), -2, 2)]));
+        Assert.Equal((100, 0, 0), Draw([Wall(wall, 0, 0), Wall(new() { CastsShadow = false }, -2, 2)]));
+        Assert.Equal((100, 0, 0), Draw([Wall(wall, 0, 0), Wall(new(), -2, 2)], new ModelPose([], [1, 0.3f])));
+        // Dziura w teksturze przepuszcza światło, a ruchoma część rzuca cień także przez dziurę.
+        Assert.Equal((100, 0, 0), Draw([Wall(wall, 0, 0), Wall(new() { Texture = Flat(9, 9, 9, 0), Alpha = MaterialAlpha.Test }, -2, 2)]));
+        Assert.Equal((29, 0, 0), Draw([Wall(wall, 0, 0), Wall(new() { Texture = Flat(9, 9, 9, 200), Alpha = MaterialAlpha.Test }, -2, 2)]));
+        Assert.Equal((29, 0, 0), Draw([Wall(wall, 0, 0), Wall(new() { Texture = Flat(9, 9, 9, 0), Alpha = MaterialAlpha.Test, IsDynamic = true }, -2, 2)]));
+        // Połysk w cieniu znika, a wzór tego materiału jeszcze raz przyciemnia ciemne miejsca: 29 · 4 · 3 · 0,0366.
+        Assert.Equal((13, 0, 0), Draw([Wall(wall with { Gloss = Flat(255, 255, 255) }, 0, 0), Wall(new(), -2, 2)]));
+
+        // W lustrze zwróconym do kamery widać ścianę kostki, która jest za kamerą.
+        var room = light with { Environment = [.. Enumerable.Range(0, 6).Select(face => face == 4 ? Flat(0, 0, 200) : Flat(0, 200, 0))] };
+        Assert.Equal((0, 0, 200), Draw([Wall(wall with { MetalMirror = 1 }, 0, 0)], light: room));
+        Assert.Equal((100, 0, 0), Draw([Wall(wall with { MetalMirror = 1 }, 0, 0)]));
+        Assert.Equal((100, 0, 0), Draw([Wall(wall with { DielMirror = 1 }, 0, 0)], light: room));
+        Assert.InRange(Draw([Wall(wall with { MetalMirror = 0.5f, Alpha = MaterialAlpha.Transparent }, 0, 0)], light: room).Red, 99, 101);
+
+        // Tafla odbija ścianę, która stoi za nią. Bez ściany odbija tło.
+        var camera = Camera with { Pitch = -30 };
+        var water = new ModelPart(CreateQuad(corner => new(corner, 0), Vector3.UnitZ), new()
+        {
+            Kind = MaterialKind.ReflectingWater, Alpha = MaterialAlpha.Overlay, DielMirror = 1, UsesVertexAlpha = true, Bump = Flat(255, 128, 128),
+        });
+        Assert.Equal((200, 0, 0), Draw([water, Wall(wall with { IsSelfLit = true }, 3, 1.75f)], camera: camera));
+        Assert.Equal((51, 51, 51), Draw([water], camera: camera));
+
+        // Niebo jest za wszystkim, choć leży bliżej. Smuga za bronią jest rysowana razem z modelem.
+        var sky = new ModelMaterial { Texture = Flat(0, 200, 0), Kind = MaterialKind.Sky, Alpha = MaterialAlpha.Overlay, CastsShadow = false };
+        Assert.Equal((0, 200, 0), Draw([Wall(sky, -1, 0)]));
+        Assert.Equal((100, 0, 0), Draw([Wall(wall, 0, 0), Wall(sky, -1, 0)]));
+        var trail = wall with { IsSelfLit = true, CastsShadow = false };
+        Assert.Equal((200, 0, 0), Draw([Wall(sky, 0, 0)], new([], [1]) { Trails = [Wall(trail, -1, 0)] }));
+
+        (int Blue, int Green, int Red) Draw(ModelPart[] parts, ModelPose? pose = null, SceneLight? light = null, SceneCamera? camera = null)
+        {
+            var image = renderer.Draw(new("test", parts, new(-1, 0, -1), new(1, 0, 1), []), new(light ?? DefaultLight(), camera ?? Camera, 64, 32, new(0.2f), pose));
+            var middle = (16 * 64 + 32) * 4;
+            return (image.Pixels[middle], image.Pixels[middle + 1], image.Pixels[middle + 2]);
+        }
+
+        SceneLight DefaultLight() => light;
+
+        static ModelPart Wall(ModelMaterial material, float y, float z) => new(CreateQuad(corner => new(corner.X, y, z + corner.Y), -Vector3.UnitY), material);
+
+        static MeshPart CreateQuad(Func<Vector2, Vector3> place, Vector3 normal) => new(
+            [.. new Vector2[] { new(-1, -1), new(1, -1), new(1, 1), new(-1, 1) }.Select(corner => new MeshVertex(place(corner), normal, default, default, uint.MaxValue))],
+            [0, 1, 2, 0, 2, 3], []);
+
+        static ModelTexture Flat(byte blue, byte green, byte red, byte cover = 255) => new([new(1, 1, [blue, green, red, cover])], false, false);
     }
 
     /// <summary>Obrazek 4 na 4 w jednym kolorze: niebieski, zielony, czerwony, krycie.</summary>

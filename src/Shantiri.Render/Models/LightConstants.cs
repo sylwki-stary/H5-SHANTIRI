@@ -9,12 +9,19 @@ internal sealed record LightConstants(Vector3 ToSun, Vector3 Ambient, Vector3 Li
 {
     public static LightConstants Create(SceneLight light)
     {
-        var (pitchSin, pitchCos) = MathF.SinCos(light.Pitch * MathF.PI / 180);
-        var (yawSin, yawCos) = MathF.SinCos(light.Yaw * MathF.PI / 180);
-        var direction = new Vector3(pitchSin * yawCos, pitchSin * yawSin, -pitchCos);
+        var direction = FindDirection(light.Pitch, light.Yaw);
         // Preset bez koloru połysku świeci szaro.
         var gloss = light.Gloss.LengthSquared() < 0.0001f ? new(0.25f) : light.Gloss;
         return new(-direction, light.Ambient, light.Light - light.Ambient, light.Shade - light.Ambient, light.IncidentShadow - light.Ambient, gloss);
+    }
+
+    /// <summary>Kierunek promieni.</summary>
+    // H5-Render: docs/pseudocode/lighting.md §1, VA 00B72270
+    public static Vector3 FindDirection(float pitch, float yaw)
+    {
+        var (pitchSin, pitchCos) = MathF.SinCos(pitch * MathF.PI / 180);
+        var (yawSin, yawCos) = MathF.SinCos(yaw * MathF.PI / 180);
+        return new(pitchSin * yawCos, pitchSin * yawSin, -pitchCos);
     }
 
     /// <summary>Światło na ścianie odwróconej od słońca.</summary>

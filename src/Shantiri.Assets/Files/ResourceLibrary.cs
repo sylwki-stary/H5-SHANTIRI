@@ -135,7 +135,7 @@ internal sealed class ResourceLibrary : IResourceLibrary
 
     public EffectBlocks? ReadEffect(ResourceObject source, string name) => new EffectReader(this).ReadBlocks(source, name);
 
-    public SceneLight ReadLight(ResourceFile file) => LightReader.Read(file.Name, ReadObject(file));
+    public SceneLight ReadLight(ResourceFile file) => LightReader.Read(this, file.Name, ReadObject(file));
 
     public ResourceContent? ReadContent(ResourceFile file, int textureSize)
     {

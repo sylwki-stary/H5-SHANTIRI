@@ -22,7 +22,14 @@ public sealed record AnimationContent(ClipContent Clip, float SpeedFactor, float
 {
     /// <summary>Cząsteczki, światła i modele, które grają razem z klipem, albo null.</summary>
     public EffectContent? Effect { get; init; }
+
+    /// <summary>Smuga za bronią albo null.</summary>
+    public TrailContent? Trail { get; init; }
 }
+
+/// <summary>Smuga, którą ciągną za sobą kości o nazwach zaczynających się od "SL_".</summary>
+/// <param name="FadeSeconds">Po jakim czasie smuga znika.</param>
+public sealed record TrailContent(ModelMaterial Material, float FadeSeconds);
 
 /// <summary>Poza modelu w jednej chwili animacji.</summary>
 /// <param name="Bones">Dla każdej kości ruch względem pozy z siatki. Puste, gdy klip nie porusza modelem.</param>
@@ -31,6 +38,9 @@ public sealed record ModelPose(Matrix4x4[] Bones, float[] Opacity)
 {
     public IReadOnlyList<ParticleSprite> Sprites { get; init; } = [];
     public IReadOnlyList<PointLight> Lights { get; init; } = [];
+
+    /// <summary>Smugi za bronią, każda jako gotowa część w układzie modelu.</summary>
+    public IReadOnlyList<ModelPart> Trails { get; init; } = [];
 
     /// <summary>Modele efektu. W każdej chwili jednej animacji są to te same modele, także wtedy, gdy ich nie widać.</summary>
     public IReadOnlyList<PosedModel> Models { get; init; } = [];

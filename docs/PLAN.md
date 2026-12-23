@@ -12,11 +12,12 @@ Kolejność ustalił właściciel 23 grudnia 2026. Każdy etap zaczyna się na j
 | 4a. Model nieruchomy | siatka, materiały i światło | podgląd 3D obiektu wybranego w przeglądarce |
 | 4b. Animacje | lista animacji obiektu, odtwarzanie, pauza, przewijanie, pętla i prędkość | wybrana animacja działa w podglądzie 3D |
 | 4c. Efekty | cząsteczki i światła razem z animacją | efekt animacji widać w podglądzie 3D |
+| 4d. Domknięcie renderu | cienie, lustra, wiatr, woda, niebo i smugi za bronią | każdy rodzaj materiału z gry ma w podglądzie swój wzór koloru |
 | 5a. Składanie | klocki z gry, łączenie efektów i ustawienia klocka, na razie tylko w podglądzie | złożony obiekt gra w podglądzie 3D |
 | 5b. Zapis | kopie zmienionych plików i mod `.h5u` | gra wczytuje złożony obiekt |
 | 5c. Modele w efektach | podgląd modeli, które są częścią efektu, i odtwarzanie efektu bez postaci | dołożony model widać w podglądzie, a po 5b także w grze |
 
-Teren i całe sceny są na później, bez ustalonego etapu.
+Teren i całe sceny są na później, bez ustalonego etapu. Razem z nimi: mgła, cienie chmur, pogoda, rozbłyski słońca, kopuła nieba i lightmapy miast.
 
 ## Ustalenia
 

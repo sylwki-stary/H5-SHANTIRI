@@ -11,7 +11,7 @@ namespace Shantiri.GUI.Views;
 /// <summary>
 /// Podgląd modelu. Lewy przycisk myszy obraca, prawy przesuwa, kółko zbliża, a dwuklik wraca do początku.
 /// To samo robią strzałki, strzałki z klawiszem Shift, plus i minus oraz Home.
-/// Rysuje tylko wtedy, gdy coś się zmieni, na przykład poza, i poza wątkiem okna. Bez animacji sam odmierza czas ruchomym teksturom.
+/// Rysuje tylko wtedy, gdy coś się zmieni, na przykład poza, i poza wątkiem okna. Bez animacji sam odmierza czas ruchomym materiałom.
 /// </summary>
 public sealed class ModelViewport : FrameworkElement
 {
@@ -175,10 +175,10 @@ public sealed class ModelViewport : FrameworkElement
         return radius / MathF.Sin(MathF.Atan(half)) / _zoom;
     }
 
-    // W grze tekstury modelu ruszają się także wtedy, gdy on stoi.
+    // W grze tekstury, woda i liście ruszają się także wtedy, gdy on stoi.
     private void UpdateTicking()
     {
-        var ticks = IsVisible && Pose is null && Model is { HasMovingTextures: true };
+        var ticks = IsVisible && Pose is null && Model is { HasMovingMaterials: true };
         if (ticks == _isTicking)
             return;
         _isTicking = ticks;

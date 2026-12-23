@@ -18,6 +18,7 @@ internal static unsafe partial class Direct3D9
     public const int LockDiscard = 0x2000;
     public const int LockReadOnly = 0x10;
     public const int ClearColorAndDepth = 3;
+    public const int ClearOnlyDepth = 2;
     public const int TriangleList = 4;
 
     [LibraryImport("d3d9.dll")]
@@ -82,7 +83,9 @@ internal static unsafe partial class Direct3D9
         AlphaCompare = 25,
         Blend = 27,
         Lighting = 137,
+        ClipPlanes = 152,
         ColorWrite = 168,
+        BlendOperation = 171,
     }
 
     public enum SamplerState

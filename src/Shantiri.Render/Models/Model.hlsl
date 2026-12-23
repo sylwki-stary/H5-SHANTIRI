@@ -1,5 +1,5 @@
 // Wzory koloru modeli. H5-Render: docs/pseudocode/shaders.md §4, docs/pseudocode/lighting.md §3 i §4.
-// Mapy cienia jeszcze nie ma, więc nic nie rzuca cienia i zostaje kolor "w słońcu".
+// Każdy wierzchołek ma dwa kolory, "w słońcu" i "w cieniu", a wybiera między nimi mapa cienia.
 
 float4 ViewProjection[4] : register(c0);
 float3 Eye : register(c4);
@@ -16,6 +16,12 @@ float4 LitPart : register(c12);       // środek części i ćwierć kwadratu je
 float4 PointPlaces[16] : register(c13); // w: odwrotność kwadratu zasięgu
 float4 PointColors[16] : register(c29); // sześciany kolorów
 
+float4 ShadowU : register(c45);       // rzut na mapę cienia
+float4 ShadowV : register(c46);
+float ShadowHeightScale : register(c47);
+float4 Sway : register(c48);          // kołysanie: razem z drugą współrzędną tekstury daje przesunięcie w poziomie
+float4 VertexOptions : register(c49); // x = 1: liczy się krycie wierzchołków; y: powiększenie obrazu
+
 struct Input
 {
     float3 position : POSITION;
@@ -29,9 +35,12 @@ struct Pixel
 {
     float2 uv : TEXCOORD0;
     float2 uv2 : TEXCOORD1;
-    float4 lit : TEXCOORD2;           // w: przygaszenie połysku
-    float3 normal : TEXCOORD3;
-    float3 halfway : TEXCOORD4;
+    float3 lit : TEXCOORD2;
+    float4 shade : TEXCOORD3;         // w: krycie wierzchołka
+    float3 normal : TEXCOORD4;
+    float3 halfway : TEXCOORD5;
+    float3 shadow : TEXCOORD6;        // miejsce na mapie cienia i własna wysokość
+    float3 screen : TEXCOORD7;        // położenie na ekranie przed podzieleniem przez z
 };
 
 struct Output
@@ -60,11 +69,25 @@ float3 AddPointLight(float3 color, float3 light)
     return pow(saturate(color * color * color + light), 1.0 / 3);
 }
 
+float3 MoveInWind(Input v)
+{
+    return v.position + float3(dot(Sway.xy, v.uv2), dot(Sway.zw, v.uv2), 0);
+}
+
+float3 FindShadowPlace(float3 position)
+{
+    // Pod poziomem zero mapa nie ma już wysokości, więc bez obcięcia wszystko byłoby tam w cieniu.
+    return float3(dot(ShadowU, float4(position, 1)), dot(ShadowV, float4(position, 1)), saturate(position.z * ShadowHeightScale));
+}
+
 Output FindVertex(Input v, float3 pointLight)
 {
     Output o;
     float4 p = float4(v.position, 1);
     o.position = float4(dot(ViewProjection[0], p), dot(ViewProjection[1], p), dot(ViewProjection[2], p), dot(ViewProjection[3], p));
+    o.position.xy *= VertexOptions.y;
+    o.pixel.screen = o.position.xyw;
+    o.pixel.shadow = FindShadowPlace(v.position);
     o.pixel.uv = v.uv;
     o.pixel.uv2 = v.uv2;
 
@@ -79,7 +102,8 @@ Output FindVertex(Input v, float3 pointLight)
         lit = AddPointLight(lit, pointLight);
         shadow = AddPointLight(shadow, pointLight);
     }
-    o.pixel.lit = float4(lit * MaterialColor.rgb, saturate(4 * (shadow.r + shadow.g + shadow.b)));
+    o.pixel.lit = lit * MaterialColor.rgb;
+    o.pixel.shade = float4(shadow * MaterialColor.rgb, lerp(1, v.color.a, VertexOptions.x));
     o.pixel.normal = v.normal;
     o.pixel.halfway = normalize(Eye - v.position) + ToSun;
     return o;
@@ -87,37 +111,67 @@ Output FindVertex(Input v, float3 pointLight)
 
 Output Vertex(Input v)
 {
+    v.position = MoveInWind(v);
     return FindVertex(v, 0);
 }
 
 Output VertexWithLights(Input v)
 {
+    v.position = MoveInWind(v);
     return FindVertex(v, FindPointLight(v.position, v.normal) * (1 - MaterialColor.w));
 }
 
 sampler2D Texture : register(s0);
-sampler2D Extra : register(s1);       // Bump, Detail albo Gloss: gra używa naraz tylko jednej
+sampler2D Extra : register(s1);       // Bump, Detail, Gloss albo Mirror: gra używa naraz tylko jednej
+sampler2D Shadows : register(s2);
+sampler2D Reflection : register(s3);  // scena odbita w wodzie
+samplerCUBE Environment : register(s4);
 float4 GlossWeights : register(c0);
 float3 GlossColor : register(c1);
 float DetailScale : register(c2);
 float Opacity : register(c3);         // krycie części, zmienia je animacja
 float4 Motion : register(c4);         // obrót tekstury (cosinus, sinus), a po nim przesunięcie
+float3 SunSide : register(c5);        // kierunek do słońca, ten sam co ToSun
+float2 MirrorStrength : register(c6); // DielMirror i MetalMirror
 
 float2 Move(float2 uv)
 {
     return float2(uv.x * Motion.x - uv.y * Motion.y, uv.x * Motion.y + uv.y * Motion.x) + Motion.zw;
 }
 
+// Miękki cień: środek i osiem punktów wokół niego. H5-Render: docs/engine/09b-material-setup.md §3, VA 00896500
+static const float3 ShadowOffsets[9] =
+{
+    float3(0, 0, 0), float3(0.001, 0, 0), float3(-0.001, 0, 0), float3(0, 0.001, 0), float3(0, -0.001, 0),
+    float3(0.000707, 0.000707, 0), float3(-0.000707, 0.000707, 0), float3(0.000707, -0.000707, 0), float3(-0.000707, -0.000707, 0)
+};
+
+float FindBlocked(Pixel p)
+{
+    float sum = 0;
+    for (int i = 0; i < 9; i++)
+        sum += step(5.0 / 1024, tex2Dlod(Shadows, float4(p.shadow.xy + ShadowOffsets[i].xy, 0, 0)).a - p.shadow.z);
+    return sum / 9;
+}
+
+float3 Pick(Pixel p, float3 shade, float3 lit)
+{
+    return lerp(lerp(shade, lit, tex2D(Shadows, p.shadow.xy).rgb), shade, FindBlocked(p));
+}
+
+float4 Shine(Pixel p, float4 t)
+{
+    return float4(Pick(p, saturate(4 * p.shade.rgb * t.rgb), saturate(4 * p.lit * t.rgb)), t.a * p.shade.a * Opacity);
+}
+
 float4 Plain(Pixel p) : COLOR0
 {
-    float4 t = tex2D(Texture, Move(p.uv));
-    return float4(saturate(4 * p.lit.rgb * t.rgb), t.a * Opacity);
+    return Shine(p, tex2D(Texture, Move(p.uv)));
 }
 
 float4 Bump(Pixel p) : COLOR0
 {
-    float4 t = tex2D(Texture, Move(p.uv)) * tex2D(Extra, p.uv2);
-    return float4(saturate(4 * p.lit.rgb * t.rgb), t.a * Opacity);
+    return Shine(p, tex2D(Texture, Move(p.uv)) * tex2D(Extra, p.uv2));
 }
 
 float4 Detail(Pixel p) : COLOR0
@@ -129,14 +183,97 @@ float4 Gloss(Pixel p) : COLOR0
 {
     float a = pow(max(dot(normalize(p.normal), normalize(p.halfway)), 0.0001), 8);
     float k = dot(GlossWeights.xyz, float3(a, a * a, a * a * a * a));
+    float4 t = tex2D(Texture, Move(p.uv));
+    float3 shade = saturate(4 * p.shade.rgb * t.rgb);
+    float3 lit = saturate(4 * p.lit * t.rgb) + k * tex2D(Extra, Move(p.uv)).rgb * GlossColor;
+    // Cień i słońce są tu zamienione miejscami względem Pick. Tak liczą oba programy z gry.
+    float3 color = lerp(lit, lerp(lit, shade, tex2D(Shadows, p.shadow.xy).rgb), FindBlocked(p));
+    return float4(color * saturate(4 * (p.shade.r + p.shade.g + p.shade.b)), t.a * p.shade.a * Opacity);
+}
+
+// Odbicie otoczenia. H5-Render: docs/pseudocode/shaders.md §5, programy VS42, PS44 (osobny przebieg) i VS43, PS13 (przezroczysty)
+float4 Mirror(Pixel p) : COLOR0
+{
+    float3 normal = normalize(p.normal);
+    float3 toEye = normalize(p.halfway - SunSide);
+    float side = dot(normal, toEye);
+    float4 seen = texCUBE(Environment, 2 * side * normal - toEye) * tex2D(Extra, Move(p.uv));
+    return float4(seen.rgb, saturate((MirrorStrength.x * pow(1 - saturate(side), 4) + MirrorStrength.y) * Opacity * seen.a));
+}
+
+float4 TransparentMirror(Pixel p) : COLOR0
+{
     float4 color = Plain(p);
-    return float4((color.rgb + k * tex2D(Extra, Move(p.uv)).rgb * GlossColor) * p.lit.w, color.a);
+    float4 seen = Mirror(p);
+    return float4(lerp(color.rgb, seen.rgb, seen.a), lerp(color.a, 1, seen.a));
 }
 
 // H5-Render: docs/pseudocode/water-sky.md §7, VA 00897C30. Mgły wojny tu nie ma.
 float4 Clouds(Pixel p) : COLOR0
 {
     return tex2D(Texture, Move(p.uv)) * Opacity;
+}
+
+// H5-Render: docs/pseudocode/water-sky.md §7, VA 00896C00
+float4 Sky(Pixel p) : COLOR0
+{
+    float4 t = tex2D(Texture, Move(p.uv));
+    return float4(t.rgb, t.a * Opacity);
+}
+
+// Woda M_WATER z drugą warstwą koloru. H5-Render: docs/pseudocode/water-sky.md §5, VA 00896750
+float4 LayeredWater(Pixel p) : COLOR0
+{
+    float4 t = tex2D(Texture, Move(p.uv));
+    float4 b = tex2D(Extra, p.uv2);
+    return float4(lerp(t.rgb, b.rgb, b.a), t.a * p.shade.a * Opacity);
+}
+
+// Tafla z odbiciem. O jego udziale decyduje krycie tekstury. H5-Render: docs/pseudocode/water-sky.md §4, VA 008988B0
+float4 ReflectingWater(Pixel p) : COLOR0
+{
+    float4 t = tex2D(Texture, Move(p.uv));
+    float3 n = tex2D(Extra, Move(p.uv)).rgb * 2 - 1;
+    float2 place = 0.5 + 0.5 * p.screen.xy / p.screen.z;
+    float3 seen = tex2D(Reflection, place * (n.z + 0.1 * n.xy)).rgb;
+    return float4(lerp(t.rgb, seen, t.a), p.shade.a * MirrorStrength.x * Opacity);
+}
+
+// Przejście między warstwami gruntu. H5-Render: docs/pseudocode/water-sky.md §9, VA 00896A70
+float4 Terrain(Pixel p) : COLOR0
+{
+    float4 t = tex2D(Texture, Move(p.uv));
+    return float4(Shine(p, t).rgb * tex2D(Extra, p.uv2).rgb, saturate(4 * (t.a + 2 * p.shade.a - 1.375)) * Opacity);
+}
+
+// Mapa cienia. Wyższy punkt leży na niej bliżej. H5-Render: docs/pseudocode/shadows.md §5, programy VS13, PS39, PS38
+struct ShadowCorner
+{
+    float4 position : POSITION;
+    float2 uv : TEXCOORD0;
+    float height : TEXCOORD1;
+};
+
+ShadowCorner ShadowVertex(Input v)
+{
+    ShadowCorner o;
+    float3 position = MoveInWind(v);
+    float3 place = FindShadowPlace(position);
+    // Pół punktu przesunięcia, bo w Direct3D 9 środek punktu obrazu leży na jego rogu.
+    o.position = float4(place.x * 2 - 1 - 1.0 / 512, 1 - place.y * 2 + 1.0 / 512, saturate(0.5 - 0.1 * position.z * ShadowHeightScale), 1);
+    o.uv = v.uv;
+    o.height = place.z;
+    return o;
+}
+
+float4 ShadowHeight(ShadowCorner p) : COLOR0
+{
+    return float4(1, 1, 1, p.height);
+}
+
+float4 ShadowShape(ShadowCorner p) : COLOR0
+{
+    return float4(0, 0, 0, tex2D(Texture, Move(p.uv)).a);
 }
 
 // Cząsteczki efektów. H5-Render: docs/pseudocode/particle-shading.md

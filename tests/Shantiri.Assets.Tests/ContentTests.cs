@@ -234,7 +234,7 @@ public sealed class ContentTests
     internal static byte[] Floats(params float[] values) => [.. values.SelectMany(BitConverter.GetBytes)];
 
     /// <summary>Plik Granny z jedną niespakowaną sekcją. Korzeń zaczyna się od zera.</summary>
-    private sealed class GrannyFile
+    internal sealed class GrannyFile
     {
         private readonly byte[] _data = new byte[0x400];
         private readonly List<int> _links = [];

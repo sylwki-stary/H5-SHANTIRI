@@ -71,6 +71,11 @@ Mniejsze tematy są folderami w module, na przykład `Render/Lighting`, a nie os
 - **Rysowanie do pamięci.** `Render` nie zna WPF: oddaje piksele, a `GUI/Views/ModelViewport.cs` je pokazuje i obsługuje mysz. Obraz powstaje tylko wtedy, gdy coś się zmieni.
 - **Braki są wypisane.** Wszystko, czego podgląd nie pokazuje tak, jak gra, trafia do `ModelContent.Problems` i na ekran.
 - **Wzory koloru** są w `Render/Models/Model.hlsl`, a kolejność rysowania w `DrawOrder.cs`. Program karty jest kompilowany przy pierwszym rysowaniu.
+- **Rodzaj materiału** (`MaterialKind`) odpowiada polu `Effect` z gry. Wybiera wzór koloru w `ModelRenderer` i miejsce w kolejce w `DrawOrder`.
+- **Klatka ma do trzech przejść:** mapa cienia (`ShadowMap.cs`), odbicie sceny w wodzie, a na końcu właściwy obraz. Dwa pierwsze powstają tylko wtedy, gdy są potrzebne.
+- **Cienie** rzuca i przyjmuje sam model. Gruntu w podglądzie nie ma, więc cień na nim się nie pojawia.
+- **Mapa cienia ma wszędzie ten sam rzut.** W grze materiały z połyskiem, szczegółami, lustrem i na wietrze czytają ją w złym miejscu. Podgląd celowo nie powtarza tego błędu.
+- **Lustra** odbijają kostkę z pola `Sky` wybranego światła. Światło bez niej nie daje odbić.
 - **Test rysowania** działa tylko w Windows. Gdzie indziej jest pomijany.
 
 ## Animacje
@@ -90,7 +95,9 @@ Mniejsze tematy są folderami w module, na przykład `Render/Lighting`, a nie os
 - **Modele w efekcie** mają własny klip, opóźnienie i liczbę powtórzeń. `ModelRenderer` rysuje je razem z obiektem jako jedną scenę, więc kolejność części jest wspólna.
 - **Efekt otwarty osobno** dostaje pustą scenę: `ModelContent` bez części, tylko z pudełkiem dla kamery. Dzięki temu gra tym samym odtwarzaczem co animacja postaci.
 - **Animacja modelu z efektu** jest zapisana w efekcie, a nie w modelu. Dlatego `AnimationReader` szuka jej w plikach, które używają modelu.
-- **Ruch tekstury** liczy `Render/Models/TextureMotion.cs`, niezależnie od animacji.
+- **Ruch tekstury i kołysanie** na wietrze i wodzie liczy `Render/Models/TextureMotion.cs`, niezależnie od animacji. Zmiany siatki, które nie zależą od czasu, robi raz `MaterialShape.cs`.
+- **Smugi za bronią** liczy `TrailAnimator` z `Animation` jako gotową siatkę. Gra dokłada do nich próbkę w każdej klatce, a program odtwarza je co 1/60 sekundy wstecz.
+- **Deszcz i śnieg** powtarzają się wokół kamery. Miejsce wybiera `SpriteQuads`, bo dopiero `Render` zna kamerę.
 - **Światła efektu** dodają się do światła sceny w programie wierzchołków, najwyżej 16 naraz.
 
 ## Projektant i edycja

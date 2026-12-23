@@ -18,13 +18,18 @@ internal sealed class EffectAnimator(AnimationContent animation, float time, flo
     private readonly float _speedFactor = animation.SpeedFactor > 0 ? animation.SpeedFactor : 1;
 
     /// <summary>Sekundy od początku odtwarzania.</summary>
-    public float Seconds => (passed + time) / _speedFactor;
+    public float Seconds => ToSeconds(passed + time);
+
+    public float ToSeconds(float clipTime) => clipTime / _speedFactor;
+
+    public float ToClip(float seconds) => seconds * _speedFactor;
 
     // H5-Render: docs/engine/13a-effect-functions.md §4, VA 00BF4E80
     public IEnumerable<ParticleSprite> GetSprites(ParticleEmitter emitter)
     {
         var (recording, timing, scale) = (emitter.Recording, emitter.Timing, emitter.Place.Scale);
         var place = GetPlace(emitter.Place, timing, Now(timing));
+        var area = emitter.WrapSize.X != 0 ? new ParticleArea(emitter.WrapSize, place) : null;
         foreach (var (age, number, isYoungest) in GetCopies(timing, recording.Duration))
         {
             var frame = age * recording.FrameRate;
@@ -42,7 +47,7 @@ internal sealed class EffectAnimator(AnimationContent animation, float time, flo
 
                 var from = emitter.KeepsPlace && recording.FrameRate > 0 ? GetPlaceAtBirth(emitter, age - particle.Birth / recording.FrameRate) : place;
                 yield return new(image, Vector3.Transform(KeySampler.Read(particle.Position, frame), from), KeySampler.Read(particle.Size, frame) * scale,
-                    emitter.Pivot, KeySampler.Read(particle.Rotation, frame), color, i, number, emitter.Priority);
+                    emitter.Pivot, KeySampler.Read(particle.Rotation, frame), color, i, number, emitter.Priority) { Area = area is null ? null : area with { Place = from } };
             }
         }
     }

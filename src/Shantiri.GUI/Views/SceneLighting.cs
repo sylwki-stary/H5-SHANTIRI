@@ -53,6 +53,7 @@ internal sealed class SceneLighting : INotifyPropertyChanged
             try
             {
                 light = await Task.Run(() => library.ReadLight(file));
+                problem = light.Problem;
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
             {
