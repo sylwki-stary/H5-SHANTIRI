@@ -4,7 +4,7 @@ using Shantiri.Core;
 
 namespace Shantiri.Assets.Content;
 
-/// <summary>Składa model z siatki, materiałów i tekstur. Zbiera przy tym wszystko, czego podgląd nie pokaże tak, jak gra.</summary>
+/// <summary>Składa model z siatki, szkieletu, materiałów i tekstur. Zbiera przy tym wszystko, czego podgląd nie pokaże tak, jak gra.</summary>
 internal sealed class ModelReader(ResourceLibrary library)
 {
     // Postać wskazuje model, a egzemplarz modelu z mapy jeszcze jeden. Granica chroni przed odwołaniami w kółko.
@@ -19,10 +19,10 @@ internal sealed class ModelReader(ResourceLibrary library)
         for (var step = 0; step < MaxDepth; step++)
         {
             if (source.Type == "Geometry")
-                return Read(file.Name, source, []);
+                return Read(file.Name, source, [], null);
             if (source.Type == "Model")
                 return library.ReadObject(source.Find("Geometry")) is { } geometry
-                    ? Read(file.Name, geometry, source.Items("Materials"))
+                    ? Read(file.Name, geometry, source.Items("Materials"), ReadSkeleton(source))
                     : throw new InvalidDataException("Model nie ma siatki.");
             if (source.Find("Model") is not { } field || library.ReadObject(field) is not { } next)
                 return null;
@@ -32,7 +32,7 @@ internal sealed class ModelReader(ResourceLibrary library)
     }
 
     // H5-Render: docs/engine/08-parts.md, VA 00B78C90
-    private ModelContent Read(string name, ResourceObject geometry, IReadOnlyList<ResourceField> materials)
+    private ModelContent Read(string name, ResourceObject geometry, IReadOnlyList<ResourceField> materials, SkeletonContent? skeleton)
     {
         if (geometry.ContentFile is not { } file)
             throw new InvalidDataException("Gra nie ma pliku z danymi siatki.");
@@ -41,6 +41,7 @@ internal sealed class ModelReader(ResourceLibrary library)
         if (count != meshes.Count)
             Report($"Opis siatki podaje {count} siatek, a plik ma {meshes.Count}");
         var (quantities, wind) = (geometry.Items("MaterialQuantities"), geometry.Items("MeshWindAffected"));
+        var (names, animated) = (geometry.Items("MeshNames"), geometry.Items("MeshAnimated"));
 
         var ready = new Dictionary<int, ModelMaterial>();
         var parts = new List<ModelPart>();
@@ -49,6 +50,9 @@ internal sealed class ModelReader(ResourceLibrary library)
         {
             if (i < wind.Count && FieldValues.IsTrue(wind[i].Text))
                 Report("Kołysanie na wietrze nie jest jeszcze pokazane");
+            // Wiele postaci ma tę listę pustą, a w grze się ruszają. Dlatego bez wpisu decyduje to, czy siatka ma kości.
+            // To założenie: badania nie podają, co gra robi z krótszą listą.
+            var isRigid = i < animated.Count && !FieldValues.IsTrue(animated[i].Text);
             var quantity = quantities.Count == 0 ? 1 : i < quantities.Count ? (int)FieldValues.ToNumber(quantities[i]) : 0;
             for (var part = 0; part < quantity; part++, number++)
             {
@@ -61,7 +65,7 @@ internal sealed class ModelReader(ResourceLibrary library)
                 if (!ready.TryGetValue(used, out var material))
                     ready.Add(used, material = used < 0 ? DefaultMaterial : ReadMaterial(materials[used], used));
                 if (meshes[i].Parts[part] is { Indices.Length: > 0 } mesh)
-                    parts.Add(new(mesh, material));
+                    parts.Add(new(isRigid ? mesh with { Skin = [] } : mesh, material) { MeshName = i < names.Count ? names[i].Text : "" });
             }
         }
         if (parts.Count == 0)
@@ -72,7 +76,27 @@ internal sealed class ModelReader(ResourceLibrary library)
             (min, max) = (Vector3.Min(min, vertex.Position), Vector3.Max(max, vertex.Position));
         return new(name, parts, min, max, [.. _problems.Select(problem => problem.Value.Count == 0 ? $"{problem.Key}."
             : $"{problem.Key}: {string.Join(", ", problem.Value.Take(NamesShown))}"
-                + (problem.Value.Count > NamesShown ? $" i jeszcze {problem.Value.Count - NamesShown}." : "."))]);
+                + (problem.Value.Count > NamesShown ? $" i jeszcze {problem.Value.Count - NamesShown}." : "."))])
+        { Skeleton = skeleton };
+    }
+
+    // Bez szkieletu model stoi w pozie z siatki. H5-Render: docs/pseudocode/skinned-model.md §1, VA 009DC210
+    private SkeletonContent? ReadSkeleton(ResourceObject model)
+    {
+        var field = model.Find("Skeleton");
+        if (field is not { Object: not null } and not { Link: not null })
+            return null;
+        try
+        {
+            if (library.ReadObject(field) is { ContentFile: { } file })
+                return library.Read(file, GrannyReader.ReadSkeleton);
+        }
+        catch (Exception e) when (IsReadProblem(e))
+        {
+            // Zgłasza to wiersz niżej.
+        }
+        Report("Nie odczytano szkieletu, więc model się nie porusza");
+        return null;
     }
 
     // H5-Render: docs/engine/08c-geometry-helpers.md, VA 00B720C0

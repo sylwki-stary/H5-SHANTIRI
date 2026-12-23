@@ -12,6 +12,6 @@ public sealed class AnimationModule : IShantiriModule
     ];
     public IReadOnlyList<ModuleFeature> Features { get; } =
     [
-        new("Odtwarzanie animacji", "4b"),
+        new("Odtwarzanie animacji", "4b", IsReady: true),
     ];
 }

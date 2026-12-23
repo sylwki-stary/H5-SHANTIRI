@@ -77,6 +77,7 @@ public sealed class ModelRenderer : IModelRenderer
         private readonly ComObject _white, _declaration, _vertexShader, _plain, _bump, _detail, _gloss;
         private readonly int _samples;
         private ModelContent? _model;
+        private ModelPose? _pose;
         private PartBuffers[] _parts = [];
         private Canvas? _canvas;
 
@@ -131,6 +132,8 @@ public sealed class ModelRenderer : IModelRenderer
         {
             if (_model != model)
                 LoadModel(model);
+            if (_pose != view.Pose)
+                MoveParts(model, view.Pose);
             if (_canvas is null || _canvas.Width != width || _canvas.Height != height)
             {
                 _canvas?.Dispose();
@@ -138,7 +141,9 @@ public sealed class ModelRenderer : IModelRenderer
                 _canvas = new(_device, width, height, _samples);
             }
 
-            var transform = ViewTransform.Create(view.Camera, (model.Min + model.Max) / 2, Vector3.Distance(model.Min, model.Max) / 2, (float)width / height);
+            var min = _parts.Aggregate(new Vector3(float.MaxValue), (corner, part) => Vector3.Min(corner, part.Min));
+            var max = _parts.Aggregate(new Vector3(float.MinValue), (corner, part) => Vector3.Max(corner, part.Max));
+            var transform = ViewTransform.Create(view.Camera, (min + max) / 2, Vector3.Distance(min, max) / 2, (float)width / height);
             var light = LightConstants.Create(view.Light);
             _device.Begin(_canvas.Target, _canvas.Depth, view.Background);
             _device.SetVertexDeclaration(_declaration);
@@ -151,17 +156,18 @@ public sealed class ModelRenderer : IModelRenderer
             _device.SetPixelConstants(1, new Vector4(light.Gloss, 1));
             _device.Set(RenderState.Lighting, 0);
             _device.Set(RenderState.DepthTest, 1);
-            foreach (var index in DrawOrder.SortParts(model.Parts, Array.ConvertAll(_parts, part => part.Center), transform.Forward))
-                DrawPart(model.Parts[index], _parts[index], light, transform.Forward);
+            var opacity = view.Pose?.Opacity ?? Array.ConvertAll(_parts, _ => 1f);
+            foreach (var (index, pass) in DrawOrder.SortParts(model.Parts, Array.ConvertAll(_parts, part => (part.Min + part.Max) / 2), opacity, transform.Forward))
+                DrawPart(model.Parts[index], _parts[index], opacity[index], pass, light, transform.Forward);
             _device.End();
             return _device.Read(_canvas.Target, _canvas.Resolved, _canvas.Readable, width, height);
         }
 
-        private void DrawPart(ModelPart part, PartBuffers buffers, LightConstants light, Vector3 forward)
+        private void DrawPart(ModelPart part, PartBuffers buffers, float opacity, PartPass pass, LightConstants light, Vector3 forward)
         {
             var material = part.Material;
             _device.SetVertexConstants(10, new Vector4(light.Back(material), 0), new(material.Color, material.IsSelfLit ? 1 : 0));
-            SetStates(material);
+            SetStates(material, pass);
             SetTexture(0, material.Texture);
 
             // Gra używa naraz tylko jednej dodatkowej tekstury. Materiał przezroczysty nie używa żadnej.
@@ -177,31 +183,34 @@ public sealed class ModelRenderer : IModelRenderer
             SetTexture(1, extra);
             _device.SetPixelShader(shader);
             _device.SetPixelConstants(0, new Vector4(LightConstants.GlossWeights(material.SpecFactor), 0));
-            _device.SetPixelConstants(2, new Vector4(material.DetailScale));
+            // Test przezroczystości sprawdza samą teksturę, więc w przejściu z głębią krycie nie działa.
+            _device.SetPixelConstants(2, new(material.DetailScale), new Vector4(pass == PartPass.Depth ? 1 : opacity));
 
             if (material.Alpha == MaterialAlpha.Transparent)
-                _device.WriteIndices(buffers.Indices, DrawOrder.SortTriangles(part.Mesh, forward));
+                _device.WriteIndices(buffers.Indices, DrawOrder.SortTriangles(part.Mesh, buffers.Moved, forward));
             _device.Draw(buffers.Vertices, Unsafe.SizeOf<MeshVertex>(), part.Mesh.Vertices.Length, buffers.Indices, part.Mesh.Indices.Length / 3);
         }
 
         // H5-Render: docs/pseudocode/materials.md, VA 009AE9C0 (mieszanie); docs/pseudocode/water-sky.md §1, VA 009B9050 (głębia)
         // Dwa założenia, bo badania tego nie podają: test alfa przepuszcza piksele od progu w górę,
         // a materiał AM_TRANSPARENT ma ten sam wzór koloru co zwykły.
-        private void SetStates(ModelMaterial material)
+        // Trzecie założenie dotyczy zanikania: kolor trafia tylko tam, gdzie część zapisała swoją głębię.
+        private void SetStates(ModelMaterial material, PartPass pass)
         {
             const int noCull = 1, cullClockwise = 2;
             const int one = 2, sourceAlpha = 5, inverseSourceAlpha = 6;
             const int equal = 3, lessOrEqual = 4, greaterOrEqual = 7;
             const int alphaReference = 0x78;
 
-            var alpha = material.Alpha;
+            var (alpha, fades) = (material.Alpha, pass == PartPass.Fading);
+            _device.Set(RenderState.ColorWrite, pass == PartPass.Depth ? 0 : 15);
             _device.Set(RenderState.Cull, material.IsTwoSided ? noCull : cullClockwise);
-            _device.Set(RenderState.DepthCompare, alpha == MaterialAlpha.Decal ? equal : lessOrEqual);
-            _device.Set(RenderState.DepthWrite, alpha is MaterialAlpha.Opaque or MaterialAlpha.Test or MaterialAlpha.OverlayWithDepth ? 1 : 0);
-            _device.Set(RenderState.AlphaTest, alpha == MaterialAlpha.Test ? 1 : 0);
+            _device.Set(RenderState.DepthCompare, alpha == MaterialAlpha.Decal || fades ? equal : lessOrEqual);
+            _device.Set(RenderState.DepthWrite, !fades && alpha is MaterialAlpha.Opaque or MaterialAlpha.Test or MaterialAlpha.OverlayWithDepth ? 1 : 0);
+            _device.Set(RenderState.AlphaTest, alpha == MaterialAlpha.Test && !fades ? 1 : 0);
             _device.Set(RenderState.AlphaReference, alphaReference);
             _device.Set(RenderState.AlphaCompare, greaterOrEqual);
-            _device.Set(RenderState.Blend, alpha is MaterialAlpha.Opaque or MaterialAlpha.Test ? 0 : 1);
+            _device.Set(RenderState.Blend, !fades && alpha is MaterialAlpha.Opaque or MaterialAlpha.Test ? 0 : 1);
             _device.Set(RenderState.SourceBlend, sourceAlpha);
             _device.Set(RenderState.TargetBlend, material.IsAdditive ? one : inverseSourceAlpha);
         }
@@ -229,15 +238,22 @@ public sealed class ModelRenderer : IModelRenderer
             _model = model;
         }
 
-        private PartBuffers LoadPart(ModelPart part)
+        private PartBuffers LoadPart(ModelPart part) => new(
+            Keep(_device.CreateVertexBuffer<MeshVertex>(part.Mesh.Vertices, changes: part.Mesh.Skin.Length > 0)),
+            Keep(_device.CreateIndexBuffer(part.Mesh.Indices, changes: part.Material.Alpha == MaterialAlpha.Transparent)),
+            part.Mesh.Vertices);
+
+        private void MoveParts(ModelContent model, ModelPose? pose)
         {
-            var (min, max) = (new Vector3(float.MaxValue), new Vector3(float.MinValue));
-            foreach (var vertex in part.Mesh.Vertices)
-                (min, max) = (Vector3.Min(min, vertex.Position), Vector3.Max(max, vertex.Position));
-            return new(
-                Keep(_device.CreateVertexBuffer<MeshVertex>(part.Mesh.Vertices)),
-                Keep(_device.CreateIndexBuffer(part.Mesh.Indices, changes: part.Material.Alpha == MaterialAlpha.Transparent)),
-                (min + max) / 2);
+            for (var i = 0; i < _parts.Length; i++)
+            {
+                var mesh = model.Parts[i].Mesh;
+                if (mesh.Skin.Length == 0)
+                    continue;
+                _parts[i].Moved = pose is { Bones.Length: > 0 } ? Skinning.Move(mesh, pose.Bones) : mesh.Vertices;
+                _device.WriteVertices<MeshVertex>(_parts[i].Vertices, _parts[i].Moved);
+            }
+            _pose = pose;
         }
 
         private ComObject Keep(ComObject value)
@@ -252,11 +268,32 @@ public sealed class ModelRenderer : IModelRenderer
                 item.Dispose();
             _modelObjects.Clear();
             _textures.Clear();
-            (_model, _parts) = (null, []);
+            (_model, _pose, _parts) = (null, null, []);
         }
     }
 
-    private sealed record PartBuffers(ComObject Vertices, ComObject Indices, Vector3 Center);
+    private sealed class PartBuffers
+    {
+        public PartBuffers(ComObject vertices, ComObject indices, MeshVertex[] rest) => (Vertices, Indices, Moved) = (vertices, indices, rest);
+
+        public ComObject Vertices { get; }
+        public ComObject Indices { get; }
+        public Vector3 Min { get; private set; }
+        public Vector3 Max { get; private set; }
+
+        /// <summary>Wierzchołki w bieżącej pozie, te same, które są na karcie.</summary>
+        public MeshVertex[] Moved
+        {
+            get;
+            set
+            {
+                field = value;
+                (Min, Max) = (new(float.MaxValue), new(float.MinValue));
+                foreach (var vertex in value)
+                    (Min, Max) = (Vector3.Min(Min, vertex.Position), Vector3.Max(Max, vertex.Position));
+            }
+        }
+    }
 
     /// <summary>Obrazy potrzebne do narysowania klatki o jednej wielkości.</summary>
     private sealed class Canvas : IDisposable

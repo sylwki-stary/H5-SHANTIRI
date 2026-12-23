@@ -60,17 +60,18 @@ sampler2D Extra : register(s1);       // Bump, Detail albo Gloss: gra używa nar
 float4 GlossWeights : register(c0);
 float3 GlossColor : register(c1);
 float DetailScale : register(c2);
+float Opacity : register(c3);         // krycie części, zmienia je animacja
 
 float4 Plain(Pixel p) : COLOR0
 {
     float4 t = tex2D(Texture, p.uv);
-    return float4(saturate(4 * p.lit.rgb * t.rgb), t.a);
+    return float4(saturate(4 * p.lit.rgb * t.rgb), t.a * Opacity);
 }
 
 float4 Bump(Pixel p) : COLOR0
 {
     float4 t = tex2D(Texture, p.uv) * tex2D(Extra, p.uv2);
-    return float4(saturate(4 * p.lit.rgb * t.rgb), t.a);
+    return float4(saturate(4 * p.lit.rgb * t.rgb), t.a * Opacity);
 }
 
 float4 Detail(Pixel p) : COLOR0

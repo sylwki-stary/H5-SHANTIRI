@@ -40,18 +40,53 @@ public sealed class ModelRendererTests
             new() { Alpha = MaterialAlpha.Transparent }, new() { Alpha = MaterialAlpha.Transparent },
             new() { Alpha = MaterialAlpha.Overlay, Priority = 5 }, new() { Alpha = MaterialAlpha.Decal }, new() { Alpha = MaterialAlpha.Test },
         ];
-        var parts = Array.ConvertAll(materials, material => new ModelPart(new([], [], false), material));
+        var parts = Array.ConvertAll(materials, material => new ModelPart(new([], [], []), material));
         Vector3[] centers = [new(0, 1, 0), new(0, 9, 0), default, default, new(0, 5, 0)];
 
-        Assert.Equal([4, 3, 2, 1, 0], DrawOrder.SortParts(parts, centers, Vector3.UnitY));
+        Assert.Equal([4, 3, 2, 1, 0], DrawOrder.SortParts(parts, centers, [1, 1, 1, 1, 1], Vector3.UnitY).Select(draw => draw.Part));
+    }
+
+    [Fact]
+    public void Fading_parts_write_depth_first_and_invisible_ones_are_skipped()
+    {
+        ModelMaterial[] materials = [new(), new(), new() { Alpha = MaterialAlpha.Overlay }, new() { Alpha = MaterialAlpha.Overlay }, new()];
+        var parts = Array.ConvertAll(materials, material => new ModelPart(new([], [], []), material));
+
+        Assert.Equal(
+            [new(1, PartPass.Normal), new(3, PartPass.Normal), new(0, PartPass.Depth), new(0, PartPass.Fading), new(2, PartPass.Normal)],
+            DrawOrder.SortParts(parts, new Vector3[5], [0.5f, 1, 0.5f, 1, 0], Vector3.UnitY));
+    }
+
+    [Fact]
+    public void Vertices_follow_their_bones()
+    {
+        var vertex = new MeshVertex(Vector3.UnitX, Vector3.UnitX, default, default, 7);
+        SkinWeights[] skin =
+        [
+            new(new(0.5f, 0, 0, 0), 128, 1),                                  // jedna kość: waga się nie liczy
+            new(new(0.5f, 0.5f, 0, 0), 255 | 1 << 8, 0 | 2 << 8),             // położenie i normalna mają osobne wagi
+            new(Vector4.One, 255, 200),                                       // numer spoza szkieletu to ostatnia kość
+        ];
+        var turn = Matrix4x4.CreateRotationZ(MathF.PI / 2);
+        Matrix4x4[] bones = [Matrix4x4.Identity, Matrix4x4.CreateTranslation(0, 0, 3), turn * Matrix4x4.CreateTranslation(0, 1, 0)];
+
+        var moved = Skinning.Move(new([vertex, vertex, vertex], [], skin), bones);
+
+        AssertNear(new(1, 0, 3), moved[0].Position);
+        AssertNear(new(0.5f, 1, 0), moved[1].Position);
+        AssertNear(Vector3.Normalize(new(255, 1, 0)), moved[1].Normal);
+        AssertNear(new(0, 2, 0), moved[2].Position);
+        Assert.Equal(7u, moved[2].Color);
+
+        static void AssertNear(Vector3 expected, Vector3 actual) => Assert.InRange(Vector3.Distance(expected, actual), 0, 0.0001f);
     }
 
     [Fact]
     public void Transparent_triangles_go_from_the_farthest()
     {
-        var mesh = new MeshPart([At(0), At(1), At(2), At(3)], [0, 1, 2, 1, 2, 3, 0, 0, 3], false);
+        var mesh = new MeshPart([At(0), At(1), At(2), At(3)], [0, 1, 2, 1, 2, 3, 0, 0, 3], []);
 
-        Assert.Equal([1, 2, 3, 0, 1, 2, 0, 0, 3], DrawOrder.SortTriangles(mesh, Vector3.UnitY));
+        Assert.Equal([1, 2, 3, 0, 1, 2, 0, 0, 3], DrawOrder.SortTriangles(mesh, mesh.Vertices, Vector3.UnitY));
 
         static MeshVertex At(float y) => new(new(0, y, 0), default, default, default, 0);
     }
@@ -93,11 +128,16 @@ public sealed class ModelRendererTests
         // Dodawanie do tła, które ma 51 w każdym kolorze.
         Assert.Equal((151, 51, 51), Draw(new() { Texture = texture, Alpha = MaterialAlpha.Transparent, IsAdditive = true }));
 
-        (int Blue, int Green, int Red) Draw(ModelMaterial material)
+        // Zanikanie: połowa koloru ściany i połowa tła. Potem ściana, którą kość wyniosła poza obraz.
+        Assert.Equal((125, 25, 25), Draw(new() { Texture = texture, IsSelfLit = true }, new([], [0.5f])));
+        Assert.Equal((51, 51, 51), Draw(new() { Texture = texture }, new([], [0])));
+        Assert.Equal((51, 51, 51), Draw(new() { Texture = texture }, new([Matrix4x4.CreateTranslation(50, 0, 0)], [1])));
+
+        (int Blue, int Green, int Red) Draw(ModelMaterial material, ModelPose? pose = null)
         {
             MeshVertex[] corners = [Corner(-1, -1), Corner(1, -1), Corner(1, 1), Corner(-1, 1)];
-            var model = new ModelContent("test", [new(new(corners, [0, 1, 2, 0, 2, 3], false), material)], new(-1, 0, -1), new(1, 0, 1), []);
-            var image = renderer.Draw(model, new(light, Camera, 64, 32, new(0.2f)));
+            var model = new ModelContent("test", [new(new(corners, [0, 1, 2, 0, 2, 3], new SkinWeights[4]), material)], new(-1, 0, -1), new(1, 0, 1), []);
+            var image = renderer.Draw(model, new(light, Camera, 64, 32, new(0.2f), pose));
             Assert.Equal((64, 32), (image.Width, image.Height));
             Assert.Equal(51, image.Pixels[0]);
             var middle = (16 * 64 + 32) * 4;

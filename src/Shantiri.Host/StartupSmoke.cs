@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -20,6 +21,7 @@ internal static class StartupSmoke
     private const string TestObject = "Units/Test.(Model).xdb";
     private const string TestTexture = "Units/test.dds";
     private const string TestGeometry = "bin/Geometries/00000000-0000-0000-0000-000000000001";
+    private const string TestClip = "bin/animations/00000000-0000-0000-0000-000000000002";
 
     public static void Run(Application app, Func<string, CoreSession> createSession, string marker)
     {
@@ -35,6 +37,9 @@ internal static class StartupSmoke
                 <Model>
                   <Size><x>1</x><y>2</y></Size>
                   <Geometry href="#n:inline(Geometry)" id="g"><Geometry><uid>00000000-0000-0000-0000-000000000001</uid><NumMeshes>1</NumMeshes></Geometry></Geometry>
+                  <Animations>
+                    <Item href="#n:inline(BasicSkelAnim)" id="b"><BasicSkelAnim><uid>00000000-0000-0000-0000-000000000002</uid></BasicSkelAnim></Item>
+                  </Animations>
                   <Materials>
                     <Item href="#n:inline(Material)" id="a"><Material><Texture href="/brak.xdb#xpointer(/Texture)"/></Material></Item>
                     <Item href="/test.txt"/>
@@ -43,6 +48,7 @@ internal static class StartupSmoke
                 """);
             AddBytes(TestTexture, CreateTexture());
             AddBytes(TestGeometry, CreateGeometry());
+            AddBytes(TestClip, CreateClip());
 
             void AddBytes(string name, byte[] content)
             {
@@ -72,7 +78,7 @@ internal static class StartupSmoke
                 await VisitAllViews(window);
                 session.SetGameFolder(game);
                 await session.LibraryLoading;
-                if (session.Library is not { Files.Count: 4, HasLinks: true } library || library.GetMissing(library.GetFile(TestObject)!).Count != 1)
+                if (session.Library is not { Files.Count: 5, HasLinks: true } library || library.GetMissing(library.GetFile(TestObject)!).Count != 1)
                     errors.WriteLine("Nie odczytano archiwum utworzonego na próbę.");
                 await VisitAllViews(window);
                 foreach (var (view, path) in new[]
@@ -81,7 +87,10 @@ internal static class StartupSmoke
                     window.Shell.Show(view, path);
                     await Task.Delay(500); // Plik jest czytany w tle.
                     if ((view, path) == (ViewIds.GameObject, TestObject))
+                    {
                         await CheckModel(window, errors);
+                        await CheckAnimation(window, errors);
+                    }
                 }
                 var tiles = Find<ToggleButton>(window).First(button => button.Name == "TilesToggle");
                 tiles.IsChecked = true;
@@ -117,6 +126,37 @@ internal static class StartupSmoke
         }
         if (viewport is not { HasImage: true })
             errors.WriteLine($"Podgląd 3D nie pokazał modelu. {viewport?.Problem}");
+    }
+
+    private static async Task CheckAnimation(MainWindow window, StringWriter errors)
+    {
+        if (Find<ListBox>(window).FirstOrDefault(list => list.Name == "Animations") is not { Items.Count: 2 } animations)
+        {
+            errors.WriteLine("Lista animacji nie pokazuje animacji modelu.");
+            return;
+        }
+        animations.SelectedIndex = 1;
+        await Task.Delay(1000);
+        if (Find<Slider>(window).First(slider => slider.Name == "Timeline") is not { Value: > 0, Maximum: 60 })
+            errors.WriteLine("Animacja się nie odtwarza.");
+    }
+
+    /// <summary>Plik Granny z minutowym klipem bez ruchu kości, w jednej niespakowanej sekcji.</summary>
+    private static byte[] CreateClip()
+    {
+        const int table = 40, start = 32 + table + 44;
+        var data = new byte[0x100];
+        BitConverter.TryWriteBytes(data.AsSpan(0x4C), 1); // jedna animacja
+        BitConverter.TryWriteBytes(data.AsSpan(0x68), 60f);
+        BitConverter.TryWriteBytes(data.AsSpan(0x6C), 0.04f);
+        int[] header = [6, 0, 0, table, 1, 0, 0, 0, 0, unchecked((int)0x80000013)];
+        int[] section = [0, start, data.Length, data.Length, 4, 0, 0, start + data.Length, 2, 0, 0];
+        int[] links = [0x50, 0, 0x60, 0x60, 0, 0x64];
+        return
+        [
+            .. Convert.FromHexString("b867b0caf86db10f84728c7e5e19001e"), .. new byte[16],
+            .. header.Concat(section).SelectMany(BitConverter.GetBytes), .. data, .. links.SelectMany(BitConverter.GetBytes),
+        ];
     }
 
     /// <summary>Siatka z jednym trójkątem, w blokach: numer, długość razy dwa, treść.</summary>

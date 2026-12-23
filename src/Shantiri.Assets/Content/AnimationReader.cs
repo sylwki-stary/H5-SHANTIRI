@@ -1,0 +1,113 @@
+using Shantiri.Assets.Files;
+using Shantiri.Core;
+
+namespace Shantiri.Assets.Content;
+
+/// <summary>Znajduje animacje, które należą do obiektu, i czyta je.</summary>
+internal sealed class AnimationReader(ResourceLibrary library)
+{
+    // Postać wskazuje model, a egzemplarz modelu z mapy jeszcze jeden. Granica chroni przed odwołaniami w kółko.
+    private const int MaxDepth = 4;
+
+    // Animację wskazuje zestaw, a jego dopiero postać.
+    private const int MaxOwnerDepth = 2;
+
+    // H5-Render: docs/engine/05-ndb-classes.md (SCharacter, SAnimSet, SModel, SSkeleton, SModelInstance)
+    private static readonly (string Field, string Source)[] AnimationSets =
+        [("ArenaAnimSet", "Arena"), ("AdvMapAnimSet", "Mapa przygody"), ("AnimSet", "Zestaw animacji")];
+
+    private readonly List<ModelAnimation> _found = [];
+
+    public IReadOnlyList<ModelAnimation> Find(ResourceFile file, ResourceObject source)
+    {
+        AddFrom(file, source, "");
+        if (_found.Count == 0 && source.Type == "Model")
+            foreach (var (user, owner) in FindOwners(file))
+                AddFrom(user, owner, $", {user.Name}");
+        return _found;
+    }
+
+    /// <summary>Obiekty z modelem, które używają tego pliku same albo przez zestaw animacji.</summary>
+    public IEnumerable<(ResourceFile File, ResourceObject Object)> FindOwners(ResourceFile file)
+    {
+        var files = new List<ResourceFile> { file };
+        for (var depth = 0; depth < MaxOwnerDepth; depth++)
+        {
+            files = [.. files.SelectMany(library.GetUsers).Where(user => user.Extension == ".xdb").Distinct()];
+            foreach (var user in files.Where(user => user.ObjectType is "Character" or "CharacterView" or "ModelInstance" or "Model"))
+                if (TryRead(() => library.ReadObject(user)) is { } owner)
+                    yield return (user, owner);
+        }
+    }
+
+    public AnimationContent Read(ModelAnimation animation)
+    {
+        if (library.ReadObject(animation.Field) is not { } source)
+            throw new InvalidDataException("Gra nie ma tej animacji.");
+        if (source.ContentFile is not { } file)
+            throw new InvalidDataException("Gra nie ma pliku z ruchem tej animacji.");
+        string[] missing =
+        [
+            .. source.Find("Effect") is { Link: not null } or { Object: not null } ? ["efektu"] : (string[])[],
+            .. source.Find("Sound") is { Link: not null } or { Object: not null } ? ["dźwięku"] : (string[])[],
+            .. source.Find("SpeedLineMaterial") is { Link: not null } or { Object: not null } ? ["smug ruchu"] : (string[])[],
+        ];
+        return new(library.Read(file, GrannyReader.ReadClip), source.Number("SpeedFactor", 1), source.Number("MovementSpeed"),
+            missing.Length == 0 ? [] : [$"Podgląd nie ma jeszcze {string.Join(", ", missing)} tej animacji."]);
+    }
+
+    private void AddFrom(ResourceFile file, ResourceObject source, string suffix)
+    {
+        for (var step = 0; step < MaxDepth; step++)
+        {
+            if (source.Type == "BasicSkelAnim")
+                Add(Path.GetFileNameWithoutExtension(file.Name), "Animacja", new("", "", []) { Object = source });
+            if (source.Type == "AnimSet")
+                AddSet(source, "Zestaw animacji");
+            foreach (var (field, name) in AnimationSets)
+                if (TryRead(() => library.ReadObject(source.Find(field))) is { } set)
+                    AddSet(set, name);
+            Add("", "Egzemplarz modelu", source.Find("SkelAnim"));
+            AddList(source, "Model");
+            if (TryRead(() => library.ReadObject(source.Find("Skeleton"))) is { } skeleton)
+                AddList(skeleton, "Szkielet");
+            if (source.Find("Model") is not { } model || TryRead(() => library.ReadObject(model)) is not { } next)
+                return;
+            source = next;
+        }
+
+        void AddSet(ResourceObject set, string name)
+        {
+            foreach (var item in set.Items("animations"))
+                Add(item.Fields.FirstOrDefault(field => field.Name == "Kind")?.Text ?? "", name, item.Fields.FirstOrDefault(field => field.Name == "Anim"));
+        }
+
+        void AddList(ResourceObject owner, string name)
+        {
+            foreach (var item in owner.Items("Animations"))
+                Add("", name, item);
+        }
+
+        void Add(string name, string from, ResourceField? field)
+        {
+            if (field is not { Object: not null } and not { Link: not null })
+                return;
+            if (name.Length == 0)
+                name = field.Link is { } link ? Path.GetFileNameWithoutExtension(link.Path) : "bez nazwy";
+            _found.Add(new(name, from + suffix, field));
+        }
+    }
+
+    // Uszkodzony plik po drodze nie ukrywa animacji, które da się znaleźć. Jego problem pokazuje drzewo powiązań.
+    private static ResourceObject? TryRead(Func<ResourceObject?> read)
+    {
+        try
+        {
+            return read();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            return null;
+        }
+    }
+}

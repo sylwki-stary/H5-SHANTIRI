@@ -91,13 +91,14 @@ internal sealed unsafe class GraphicsDevice : IDisposable
         return new(texture);
     }
 
-    public ComObject CreateVertexBuffer<T>(ReadOnlySpan<T> vertices) where T : unmanaged
+    /// <param name="changes">Wierzchołki będą się poruszać.</param>
+    public ComObject CreateVertexBuffer<T>(ReadOnlySpan<T> vertices, bool changes) where T : unmanaged
     {
         nint buffer;
         Check(((delegate* unmanaged[Stdcall]<nint, uint, uint, uint, int, nint*, void*, int>)_device.Method(26))(
-            _device.Pointer, (uint)(vertices.Length * sizeof(T)), UsageWriteOnly, 0, PoolDefault, &buffer, null), "utworzenie bufora wierzchołków");
+            _device.Pointer, (uint)(vertices.Length * sizeof(T)), (uint)(UsageWriteOnly | (changes ? UsageDynamic : 0)), 0, PoolDefault, &buffer, null), "utworzenie bufora wierzchołków");
         var result = new ComObject(buffer);
-        Write(result, vertices, 0);
+        Write(result, vertices, changes ? LockDiscard : 0);
         return result;
     }
 
@@ -112,6 +113,8 @@ internal sealed unsafe class GraphicsDevice : IDisposable
         Write(result, indices, changes ? LockDiscard : 0);
         return result;
     }
+
+    public void WriteVertices<T>(ComObject buffer, ReadOnlySpan<T> vertices) where T : unmanaged => Write(buffer, vertices, LockDiscard);
 
     public void WriteIndices(ComObject buffer, ReadOnlySpan<ushort> indices) => Write(buffer, indices, LockDiscard);
 

@@ -10,7 +10,8 @@ public sealed class CoreSession : INotifyPropertyChanged
     private AppSettings _settings;
     private CancellationTokenSource _loading = new();
 
-    public CoreSession(IEnumerable<IShantiriModule> modules, SettingsStore store, IResourceReader? reader = null, IModelRenderer? renderer = null)
+    public CoreSession(IEnumerable<IShantiriModule> modules, SettingsStore store, IResourceReader? reader = null, IModelRenderer? renderer = null,
+        IAnimator? animator = null)
     {
         Modules = [.. modules];
         var duplicate = Modules.GroupBy(m => m.Name, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
@@ -19,7 +20,7 @@ public sealed class CoreSession : INotifyPropertyChanged
 
         _store = store;
         _reader = reader;
-        Renderer = renderer;
+        (Renderer, Animator) = (renderer, animator);
         _settings = store.Load(out var error);
         if (error is not null)
             ReportSettings($"Nie odczytano ustawień, użyto domyślnych. {error}");
@@ -34,6 +35,9 @@ public sealed class CoreSession : INotifyPropertyChanged
 
     /// <summary>Rysuje podgląd modeli. Null w testach, które go nie potrzebują.</summary>
     public IModelRenderer? Renderer { get; }
+
+    /// <summary>Porusza modelami w podglądzie. Null w testach, które go nie potrzebują.</summary>
+    public IAnimator? Animator { get; }
 
     /// <summary>Wskazany folder gry, także nieprawidłowy, albo null, gdy użytkownik żadnego nie wskazał.</summary>
     public GameFolder? GameFolder { get; private set; }

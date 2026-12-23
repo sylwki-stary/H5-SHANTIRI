@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using Shantiri.Core;
 
 namespace Shantiri.GUI.Views;
@@ -10,7 +11,16 @@ public partial class ObjectView : UserControl, IResourceView
     public ObjectView()
     {
         InitializeComponent();
-        DataContextChanged += (_, _) => Editor.DataContext = new ObjectModel((CoreSession)DataContext);
+        DataContextChanged += (_, _) =>
+        {
+            Editor.DataContext = new ObjectModel((CoreSession)DataContext);
+            Model.Player.IsVisible = IsVisible;
+        };
+        IsVisibleChanged += (_, _) =>
+        {
+            if (Editor.DataContext is ObjectModel model)
+                model.Player.IsVisible = IsVisible;
+        };
     }
 
     private ObjectModel Model => (ObjectModel)Editor.DataContext;
@@ -25,6 +35,18 @@ public partial class ObjectView : UserControl, IResourceView
     }
 
     private void ResetCamera(object sender, RoutedEventArgs e) => Viewport.ResetCamera();
+
+    private void ShowSelectedAnimation(object sender, SelectionChangedEventArgs e)
+    {
+        if (Animations.SelectedItem is { } animation)
+            Animations.ScrollIntoView(animation);
+    }
+
+    private void TogglePlaying(object sender, RoutedEventArgs e) => Model.Player.TogglePlaying();
+
+    private void HoldTimeline(object sender, DragStartedEventArgs e) => Model.Player.IsHeld = true;
+
+    private void ReleaseTimeline(object sender, DragCompletedEventArgs e) => Model.Player.IsHeld = false;
 
     private void OpenAssets(object sender, RoutedEventArgs e) => Shell.Navigate(ViewIds.Assets);
 
