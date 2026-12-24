@@ -29,8 +29,8 @@ internal sealed class MapLooks(ResourceLibrary library, ModelReader models)
     /// <returns>Null, gdy obiekt nie ma nic do pokazania.</returns>
     public MapLook? Read(ResourceObject source, ResourceObject shared, string key)
     {
-        var owner = FindOwner(source);
-        var town = shared.Type == "AdvMapTownShared" ? FindTownLook(source) : 0;
+        var owner = ObjectLook.FindOwner(source);
+        var town = shared.Type == "AdvMapTownShared" ? ObjectLook.FindTownLook(source) : 0;
         key = $"{key}|{owner}|{town}";
         if (!_looks.TryGetValue(key, out var look))
             _looks.Add(key, look = Create(shared, owner, town));
@@ -39,22 +39,13 @@ internal sealed class MapLooks(ResourceLibrary library, ModelReader models)
 
     private MapLook? Create(ResourceObject shared, int owner, int town)
     {
-        var (model, animations, effect) = shared.Type switch
-        {
-            "AdvMapHeroShared" => FindHero(shared, owner),
-            "AdvMapTownShared" => FindTown(shared, town),
-            // Skrypt mapy może zmienić stan. Podgląd pokazuje pierwszy. H5-Render: docs/pseudocode/adventure-scene.md §2, VA 008B2550
-            "AdvMapStandShared" when shared.Items("States").FirstOrDefault() is { } state =>
-                (SceneReader.Part(state, "Model"), SceneReader.Part(state, "AnimSet"), SceneReader.Part(state, "Effect")),
-            // Obiekt z właścicielem ma inny efekt niż wolny. H5-Render: docs/pseudocode/adventure-scene.md §2, VA 00452930
-            _ => (shared.Find("Model"), shared.Find("AnimSet"), owner > 0 ? shared.Find("EffectWhenOwned") : shared.Find("Effect")),
-        };
+        var (model, animations, effect) = ObjectLook.Find(library, shared, owner, town);
         // Obiekt, którego całym wyglądem jest efekt, wskazuje model bez siatek.
         var content = SceneReader.IsSet(model) ? SceneReader.TryRead(() => library.ReadObject(model) is { } found ? models.Read(SceneReader.FileOf(model), found, allowsEmpty: true) : null) : null;
         var isEmpty = content is { Parts.Count: 0 };
         if (isEmpty)
             content = null;
-        var motion = content?.Skeleton is null || content.Parts.All(part => part.Mesh.Skin.Length == 0) ? null : _scenes.ReadIdle(animations);
+        var motion = content?.Skeleton is null || content.Parts.All(part => part.Mesh.Skin.Length == 0) ? null : _scenes.ReadIdle(animations, FindClip(shared.Type, owner));
         ModelPart[] ground = [.. (content?.Parts ?? []).Where(part => part.Material.IsGround || part.Material.LiesOnGround)];
         if (ground.Length > 0)
             content = ground.Length == content!.Parts.Count ? null : content with { Parts = [.. content.Parts.Except(ground)] };
@@ -81,42 +72,8 @@ internal sealed class MapLooks(ResourceLibrary library, ModelReader models)
 
     private static ModelContent Empty { get; } = new("", [], default, default, []);
 
-    // H5-Render: docs/pseudocode/adventure-scene.md §2, VA 008DF730; docs/pseudocode/adventure-object-base.md, VA 008BAE00
-    private (ResourceField?, ResourceField?, ResourceField?) FindHero(ResourceObject shared, int owner)
-    {
-        if (library.ReadObject(shared.Find("HeroCharacterAdventure")) is not { } character)
-            return (shared.Find("Model"), shared.Find("AnimSet"), shared.Find("Effect"));
-        var colour = character.Items("ColourModels").ElementAtOrDefault(owner);
-        return (SceneReader.IsSet(colour) ? colour : character.Find("Model"), character.Find("AdvMapAnimSet"), null);
-    }
-
-    private (ResourceField?, ResourceField?, ResourceField?) FindTown(ResourceObject shared, int look)
-    {
-        if (library.ReadObject(shared.Find("Exterior")) is not { } exterior)
-            return (shared.Find("Model"), shared.Find("AnimSet"), shared.Find("Effect"));
-        var upgrades = exterior.Items("upgrades");
-        var upgrade = upgrades.ElementAtOrDefault(look) ?? upgrades.LastOrDefault();
-        return upgrade is null ? default : (SceneReader.Part(upgrade, "Model"), exterior.Find("AnimSet"), SceneReader.Part(upgrade, "Effect"));
-    }
-
-    /// <summary>Miasto wygląda tak, jak każą mury, ratusz i gildia magów, z którymi zaczyna grę.</summary>
-    // H5-Render: docs/pseudocode/towns.md §5, VA 00CCE500; docs/pseudocode/town-functions.md, VA 00CD6460 (poziomy początkowe)
-    internal static int FindTownLook(ResourceObject town)
-    {
-        var walls = Level("TB_FORT") switch { 0 => 0, < 3 => 1, _ => 2 };
-        return Math.Max(1, Level("TB_TOWN_HALL")) switch
-        {
-            >= 4 => 9,
-            3 => 6 + walls,
-            _ => walls + (Level("TB_MAGIC_GUILD") > 0 ? 3 : 0),
-        };
-
-        // Poziom jest zapisany słowem, na przykład BLD_UPG_2. Bez poziomu budynku nie ma.
-        int Level(string type) => town.Items("buildings").FirstOrDefault(item => SceneReader.Part(item, "Type")?.Text == type) is { } building
-            && SceneReader.Part(building, "InitialUpgrade")?.Text is [.., var digit] && char.IsAsciiDigit(digit) ? digit - '0' : 0;
-    }
-
-    /// <summary>Numer gracza albo zero, gdy obiekt nie ma właściciela.</summary>
-    private static int FindOwner(ResourceObject source) =>
-        source.Text("PlayerID") is ['P', 'L', 'A', 'Y', 'E', 'R', '_', .. var number] && int.TryParse(number, out var player) ? player : 0;
+    /// <summary>Kopalnia, siedlisko i garnizon mają osobny ruch, dopóki nikt ich nie zajął.</summary>
+    // H5-Render: docs/pseudocode/adventure-owned.md §1, VA 00451F30 (klipy); wstęp i VA 00452930 (które obiekty mają właściciela)
+    private static string FindClip(string type, int owner) =>
+        owner == 0 && type is ("AdvMapMineShared" or "AdvMapDwellingShared" or "AdvMapGarrisonShared" or "AdvMapDwarvenWarrenShared") ? "idle01" : SceneReader.Idle;
 }

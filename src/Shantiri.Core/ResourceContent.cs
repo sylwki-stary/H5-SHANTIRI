@@ -3,8 +3,11 @@ using System.Runtime.InteropServices;
 
 namespace Shantiri.Core;
 
-/// <summary>Odczytana zawartość pliku, który nie jest obiektem XDB: tekstury, siatki, szkieletu albo klipu animacji.</summary>
+/// <summary>Odczytana zawartość pliku: tekstury, siatki, szkieletu, klipu animacji albo tekst.</summary>
 public abstract record ResourceContent;
+
+/// <param name="Encoding">Nazwa kodowania dla użytkownika.</param>
+public sealed record TextContent(string Text, string Encoding) : ResourceContent;
 
 /// <param name="Width">Wymiary największego poziomu.</param>
 /// <param name="Levels">Liczba poziomów (mipmap) w pliku, razem z największym.</param>

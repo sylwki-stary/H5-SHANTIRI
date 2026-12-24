@@ -36,6 +36,13 @@ public sealed record GameFolder(
         }
     }
 
+    /// <summary>Czy ta ścieżka jest w folderze gry. Program zapisuje tam tylko mody z projektanta.</summary>
+    public bool Contains(string path)
+    {
+        static string Clean(string path) => System.IO.Path.TrimEndingDirectorySeparator(System.IO.Path.GetFullPath(path)) + System.IO.Path.DirectorySeparatorChar;
+        return Clean(path).StartsWith(Clean(Path), StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>Plik moda o tej nazwie w folderze gry albo null, gdy nazwa nie nadaje się na nazwę pliku.</summary>
     // H5-Render: docs/engine/02-files.md, tabela rang: gra czyta UserMODs/*.h5u.
     public string? FindModPath(string name)

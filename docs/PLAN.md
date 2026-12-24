@@ -19,6 +19,7 @@ Kolejność ustalił właściciel 23 grudnia 2026. Każdy etap zaczyna się na j
 | 6a. Sceny | menu główne, miasta i areny w całości, z mgłą, kopułą nieba, lightmapami i kamerą z gry | scenę menu głównego widać w podglądzie i można ją obracać |
 | 6b. Teren i mapy | teren przygody i całe mapy z obiektami | mapę z gry widać w podglądzie 3D |
 | 6c. Dopracowanie renderu | odblaski słońca, cienie chmur, deszcz, pogoda, rozbryzgi, piana, ptaki i cienie koron drzew | podgląd pokazuje wszystko, co opisują badania obrazu, poza listą pod tabelą |
+| 6d. Dopracowanie zasobów | stworzenia, bohaterowie, miasta i inne obiekty mapy otwierane osobno, teksty, skrypty i zapis XDB, szukanie w treści, kopie plików na dysku | każdy taki obiekt widać bez szukania jego modelu, a tekst i kopię pliku ma się bez innych programów |
 
 24 grudnia 2026 właściciel przesunął etapy 6a i 6b przed 5b.
 
@@ -30,5 +31,5 @@ Podgląd nie pokazuje jeszcze: dźwięku, mgły wojny, śladów za bohaterem, po
 - **Kolory i style tylko z `Themes`**, już od pierwszego okna. Wartości kolorów nie wpisuje się w `GUI`.
 - **Najpierw motyw ciemny.** Jasny można dodać później bez zmiany okien.
 - **Assets i przeglądarka rosną razem.** Każdy krok etapu 3 daje coś, co widać w programie.
-- **Program zapisuje wyłącznie własne mody.** Archiwów gry i cudzych modów nie zmienia.
+- **W folderze gry program zapisuje wyłącznie własne mody.** Kopie plików trafiają poza ten folder. Archiwów gry i cudzych modów nie zmienia.
 - **Wierność sprawdza się na plikach gry właściciela**, osobnym testem na jego dysku. Testy w repozytorium używają danych utworzonych w kodzie.

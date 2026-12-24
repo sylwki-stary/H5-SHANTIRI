@@ -93,6 +93,27 @@ internal sealed class PartNode : INotifyPropertyChanged
     public ContentPreview? ReadPreview(ResourceObject? root) =>
         File is null || IsMissing || _library is null ? null : ContentPreview.Read(_library, File, root);
 
+    /// <summary>Czy ta część ma własny plik XDB, którego zapis da się pokazać.</summary>
+    public bool HasSource => _inline is null && IsObject;
+
+    /// <summary>Zapis pliku XDB. Czyta plik, więc wołaj poza wątkiem okna.</summary>
+    public string? ReadSource() => HasSource ? ReadText(File!) : null;
+
+    /// <summary>Treść tekstu, do którego prowadzi odwołanie, na przykład nazwa stworzenia. Null, gdy to nie tekst.</summary>
+    public string? ReadText(ResourceLink link) => link.File is { Extension: ".txt" } file ? ReadText(file)?.Trim() : null;
+
+    private string? ReadText(ResourceFile file)
+    {
+        try
+        {
+            return (_library!.ReadContent(file) as TextContent)?.Text;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            return null; // Przyczynę pokazuje otwarcie samego pliku.
+        }
+    }
+
     /// <summary>Model, który jest tą częścią albo do niej należy. Czyta pliki, więc wołaj poza wątkiem okna.</summary>
     /// <param name="root">Wynik <see cref="ReadAsync"/>.</param>
     /// <param name="underground">Które piętro mapy pokazać.</param>
@@ -146,12 +167,23 @@ internal sealed class PartNode : INotifyPropertyChanged
 /// <summary>Wiersz listy pól. Struktury i tablice są rozpisane pod swoją nazwą, z wcięciem.</summary>
 internal sealed record FieldRow(string Name, string Value, int Depth, bool IsMissing)
 {
+    // Długi opis nie może zasłonić pozostałych pól, a mapa wskazuje setki tekstów.
+    private const int MaxText = 160, MaxTexts = 200;
+
     public Thickness Indent => new(Depth * 14, 0, 0, 0);
 
     /// <summary>Elementy tablic nie mają własnych nazw, więc dostają numer.</summary>
     public static string NameOf(ResourceField field, int index) => field.Name.Equals("Item", StringComparison.OrdinalIgnoreCase) ? $"{index + 1}" : field.Name;
 
-    public static IEnumerable<FieldRow> Create(IReadOnlyList<ResourceField> fields, int depth = 0)
+    /// <param name="readText">Czyta tekst, który wskazuje pole.</param>
+    public static IEnumerable<FieldRow> Create(IReadOnlyList<ResourceField> fields, Func<ResourceLink, string?> readText)
+    {
+        var count = 0;
+        return Create(fields, 0, link => link.File is { Extension: ".txt" } && count++ < MaxTexts && readText(link) is { Length: > 0 } text
+            ? $"\n„{(text.Length > MaxText ? $"{text[..MaxText]}…" : text)}”" : "");
+    }
+
+    private static IEnumerable<FieldRow> Create(IReadOnlyList<ResourceField> fields, int depth, Func<ResourceLink, string> describe)
     {
         for (var i = 0; i < fields.Count; i++)
         {
@@ -160,7 +192,7 @@ internal sealed record FieldRow(string Name, string Value, int Depth, bool IsMis
             if (field.Object is { } inline)
                 yield return new(name, $"obiekt {inline.Type}", depth, false);
             else if (field.Link is { } link)
-                yield return new(name, link.ObjectId is null ? link.Path : $"{link.Path}, obiekt {link.ObjectId}", depth, link.IsMissing);
+                yield return new(name, link.ObjectId is null ? link.Path + describe(link) : $"{link.Path}, obiekt {link.ObjectId}", depth, link.IsMissing);
             else if (field.Fields.Count == 0)
                 yield return new(name, field.Text, depth, false);
             else if (IsShort(field.Fields))
@@ -168,7 +200,7 @@ internal sealed record FieldRow(string Name, string Value, int Depth, bool IsMis
             else
             {
                 yield return new(name, "", depth, false);
-                foreach (var row in Create(field.Fields, depth + 1))
+                foreach (var row in Create(field.Fields, depth + 1, describe))
                     yield return row;
             }
         }
@@ -190,8 +222,12 @@ internal sealed record PartDetails(PartNode Node, ResourceObject? Object, Conten
     public string? Type => Object is null ? null : $"Typ XDB: {Object.Type}";
     public string Path => Node.Path;
     public bool CanShow => Node.File is not null;
-    public FieldRow[] Rows { get; } = [.. Object is null ? [] : FieldRow.Create(Object.Fields), .. Preview?.Rows ?? []];
+    public FieldRow[] Rows { get; } = [.. Object is null ? [] : FieldRow.Create(Object.Fields, Node.ReadText), .. Preview?.Rows ?? []];
     public string? Facts => Preview?.Facts;
+
+    /// <summary>Treść tekstu, skryptu albo zapis XDB. Null, gdy to plik z danymi.</summary>
+    public string? Text { get; init; }
+    public bool HasSource => Node.HasSource && Text is not null;
 
     public string? Warning { get; } = Problem ?? Preview?.Problem ?? (Node.IsMissing
         ? "Gra nie ma tego pliku ani obiektu, więc to odwołanie prowadzi donikąd."
@@ -211,7 +247,13 @@ internal sealed class ObjectModel : INotifyPropertyChanged
 {
     private readonly CoreSession _session;
     private IResourceLibrary? _library;
+    private const int MaxText = 200_000;
+
     private string? _path;
+    private bool _hasImage;
+
+    // Podgląd wyjaśnia, dlaczego nie ma modelu, i to jest ważniejsze niż zapis pliku.
+    private bool _hasReason;
     private ModelContent? _rootModel;
     private IReadOnlyList<ModelAnimation> _rootAnimations = [];
     private AnimationChoice? _wantedAnimation;
@@ -236,11 +278,30 @@ internal sealed class ObjectModel : INotifyPropertyChanged
 
     /// <summary>Tekstura zaznaczonej części albo null.</summary>
     public BitmapSource? Image => HasImage ? ContentPreview.CreateImage(Details!.Preview!.Texture!, ShowsAlpha) : null;
-    public bool HasImage { get; private set; }
+    public bool HasImage => _hasImage && !HasText;
 
     /// <summary>Model zaznaczonej części, a gdy ona go nie ma, całego otwartego obiektu.</summary>
     public ModelContent? Model { get; private set; }
-    public bool HasModel => Model is not null && !HasImage;
+    public bool HasModel => Model is not null && !HasImage && !HasText;
+
+    /// <summary>Tekst i skrypt widać zawsze, a zapis XDB na żądanie albo wtedy, gdy obiekt nie ma nic innego do pokazania.</summary>
+    public bool HasText => Details?.Text is not null && (ShowsSource || !Details.HasSource || Model is null && !_hasImage && !_hasReason);
+
+    /// <summary>Początek tekstu. Pole tekstowe przy bardzo długim pliku przestaje odpowiadać.</summary>
+    public string? Text => !HasText ? null : Details!.Text is { Length: > MaxText } text ? text[..MaxText] : Details.Text;
+    public string TextNote => HasText && Details!.Text!.Length > MaxText ? $"To początek pliku: {MaxText:N0} z {Details.Text.Length:N0} znaków. Całość ma zapisana kopia." : "";
+
+    public bool ShowsSource
+    {
+        get;
+        set
+        {
+            if (value == field)
+                return;
+            field = value;
+            PropertyChanged?.Invoke(this, new(null));
+        }
+    }
 
     /// <summary>Mapa ma dwa piętra, a w podglądzie jest jedno z nich.</summary>
     public bool HasTwoFloors => Model?.Scene is { HasTwoFloors: true };
@@ -271,7 +332,7 @@ internal sealed class ObjectModel : INotifyPropertyChanged
 
     /// <summary>Dlaczego nie ma czego pokazać.</summary>
     public string PreviewNote { get; private set; } = "";
-    public string PreviewTitle => HasImage ? "Podgląd tekstury" : HasModel ? $"Podgląd 3D: {Model!.Name}" : "Podgląd 3D";
+    public string PreviewTitle => HasText ? "Podgląd tekstu" : HasImage ? "Podgląd tekstury" : HasModel ? $"Podgląd 3D: {Model!.Name}" : "Podgląd 3D";
 
     public SceneLighting Lighting { get; } = new();
 
@@ -298,14 +359,14 @@ internal sealed class ObjectModel : INotifyPropertyChanged
         // Nowy spis otwiera ten sam obiekt ponownie. Wybrana animacja ma wtedy grać dalej.
         _wantedAnimation = path == _path ? Player.Selected : null;
         if (path != _path)
-            (Roots, ShowsUnderground) = ([], false);
+            (Roots, ShowsUnderground, ShowsSource) = ([], false, false);
         (_library, _path) = (_session.Library, path);
         var file = path is null ? null : _library?.GetFile(path);
         EmptyText = path is null ? "Wybierz w zasobach plik, na przykład postać, model albo teksturę, i otwórz go."
             : _session.IsLibraryLoading ? "Wczytywanie spisu plików…"
             : $"Gra nie ma już pliku {path}.";
         Roots = file is null ? [] : [new(_library!, file) { IsExpanded = true, IsSelected = true }];
-        (Details, Model, _rootModel, _rootAnimations, HasImage) = (null, null, null, [], false);
+        (Details, Model, _rootModel, _rootAnimations, _hasImage) = (null, null, null, [], false);
         Player.Show(_library, null, [], null);
         PreviewNote = IsEmpty ? "Tu pojawi się model otwartego obiektu." : "Wczytywanie…";
         PropertyChanged?.Invoke(this, new(null));
@@ -321,11 +382,16 @@ internal sealed class ObjectModel : INotifyPropertyChanged
         try
         {
             root = await node.ReadAsync();
-            details = await Task.Run(() => new PartDetails(node, root, node.ReadPreview(root), null));
+            details = await Task.Run(() =>
+            {
+                var preview = node.ReadPreview(root);
+                return new PartDetails(node, root, preview, null) { Text = preview?.Text ?? node.ReadSource() };
+            });
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            details = new(node, null, null, e.Message);
+            // Zapis uszkodzonego pliku pomaga znaleźć błąd.
+            details = new(node, null, null, e.Message) { Text = await Task.Run(node.ReadSource) };
         }
 
         ModelContent? model = null;
@@ -333,7 +399,7 @@ internal sealed class ObjectModel : INotifyPropertyChanged
         // Animacja i zestaw same nie mają modelu. W drzewie postaci należą do niej, a otwarte osobno do kogoś, kto ich używa.
         var isAnimation = root?.Type is "BasicSkelAnim" or "AnimSet";
         var belongsToRoot = isAnimation && !Roots.Contains(node) && _rootModel is not null;
-        var note = "Ten obiekt nie ma modelu.";
+        string? note = null;
         try
         {
             if (!belongsToRoot)
@@ -351,8 +417,9 @@ internal sealed class ObjectModel : INotifyPropertyChanged
         if (!node.IsSelected || underground != ShowsUnderground)
             return; // W tym czasie zaznaczono co innego.
         var previous = Model;
-        (Details, Model, PreviewNote) = (details, model ?? _rootModel, note);
-        HasImage = model is null && details.Preview is { HasTexture: true };
+        (Details, Model, PreviewNote) = (details, model ?? _rootModel, note ?? "Ten obiekt nie ma modelu.");
+        _hasReason = note is not null;
+        _hasImage = model is null && details.Preview is { HasTexture: true };
         PropertyChanged?.Invoke(this, new(null));
 
         if (Model != previous)
@@ -360,7 +427,7 @@ internal sealed class ObjectModel : INotifyPropertyChanged
             Lighting.ShowScene(Model?.Scene?.Light);
             var list = model is null ? _rootAnimations : animations;
             // Efekt i jego model bez ruchu nic nie mówią, więc grają od razu.
-            var plays = isAnimation || Model is { Parts.Count: 0 } || list.Any(animation => animation.Effect is not null);
+            var plays = isAnimation || Model is { Parts.Count: 0 } || list.Any(animation => animation.Effect is not null || animation.ObjectEffect is not null);
             Player.Show(_library, Model, list, _wantedAnimation ?? (plays && list.Count > 0 ? new(list[0]) : null));
             _wantedAnimation = null;
         }

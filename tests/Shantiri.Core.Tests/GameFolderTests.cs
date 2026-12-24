@@ -50,6 +50,15 @@ public sealed class GameFolderTests : IDisposable
     }
 
     [Fact]
+    public void Knows_which_paths_are_inside()
+    {
+        var game = GameFolder.Check(_folder.CreateGame());
+
+        Assert.All([game.Path, Path.Combine(game.Path, "data", "a.txt"), Path.Combine(game.Path, "x", "..", "Maps")], path => Assert.True(game.Contains(path)));
+        Assert.All([game.Path + "2", Path.Combine(game.Path, "..", "b")], path => Assert.False(game.Contains(path)));
+    }
+
+    [Fact]
     public void Explains_why_a_folder_cannot_be_used()
     {
         Assert.Contains("nie istnieje", GameFolder.Check(Path.Combine(_folder.Path, "missing")).Problem);

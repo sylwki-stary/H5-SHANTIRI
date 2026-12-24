@@ -49,7 +49,7 @@ internal sealed class AnimationPlayer(IAnimator? animator) : INotifyPropertyChan
 
     /// <summary>Czy da się tu dodać efekt. Gra czyta go z animacji postaci, a z ruchu modelu w efekcie nie. Scen projektant nie składa.</summary>
     // H5-Render: docs/engine/13a-effect-functions.md §1, VA 00B766D0
-    public bool TakesEffects => _model?.Scene is null && Choices.Any(choice => choice.Animation is { Effect: null });
+    public bool TakesEffects => _model?.Scene is null && Choices.Any(choice => choice.Animation is { Effect: null, IsEffect: false });
 
     /// <summary>Dlaczego lista jest pusta.</summary>
     public string EmptyText { get; private set; } = "";

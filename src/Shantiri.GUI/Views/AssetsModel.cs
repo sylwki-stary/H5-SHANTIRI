@@ -62,7 +62,8 @@ internal sealed class FolderNode(ResourceLocation location, IResourceLibrary lib
 internal sealed record ResourceRow(ResourceLocation Location, ResourceFile? File, string? Detail)
 {
     /// <summary>Plik, który można otworzyć w widoku Obiekt.</summary>
-    public bool IsObject => File is { Extension: ".xdb" or ".dds" } or { Kind: ResourceKind.Geometry or ResourceKind.Skeleton or ResourceKind.Animation };
+    public bool IsObject => File is { Extension: ".xdb" or ".dds" } or { Extension: ".txt" or ".lua" }
+        or { Kind: ResourceKind.Geometry or ResourceKind.Skeleton or ResourceKind.Animation };
 
     public string Name => File?.Name ?? Location.Name;
     public string Icon => File is null ? "IconFolder" : ResourceText.Icon(File.Kind);
@@ -127,6 +128,8 @@ internal sealed class AssetsModel : INotifyPropertyChanged
     // Inspektor jest wąski, więc wystarcza mniejszy poziom dużej tekstury.
     private const int PreviewPixels = 512;
 
+    private const int CopyProblemsShown = 5;
+
     private readonly CoreSession _session;
     private readonly Stack<ResourceLocation> _back = [];
     private readonly Stack<ResourceLocation> _forward = [];
@@ -135,6 +138,7 @@ internal sealed class AssetsModel : INotifyPropertyChanged
     private bool _quiet;
     private string? _pathToSelect;
     private CancellationTokenSource _previewing = new();
+    private CancellationTokenSource? _copying;
 
     public AssetsModel(CoreSession session)
     {
@@ -182,6 +186,13 @@ internal sealed class AssetsModel : INotifyPropertyChanged
         set => Change(ref field, value);
     }
 
+    /// <summary>Szuka także w treści tekstów i skryptów.</summary>
+    public bool InTexts
+    {
+        get;
+        set => Change(ref field, value);
+    }
+
     public bool MissingLinks
     {
         get;
@@ -223,6 +234,10 @@ internal sealed class AssetsModel : INotifyPropertyChanged
     public ContentPreview? Preview { get; private set; }
 
     public BitmapSource? PreviewImage { get; private set; }
+
+    /// <summary>Co stało się z ostatnim zapisem kopii.</summary>
+    public string CopyText { get; private set; } = "";
+    public bool IsCopying => _copying is not null;
 
     public ResourceDetails Details => new(Selected, Location, _library, _session.AreLinksLoading);
 
@@ -276,11 +291,67 @@ internal sealed class AssetsModel : INotifyPropertyChanged
         Refresh();
     }
 
+    /// <summary>Dlaczego nie wolno tam zapisać kopii, albo null, gdy wolno.</summary>
+    public string? CheckTarget(string path) => _session.GameFolder is { } game && game.Contains(path)
+        ? "Kopii nie zapisuje się w folderze gry, bo mogłyby zastąpić jej pliki. Wybierz inny folder." : null;
+
+    public Task SaveCopyAsync(ResourceFile file, ResourceVersion version, string path) => CopyAsync(library =>
+    {
+        library.SaveCopy(file, version, path);
+        return $"Zapisano {path}.";
+    });
+
+    /// <summary>Zapisuje folder tak, jak widać go w przeglądarce: z całej gry albo z jednego źródła. Filtry nie mają tu znaczenia.</summary>
+    public Task SaveFolderAsync(ResourceLocation location, string target)
+    {
+        var progress = new Progress<int>(count =>
+        {
+            if (IsCopying && (count < 10 || count % 50 == 0))
+                ShowCopyText($"Zapisano {ResourceText.Files(count)}…");
+        });
+        return CopyAsync(library =>
+        {
+            var summary = library.SaveCopies(location.Source, location.Folder, target, progress, _copying!.Token);
+            return $"Zapisano {ResourceText.Files(summary.Saved)}{(summary.Saved < summary.Count ? $" z {summary.Count:N0}" : "")} w folderze {summary.Folder}."
+                + (summary.Problems.Count == 0 ? "" : $"\nNie zapisano:\n{string.Join('\n', summary.Problems.Take(CopyProblemsShown))}"
+                    + (summary.Problems.Count > CopyProblemsShown ? $"\ni jeszcze {summary.Problems.Count - CopyProblemsShown:N0}" : ""));
+        });
+    }
+
+    public void StopCopying() => _copying?.Cancel();
+
+    private async Task CopyAsync(Func<IResourceLibrary, string> save)
+    {
+        if (IsCopying || _library is not { } library)
+            return;
+        _copying = new();
+        ShowCopyText("Zapisywanie…");
+        string text;
+        try
+        {
+            text = await Task.Run(() => save(library));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            text = $"Nie zapisano kopii. {e.Message}";
+        }
+        _copying = null;
+        ShowCopyText(text);
+    }
+
+    private void ShowCopyText(string text)
+    {
+        CopyText = text;
+        Notify(nameof(CopyText));
+        Notify(nameof(IsCopying));
+    }
+
     private void ClearFilters(bool refresh)
     {
         _quiet = true;
         Text = "";
         Scope = 0;
+        InTexts = false;
         ManyVersions = false;
         MissingLinks = false;
         Kind.Clear();
@@ -374,6 +445,7 @@ internal sealed class AssetsModel : INotifyPropertyChanged
         Folder = Location.Folder,
         WholeSource = Scope == 1,
         Text = Text,
+        InTexts = InTexts,
         Kind = (ResourceKind?)Kind.Selected.Value,
         ObjectType = (string?)ObjectType.Selected.Value,
         Extension = (string?)Extension.Selected.Value,
@@ -533,6 +605,7 @@ internal sealed class ResourceDetails(ResourceRow? row, ResourceLocation locatio
         .. file.Versions.Select((version, index) => new
         {
             version.Source.Name,
+            Version = version,
             IsWinner = index == 0,
             Info = $"{version.Modified?.ToString("d MMM yyyy, HH:mm:ss") ?? "bez daty"}, {ResourceText.Size(version.Size)}",
         }),

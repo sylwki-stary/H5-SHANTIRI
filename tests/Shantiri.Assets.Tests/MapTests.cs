@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Text;
+using Shantiri.Assets.Content;
 using Shantiri.Assets.Maps;
 using Shantiri.Core;
 using Xunit;
@@ -248,7 +249,7 @@ public sealed class MapTests : IDisposable
         AddText("town.xdb", $"<AdvMapTown><buildings>{string.Concat(items)}</buildings></AdvMapTown>");
         var library = _game.Load();
 
-        Assert.Equal(look, MapLooks.FindTownLook(library.ReadObject(library.GetFile("town.xdb")!)));
+        Assert.Equal(look, ObjectLook.FindTownLook(library.ReadObject(library.GetFile("town.xdb")!)));
     }
 
     private static void AssertFacesUp(ModelPart part)
