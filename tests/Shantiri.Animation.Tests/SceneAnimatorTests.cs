@@ -36,6 +36,39 @@ public sealed class SceneAnimatorTests
         Assert.Equal((0, 0, 40), (pose.Camera.Yaw, pose.Camera.Pitch, pose.Camera.FieldOfView));
     }
 
+    [Fact]
+    public void Same_actors_share_a_pose_and_take_their_effects_with_them()
+    {
+        var actor = new ModelContent("actor", [new(new([], [], []), new())], default, default, []) { Skeleton = CreateSkeleton("Root") };
+        var walk = new AnimationContent(CreateClip("Root", new(4, 0, 0)), 1, 0, []);
+        var place = Matrix4x4.CreateScale(2) * Matrix4x4.CreateTranslation(10, 0, 0);
+        var spark = new ParticleSprite(null!, new(1, 0, 0), new(1, 1), default, 0, 0, 0, 0, 0);
+        var lamp = new PointLight(new(0, 1, 0), 3, Vector3.One);
+        SceneActor[] actors = [new(actor, walk), new(actor, walk) { Place = place }, new(actor with { Parts = [] }, walk) { Place = place }];
+        var scene = new SceneContent(actors, [], new(default, 10, 0, 0, 40), null);
+        var animator = new FixedAnimator(new([], [1]) { Sprites = [spark], Lights = [lamp] });
+
+        var pose = SceneAnimator.AddActors(new([], []), scene, 0, animator);
+
+        Assert.Equal(2, animator.Calls); // drugi model ma tę samą pozę co pierwszy, a trzeci jest inny
+        Assert.Equal([Matrix4x4.Identity, place], pose.Models.Select(model => model.Place)); // model bez części to sam efekt
+        Assert.Same(pose.Models[0].Pose, pose.Models[1].Pose);
+        Assert.Equal([new(1, 0, 0), new(12, 0, 0), new(12, 0, 0)], pose.Sprites.Select(sprite => sprite.Position));
+        Assert.Equal(new(2, 2), pose.Sprites[1].Size);
+        Assert.Equal((new Vector3(10, 2, 0), 6), (pose.Lights[1].Position, pose.Lights[1].Radius));
+    }
+
+    private sealed class FixedAnimator(ModelPose pose) : IAnimator
+    {
+        public int Calls { get; private set; }
+
+        public ModelPose GetPose(ModelContent model, AnimationContent animation, float time, float passed)
+        {
+            Calls++;
+            return pose;
+        }
+    }
+
     private static SkeletonContent CreateSkeleton(string bone) => new("", [new(bone, -1, new(default, Quaternion.Identity, Matrix4x4.Identity), Matrix4x4.Identity)]);
 
     private static ClipContent CreateClip(string bone, Vector3 end) =>

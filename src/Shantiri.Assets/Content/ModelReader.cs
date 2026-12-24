@@ -5,14 +5,21 @@ using Shantiri.Core;
 namespace Shantiri.Assets.Content;
 
 /// <summary>Składa model z siatki, szkieletu, materiałów i tekstur. Zbiera przy tym wszystko, czego podgląd nie pokaże tak, jak gra.</summary>
-internal sealed class ModelReader(ResourceLibrary library)
+/// <param name="isOnMap">Modele staną na mapie, więc mają grunt, na którym się ułożą.</param>
+internal sealed class ModelReader(ResourceLibrary library, bool isOnMap = false)
 {
+    // Część z tym jednym materiałem jest w grze kawałkiem gruntu. H5-Render: docs/engine/14a-terrain-functions.md §8, VA 009D9010
+    private const string GroundMaterial = "_(Material)/dev/Test/Malkovsky/CragTerrain.(Material).xdb";
+
     // Postać wskazuje model, a egzemplarz modelu z mapy jeszcze jeden. Granica chroni przed odwołaniami w kółko.
     private const int MaxDepth = 4;
     private const int NamesShown = 3;
 
     private readonly Dictionary<string, ModelTexture?> _textures = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, ModelMaterial> _materials = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, List<string>> _problems = [];
+
+    public IReadOnlyList<string> Problems => DescribeProblems();
 
     /// <param name="name">Nazwa pliku, w którym jest obiekt.</param>
     public ModelContent? Read(string name, ResourceObject source)
@@ -106,8 +113,19 @@ internal sealed class ModelReader(ResourceLibrary library)
     // H5-Render: docs/engine/08c-geometry-helpers.md, VA 00B720C0
     private static ModelMaterial DefaultMaterial => new() { Color = new(0.8f) };
 
+    /// <summary>Czyta każdy materiał raz, bo na mapie używa go wiele modeli.</summary>
+    public ModelMaterial ReadMaterial(ResourceField field, int index = 0)
+    {
+        if (field.Link is not { } link)
+            return CreateMaterial(field, index);
+        var key = $"{link.Path}#{link.ObjectId}";
+        if (!_materials.TryGetValue(key, out var material))
+            _materials.Add(key, material = CreateMaterial(field, index) with { IsGround = link.Path.Equals(GroundMaterial, StringComparison.OrdinalIgnoreCase) });
+        return material;
+    }
+
     // H5-Render: docs/pseudocode/materials.md, VA 00898E10
-    private ModelMaterial ReadMaterial(ResourceField field, int index)
+    private ModelMaterial CreateMaterial(ResourceField field, int index)
     {
         var name = field.Link is { Path: var path } ? path[(path.LastIndexOf('/') + 1)..] : $"materiał {index + 1}";
         ResourceObject? source;
@@ -149,7 +167,8 @@ internal sealed class ModelReader(ResourceLibrary library)
             "AM_DECAL" => MaterialAlpha.Decal,
             _ => MaterialAlpha.Opaque,
         };
-        if (isGeneric && source.Flag("ProjectOnTerrain"))
+        var liesOnGround = isGeneric && source.Flag("ProjectOnTerrain");
+        if (liesOnGround && !isOnMap)
             Report("Materiał układa się w grze na terenie", name);
         if (kind == MaterialKind.Tracks)
             Report("Badania nie mówią, jak wierzchołki rozjaśniają ślady, więc widać samą teksturę", name);
@@ -179,6 +198,7 @@ internal sealed class ModelReader(ResourceLibrary library)
             // Założenie: pozostałe rodzaje nie rzucają cienia. Badania mówią to tylko o wodzie animowanej (docs/pseudocode/shadows.md §5).
             CastsShadow = isGeneric && alpha is not (MaterialAlpha.Overlay or MaterialAlpha.Decal) && source.Flag("CastShadow", true),
             IsDynamic = source.Text("DynamicMode") == "DM_FORCE_DYNAMIC",
+            LiesOnGround = liesOnGround,
             IsAdditive = source.Flag("AddPlaced"),
             IsTwoSided = source.Flag("Is2Sided"),
             IsSelfLit = source.Text("LightingMode") == "L_SELFILLUM",

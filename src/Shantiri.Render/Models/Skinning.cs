@@ -9,20 +9,10 @@ internal static class Skinning
     // H5-Render: docs/pseudocode/skinned-model.md §2 i §3, VA 00C68BB0 (położenie), 00C6B0B0 (normalna).
     // Gra liczy normalne na liczbach 16-bitowych, a tu są zwykłe, więc cieniowanie może różnić się o ułamek odcienia.
     /// <param name="bones">Ruch kości. Puste, gdy siatka jest sztywna albo stoi w pozie z pliku.</param>
-    /// <param name="place">Miejsce całego modelu.</param>
-    public static MeshVertex[] Move(MeshPart mesh, Matrix4x4[] bones, Matrix4x4 place)
+    public static MeshVertex[] Move(MeshPart mesh, Matrix4x4[] bones)
     {
         if (mesh.Skin.Length == 0 || bones.Length == 0)
-            return place.IsIdentity ? mesh.Vertices : Array.ConvertAll(mesh.Vertices, vertex => vertex with
-            {
-                Position = Vector3.Transform(vertex.Position, place),
-                Normal = Normalize(Vector3.TransformNormal(vertex.Normal, place)),
-            });
-        return Move(mesh, place.IsIdentity ? bones : Array.ConvertAll(bones, bone => bone * place));
-    }
-
-    private static MeshVertex[] Move(MeshPart mesh, Matrix4x4[] bones)
-    {
+            return mesh.Vertices;
         var result = new MeshVertex[mesh.Vertices.Length];
         for (var i = 0; i < result.Length; i++)
         {

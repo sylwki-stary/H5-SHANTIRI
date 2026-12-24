@@ -20,8 +20,10 @@ float4 ShadowU : register(c45);       // rzut na mapę cienia
 float4 ShadowV : register(c46);
 float ShadowHeightScale : register(c47);
 float4 Sway : register(c48);          // kołysanie: razem z drugą współrzędną tekstury daje przesunięcie w poziomie
-float4 VertexOptions : register(c49); // x = 1: liczy się krycie wierzchołków; y: powiększenie obrazu
+float4 VertexOptions : register(c49); // x = 1: liczy się krycie wierzchołków; y: powiększenie obrazu; z = 1: przybój; w: zegar przyboju od 0 do 1
 float4 Fog : register(c50);           // mgła: czynnik i dodatek dla odległości, a potem dla wysokości
+float4 Place[3] : register(c51);      // miejsce części na scenie
+float NormalScale : register(c54);    // przywraca normalnym długość 1, gdy część jest powiększona
 
 struct Input
 {
@@ -71,9 +73,10 @@ float3 AddPointLight(float3 color, float3 light)
     return pow(saturate(color * color * color + light), 1.0 / 3);
 }
 
-float3 MoveInWind(Input v)
+float3 FindPlace(Input v)
 {
-    return v.position + float3(dot(Sway.xy, v.uv2), dot(Sway.zw, v.uv2), 0);
+    float4 p = float4(v.position, 1);
+    return float3(dot(Place[0], p), dot(Place[1], p), dot(Place[2], p)) + float3(dot(Sway.xy, v.uv2), dot(Sway.zw, v.uv2), 0);
 }
 
 // Decyduje gęstsza z dwóch mgieł. H5-Render: docs/pseudocode/particle-shading.md §3, VA 009ADD40
@@ -118,15 +121,37 @@ Output FindVertex(Input v, float3 pointLight)
     return o;
 }
 
+// Fala wchodzi na brzeg i cofa się. Druga liczba tekstury niesie przesunięcie fali w czasie i jedynkę na krawędzi, która się przesuwa.
+// Założenie: krycie fali mnoży się przez krycie wierzchołka, bo tylko wtedy pasek zanika na końcach.
+// H5-Render: docs/pseudocode/water-sky.md §6, VA 00896890, program VS57
+Input MoveSurf(Input v)
+{
+    float edge = step(1, v.uv.y);
+    float time = frac(v.uv.y + VertexOptions.w);
+    float back = (2 * time - 1) * (2 * time - 1);
+    v.position.xy += v.uv2 * (time < 0.5 ? edge * (1 - back) : edge - 0.5 * back);
+    v.color.a *= 1 - back;
+    v.uv = float2(2 * frac(v.uv.x), step(1.5, floor(v.uv.x)));
+    return v;
+}
+
+Input Move(Input v)
+{
+    if (VertexOptions.z > 0)
+        v = MoveSurf(v);
+    v.position = FindPlace(v);
+    v.normal = NormalScale * float3(dot(Place[0].xyz, v.normal), dot(Place[1].xyz, v.normal), dot(Place[2].xyz, v.normal));
+    return v;
+}
+
 Output Vertex(Input v)
 {
-    v.position = MoveInWind(v);
-    return FindVertex(v, 0);
+    return FindVertex(Move(v), 0);
 }
 
 Output VertexWithLights(Input v)
 {
-    v.position = MoveInWind(v);
+    v = Move(v);
     return FindVertex(v, FindPointLight(v.position, v.normal) * (1 - MaterialColor.w));
 }
 
@@ -316,7 +341,7 @@ struct ShadowCorner
 ShadowCorner ShadowVertex(Input v)
 {
     ShadowCorner o;
-    float3 position = MoveInWind(v);
+    float3 position = FindPlace(v);
     float3 place = FindShadowPlace(position);
     // Pół punktu przesunięcia, bo w Direct3D 9 środek punktu obrazu leży na jego rogu.
     o.position = float4(place.x * 2 - 1 - 1.0 / 1024, 1 - place.y * 2 + 1.0 / 1024, saturate(0.5 - 0.1 * position.z * ShadowHeightScale), 1);

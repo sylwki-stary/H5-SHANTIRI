@@ -22,6 +22,9 @@ public sealed class ModelViewport : FrameworkElement
     private const float DegreesPerPixel = 0.5f, KeyStep = 10, ZoomStep = 1.15f;
     private const float MaxPitch = 89, MaxZoom = 40, MinZoom = 0.2f;
 
+    // Z daleka widać całą mapę, nawet największą.
+    private const float MinMapZoom = 0.04f;
+
     public static readonly DependencyProperty RendererProperty = Register<IModelRenderer>(nameof(Renderer), view => view.Redraw());
     public static readonly DependencyProperty LightProperty = Register<SceneLight>(nameof(Light), view => view.Redraw());
     public static readonly DependencyProperty ModelProperty = Register<ModelContent>(nameof(Model), view => { view.UpdateTicking(); view.ResetCamera(); view.SetCurrentValue(FollowsCameraProperty, true); });
@@ -81,6 +84,11 @@ public sealed class ModelViewport : FrameworkElement
     private void Place(SceneCamera camera)
     {
         (_target, _yaw, _pitch, _zoom) = (camera.Target, camera.Yaw, camera.Pitch, 1);
+        if (Model?.Scene is { IsMap: true })
+        {
+            _floor = camera.Target.Z + 1; // Na mapie można zejść kamerą prawie do gruntu.
+            return;
+        }
         _floor = FindEyeHeight();
         if (Model?.Scene is { Camera: var start })
             _floor = Math.Min(_floor, start.Target.Z - start.Distance * MathF.Sin(start.Pitch * MathF.PI / 180));
@@ -202,6 +210,14 @@ public sealed class ModelViewport : FrameworkElement
         var (yawSin, yawCos) = MathF.SinCos(_yaw * MathF.PI / 180);
         var (pitchSin, pitchCos) = MathF.SinCos(_pitch * MathF.PI / 180);
         var right = new Vector3(yawCos, yawSin, 0);
+        if (Model is { Scene.IsMap: true, Min: var min, Max: var max })
+        {
+            // Kamera mapy jedzie nad gruntem, tak jak w grze, i nie wyjeżdża poza mapę.
+            var ahead = new Vector3(-yawSin, yawCos, 0) / Math.Max(0.3f, MathF.Abs(pitchSin));
+            _target = Vector3.Clamp(_target + (ahead * y - right * x) * unitsPerPixel, min with { Z = _target.Z }, max with { Z = _target.Z });
+            Redraw();
+            return;
+        }
         var up = new Vector3(yawSin * pitchSin, -yawCos * pitchSin, pitchCos);
         _target += (up * y - right * x) * unitsPerPixel;
         _floor = Math.Min(_floor, FindEyeHeight());
@@ -211,7 +227,7 @@ public sealed class ModelViewport : FrameworkElement
     private void Zoom(float steps)
     {
         TakeCamera();
-        _zoom = Math.Clamp(_zoom * MathF.Pow(ZoomStep, steps), MinZoom, MaxZoom);
+        _zoom = Math.Clamp(_zoom * MathF.Pow(ZoomStep, steps), Model?.Scene is { IsMap: true } ? MinMapZoom : MinZoom, MaxZoom);
         KeepAboveFloor();
         Redraw();
     }

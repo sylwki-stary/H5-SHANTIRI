@@ -1,4 +1,5 @@
 using Shantiri.Assets.Content;
+using Shantiri.Assets.Maps;
 using Shantiri.Assets.Database;
 using Shantiri.Core;
 
@@ -117,12 +118,14 @@ internal sealed class ResourceLibrary : IResourceLibrary
     public ResourceObject? ReadObject(ResourceField? field) => field?.Object
         ?? (field?.Link is { IsMissing: false, File: { Extension: ".xdb" } file } link ? ReadObject(file, link.ObjectId) : null);
 
-    public ModelContent? ReadModel(ResourceFile file, ResourceObject source)
+    public ModelContent? ReadModel(ResourceFile file, ResourceObject source, bool underground = false)
     {
         if (EffectReader.HasStage(source))
             return new EffectReader(this).ReadStage(source, file.Name);
         if (SceneReader.IsScene(source))
             return new SceneReader(this).Read(source, file.Name);
+        if (MapReader.IsMap(source))
+            return new MapReader(this).Read(source, file.Name, underground);
         if (source.Type is not ("AnimSet" or "BasicSkelAnim"))
             return new ModelReader(this).Read(file.Name, source);
         foreach (var (user, owner) in new AnimationReader(this).FindOwners(file))

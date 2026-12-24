@@ -71,6 +71,9 @@ public sealed class ModelRenderer : IModelRenderer
     {
         private const int ReflectionSide = 512;
 
+        // Zapas na kołysanie i część wysokości obrazu, od której coś warto rysować. To mniej niż punkt na dużym ekranie.
+        private const float Margin = 0.5f, MinSize = 0.0005f;
+
         private readonly GraphicsDevice _device = new();
         private readonly List<ComObject> _shared = [];
         private readonly List<IDisposable> _modelObjects = [];
@@ -84,10 +87,10 @@ public sealed class ModelRenderer : IModelRenderer
         private readonly ShadowMap _shadowMap;
         private readonly int _samples;
 
-        // Na początku jest model obiektu, a za nim modele efektu. Części wszystkich leżą po kolei na jednej liście.
-        private PosedModel[] _scene = [];
-        private ModelPart[] _content = [];
-        private PartBuffers[] _parts = [];
+        private ModelContent? _root;
+        private readonly Dictionary<ModelContent, List<LoadedModel>> _models = new(ReferenceEqualityComparer.Instance);
+        private PlacedPart[] _props = [];
+        private Vector3 _propsMin, _propsMax;
         private Canvas? _canvas;
 
         public Session()
@@ -166,10 +169,13 @@ public sealed class ModelRenderer : IModelRenderer
                 view = view with { Light = view.Light with { Fog = null, SkyDome = null } };
             else if (view.Light.Fog is { } fog)
                 view = view with { Background = fog.Color };
+            if (model.Scene is { IsMap: true, Camera: var start } && view.Camera.Distance - start.Distance is var farther and > 0 && view.Light.Fog is { } thick)
+                // Mapę można oddalić bardziej niż w grze. Mgła zostaje wtedy taka, jaką widać z kamery gry, bo inaczej zakryłaby wszystko.
+                view = view with { Light = view.Light with { Fog = thick with { Near = thick.Near + farther, Far = thick.Far + farther } } };
             // Kopuła jedzie za kamerą, ale tylko w poziomie. H5-Render: docs/engine/14b-terrain-helpers.md §5, VA 00B24720
             PosedModel[] sky = view.Light.SkyDome is { } dome
                 ? [new(dome, Matrix4x4.CreateTranslation(ViewTransform.FindEye(view.Camera) * new Vector3(1, 1, 0)), new([], [.. dome.Parts.Select(_ => 1f)]))] : [];
-            Show([new(model, Matrix4x4.Identity, view.Pose ?? still), .. view.Pose?.Models ?? [], .. sky]);
+            var posed = Show(model, [new(model, Matrix4x4.Identity, view.Pose ?? still), .. view.Pose?.Models ?? [], .. sky]);
             if (_canvas is null || _canvas.Width != width || _canvas.Height != height)
             {
                 _canvas?.Dispose();
@@ -184,9 +190,8 @@ public sealed class ModelRenderer : IModelRenderer
             {
                 foreach (var trail in trails)
                     trailBuffers.Add(new(_device, trail));
-                DrawFrame(
-                    new([.. _content, .. trails], [.. _parts, .. trailBuffers], [.. _scene.SelectMany(item => item.Pose.Opacity), .. trails.Select(_ => 1f)]),
-                    model, view, _canvas);
+                // Nieruchome są pierwsze, bo jest wśród nich grunt, a to, co na nim leży, musi być narysowane po nim.
+                DrawFrame([.. _props, .. posed, .. trails.Select((trail, index) => new PlacedPart(trail, trailBuffers[index], Matrix4x4.Identity, 1))], posed.Count + trails.Count, model, view, _canvas);
             }
             finally
             {
@@ -196,12 +201,14 @@ public sealed class ModelRenderer : IModelRenderer
             return _device.Read(_canvas.Target, _canvas.Resolved, _canvas.Readable, width, height);
         }
 
-        private void DrawFrame(FrameParts parts, ModelContent model, ModelView view, Canvas canvas)
+        /// <param name="moving">Ile ostatnich części mogło się zmienić od poprzedniego obrazu.</param>
+        private void DrawFrame(PlacedPart[] parts, int moving, ModelContent model, ModelView view, Canvas canvas)
         {
-            var min = parts.Buffers.Aggregate(new Vector3(float.MaxValue), (corner, part) => Vector3.Min(corner, part.Min));
-            var max = parts.Buffers.Aggregate(new Vector3(float.MinValue), (corner, part) => Vector3.Max(corner, part.Max));
+            var (min, max) = (_propsMin, _propsMax);
+            foreach (var part in parts.AsSpan(parts.Length - moving))
+                (min, max) = (Vector3.Min(min, part.Min), Vector3.Max(max, part.Max));
             var shadow = model.Scene is null ? ShadowProjection.Create(view.Light, min, max)
-                : ShadowProjection.CreateForView(view.Light, model.Min, model.Max, ViewTransform.Create(view.Camera, model.Min, 1, (float)canvas.Width / canvas.Height));
+                : ShadowProjection.CreateForView(view.Light, model.Min, model.Max, ViewTransform.Create(view.Camera, model.Min, 1, (float)canvas.Width / canvas.Height), view.Camera.Distance);
             foreach (var sprite in view.Pose?.Sprites ?? [])
             {
                 // Deszcz i śnieg przenoszą się w okolicę kamery.
@@ -221,12 +228,13 @@ public sealed class ModelRenderer : IModelRenderer
             if (shadow is not null)
             {
                 _device.SetVertexConstants(45, shadow.RowU, shadow.RowV, new(shadow.HeightScale));
-                _shadowMap.Draw(parts.Content, parts.Opacity, index =>
+                _shadowMap.Draw(parts.Where(part => shadow.Covers(part.Center, part.Half)), part =>
                 {
-                    var material = parts.Content[index].Material;
+                    var material = part.Content.Material;
                     SetTexture(0, ShadowMap.HasHoles(material) ? material.Texture : null, _white);
                     SetMotion(material, view.Seconds);
-                    parts.Buffers[index].Draw();
+                    SetPlace(part, view.Seconds);
+                    part.Buffers.Draw();
                 });
                 SetPlainTexture(2, _shadowMap.Texture);
             }
@@ -251,21 +259,20 @@ public sealed class ModelRenderer : IModelRenderer
         }
 
         // Jedna płaszczyzna służy wszystkim taflom, tak jak w grze.
-        private static float? FindWaterLevel(FrameParts parts)
+        private static float? FindWaterLevel(PlacedPart[] parts)
         {
-            float[] levels = [.. parts.Content.Zip(parts.Buffers).Where((_, index) => parts.Opacity[index] > 0)
-                .Where(part => IsReflecting(part.First.Material))
-                .Select(part => part.First.Material.WaterLevel is not 0 and var level ? level : part.Second.Center.Z)];
+            float[] levels = [.. parts.Where(part => part.Opacity > 0 && IsReflecting(part.Content.Material))
+                .Select(part => part.Content.Material.WaterLevel is not 0 and var level ? level : part.Center.Z)];
             return levels.Length == 0 ? null : levels.Average();
         }
 
         // Tafla z zerową siłą odbicia byłaby niewidoczna. Podgląd pokazuje ją wtedy bez odbicia, jak gra z wyłączonym odbiciem wody.
         private static bool IsReflecting(ModelMaterial material) => material is { Kind: MaterialKind.ReflectingWater, DielMirror: > 0 };
 
-        private void DrawScene(FrameParts parts, ModelView view, ViewTransform transform, bool isReflection)
+        private void DrawScene(PlacedPart[] all, ModelView view, ViewTransform transform, bool isReflection)
         {
             var light = LightConstants.Create(view.Light);
-            _sprites.Prepare(view.Pose?.Sprites ?? [], transform, view.Light.Particles);
+            _sprites.Prepare(FindVisible(view.Pose?.Sprites ?? [], transform), transform, view.Light.Particles);
             _device.SetVertexConstants(0,
             [
                 .. transform.Rows, new(transform.Eye, 1), new(light.ToSun, 0), new(light.Ambient, 0), new(light.Light, 0),
@@ -278,37 +285,53 @@ public sealed class ModelRenderer : IModelRenderer
             _device.SetPixelConstants(9, new Vector4(light.Ambient, 0));
             var pointLights = view.Pose?.Lights ?? [];
             UseModelShader();
-            var centers = Array.ConvertAll(parts.Buffers, part => part.Center);
-            foreach (var (index, pass) in DrawOrder.SortParts(parts.Content, centers, parts.Opacity, transform.Forward))
+            // Powiększenie nieba nie zgadza się z jego pudełkiem, więc niebo jest rysowane zawsze.
+            var parts = Array.FindAll(all, part => part.Content.Material.Kind == MaterialKind.Sky
+                || transform.Sees(part.Center, part.Half + new Vector3(Margin)) && transform.FindSize(part.Center, part.Half.Length()) > MinSize);
+            var centers = Array.ConvertAll(parts, part => part.Center);
+            (PlacedPart? Part, PartPass Pass) last = default;
+            foreach (var (index, pass) in DrawOrder.SortParts(Array.ConvertAll(parts, part => part.Content), centers, Array.ConvertAll(parts, part => part.Opacity), transform.Forward))
             {
-                var (part, buffers) = (parts.Content[index], parts.Buffers[index]);
-                if (isReflection && IsReflecting(part.Material) || pass == PartPass.Mirror && !hasEnvironment)
+                var part = parts[index];
+                var (content, material) = (part.Content, part.Content.Material);
+                if (isReflection && IsReflecting(material) || pass == PartPass.Mirror && !hasEnvironment)
                     continue;
                 // Cząsteczki i części przezroczyste są w grze w jednej kolejce, od najdalszych.
-                if (part.Material.Alpha == MaterialAlpha.Transparent && _sprites.DrawFartherThan(DrawOrder.GetDepth(centers[index], transform.Forward)))
+                if (material.Alpha == MaterialAlpha.Transparent && _sprites.DrawFartherThan(DrawOrder.GetDepth(part.Center, transform.Forward)))
+                {
                     UseModelShader();
-                var lights = part.Material.IsSelfLit ? [] : LightConstants.FindLights(pointLights, buffers.Min, buffers.Max, part.Lightmap is not null);
+                    last = default;
+                }
+                var lights = material.IsSelfLit ? [] : LightConstants.FindLights(pointLights, part.Min, part.Max, content.Lightmap is not null);
                 if (lights.Length > 0)
                 {
-                    _device.SetVertexConstants(12, LightConstants.CreateLitPart(centers[index], buffers.Max - centers[index], part.Mesh.Skin.Length > 0));
+                    _device.SetVertexConstants(12, LightConstants.CreateLitPart(part.Center, part.Half, content.Mesh.Skin.Length > 0));
                     _device.SetVertexConstants(13, LightConstants.CreatePoints(lights, view.Light.PointLights));
                 }
                 _device.SetVertexShader(lights.Length > 0 ? _litVertexShader : _vertexShader);
-                SetMaterial(part, parts.Opacity[index], pass, light, hasEnvironment, view);
-                if (part.Material.Alpha == MaterialAlpha.Transparent)
-                    buffers.Sort(transform.Forward);
-                buffers.Draw();
+                // Ta sama część często stoi w wielu miejscach po kolei. Jej materiał jest już wtedy ustawiony.
+                if (last.Part is null || last.Pass != pass || !ReferenceEquals(last.Part.Content, content) || last.Part.Opacity != part.Opacity)
+                    SetMaterial(content, part.Opacity, pass, light, hasEnvironment, view);
+                last = (part, pass);
+                SetPlace(part, view.Seconds);
+                if (material.Alpha == MaterialAlpha.Transparent)
+                    part.Buffers.Sort(Vector3.TransformNormal(transform.Forward, Matrix4x4.Transpose(part.Place)));
+                part.Buffers.Draw();
             }
             _sprites.DrawRest();
 
             void UseModelShader() => _device.SetVertexDeclaration(_declaration);
         }
 
+        // Na mapie jest mnóstwo ognisk i dymów, a widać naraz kilka. Deszcz i śnieg jadą za kamerą, więc zostają.
+        private static IReadOnlyList<ParticleSprite> FindVisible(IReadOnlyList<ParticleSprite> sprites, ViewTransform view) =>
+            [.. sprites.Where(sprite => sprite.Area is not null || SpriteQuads.GetRadius(sprite) is var radius && view.Sees(sprite.Position, new(radius)) && view.FindSize(sprite.Position, radius) > MinSize)];
+
         private void SetMaterial(ModelPart part, float opacity, PartPass pass, LightConstants light, bool hasEnvironment, ModelView view)
         {
             var material = part.Material;
             _device.SetVertexConstants(10, new Vector4(light.Back(material), 0), new(material.Color, material.IsSelfLit ? 1 : 0));
-            _device.SetVertexConstants(49, new Vector4(material.UsesVertexAlpha ? 1 : 0, material.Zoom, 0, 0));
+            _device.SetVertexConstants(49, new Vector4(material.UsesVertexAlpha ? 1 : 0, material.Zoom, material.Kind == MaterialKind.Surf ? 1 : 0, TextureMotion.FindSurfTime(material, view.Seconds)));
             SetStates(material, pass);
 
             // Bez tekstury zwykły materiał i woda dostają białą, a pozostałe nic. Karta czyta wtedy z tafli krycie 1.
@@ -355,6 +378,13 @@ public sealed class ModelRenderer : IModelRenderer
         {
             _device.SetPixelConstants(4, TextureMotion.Create(material, seconds));
             _device.SetVertexConstants(48, TextureMotion.CreateSway(material, seconds));
+        }
+
+        private void SetPlace(PlacedPart part, float seconds)
+        {
+            _device.SetVertexConstants(51, part.GetRows());
+            if (part.Content.Material.WindSpeed is not null)
+                _device.SetVertexConstants(48, TextureMotion.CreateSway(part.Content.Material, seconds, part.FindWindPhase()));
         }
 
         // H5-Render: docs/pseudocode/materials.md, VA 009AE9C0 (mieszanie); docs/pseudocode/water-sky.md §1, VA 009B9050 (głębia)
@@ -434,35 +464,67 @@ public sealed class ModelRenderer : IModelRenderer
             return texture;
         }
 
-        /// <summary>Wczytuje modele, których nie było w poprzednim obrazie, i przesuwa ich wierzchołki do bieżącej pozy.</summary>
-        private void Show(PosedModel[] scene)
+        /// <summary>Wczytuje modele, których nie było w poprzednim obrazie, i ustawia je w bieżącej pozie.</summary>
+        private List<PlacedPart> Show(ModelContent root, PosedModel[] scene)
         {
-            var isNew = !scene.Select(item => item.Model).SequenceEqual(_scene.Select(item => item.Model), ReferenceEqualityComparer.Instance);
-            if (isNew)
-                Load([.. scene.SelectMany(item => item.Model.Parts)]);
-            var at = 0;
-            for (var i = 0; i < scene.Length; i++)
+            var models = scene.Select(item => item.Model).ToHashSet(ReferenceEqualityComparer.Instance);
+            if (root != _root || models.Count != _models.Count || !_models.Keys.All(models.Contains))
+                Load(root, scene);
+            foreach (var copy in _models.Values.SelectMany(copies => copies))
+                copy.IsTaken = false;
+
+            var result = new List<PlacedPart>();
+            foreach (var (model, place, pose) in scene)
             {
-                var (parts, place, pose) = (scene[i].Model.Parts, scene[i].Place, scene[i].Pose);
-                if (isNew || place != _scene[i].Place || pose.Bones != _scene[i].Pose.Bones)
-                    foreach (var part in _parts.AsSpan(at, parts.Count))
-                        part.Move(pose.Bones, place);
-                at += parts.Count;
+                var parts = FindCopy(model, pose.Bones).Parts;
+                for (var i = 0; i < parts.Length; i++)
+                    result.Add(new(model.Parts[i], parts[i], place, pose.Opacity[i]));
             }
-            _scene = scene;
+            return result;
         }
 
-        private void Load(ModelPart[] content)
+        /// <summary>Modele w tej samej pozie mają wspólne dane, a w różnych osobne.</summary>
+        private LoadedModel FindCopy(ModelContent model, Matrix4x4[] bones)
+        {
+            var copies = _models[model];
+            var copy = copies.Find(copy => copy.Bones == bones || copy.Bones.Length + bones.Length == 0) ?? copies.Find(copy => !copy.IsTaken);
+            if (copy is null)
+                copies.Add(copy = Load(model));
+            copy.IsTaken = true;
+            if (copy.Bones != bones)
+                foreach (var part in copy.Parts)
+                    part.Move(bones);
+            copy.Bones = bones;
+            return copy;
+        }
+
+        private void Load(ModelContent root, PosedModel[] scene)
         {
             ReleaseModel();
-            _parts = [.. content.Select(part =>
+            foreach (var item in scene)
+                if (!_models.ContainsKey(item.Model))
+                    _models.Add(item.Model, [Load(item.Model)]);
+
+            // Te same części leżą obok siebie, żeby rzadziej zmieniać materiał.
+            var props = new List<PlacedPart>();
+            foreach (var group in (root.Scene?.Props ?? []).GroupBy(prop => prop.Model, ReferenceEqualityComparer.Instance))
             {
-                var buffers = new PartBuffers(_device, part);
-                _modelObjects.Add(buffers);
-                return buffers;
-            })];
-            _content = content;
+                var (model, parts) = ((ModelContent)group.Key!, Load((ModelContent)group.Key!).Parts);
+                for (var i = 0; i < parts.Length; i++)
+                    props.AddRange(group.Select(prop => new PlacedPart(model.Parts[i], parts[i], prop.Place, 1)));
+            }
+            _props = [.. props];
+            foreach (var part in props)
+                (_propsMin, _propsMax) = (Vector3.Min(_propsMin, part.Min), Vector3.Max(_propsMax, part.Max));
+            _root = root;
         }
+
+        private LoadedModel Load(ModelContent model) => new([.. model.Parts.Select(part =>
+        {
+            var buffers = new PartBuffers(_device, part);
+            _modelObjects.Add(buffers);
+            return buffers;
+        })]);
 
         private void ReleaseModel()
         {
@@ -470,12 +532,20 @@ public sealed class ModelRenderer : IModelRenderer
                 item.Dispose();
             _modelObjects.Clear();
             _textures.Clear();
-            (_scene, _content, _parts) = ([], [], []);
+            _models.Clear();
+            (_root, _props, _propsMin, _propsMax) = (null, [], new(float.MaxValue), new(float.MinValue));
         }
     }
 
-    /// <summary>Wszystko, co jest rysowane w jednej klatce, poza cząsteczkami. Trzy listy tej samej długości.</summary>
-    private sealed record FrameParts(ModelPart[] Content, PartBuffers[] Buffers, float[] Opacity);
+    /// <summary>Model na karcie, w jednej pozie.</summary>
+    private sealed class LoadedModel(PartBuffers[] parts)
+    {
+        public PartBuffers[] Parts { get; } = parts;
+        public Matrix4x4[] Bones { get; set; } = [];
+
+        /// <summary>Ktoś już używa tej pozy w bieżącym obrazie.</summary>
+        public bool IsTaken { get; set; }
+    }
 
     /// <summary>Obrazy potrzebne do narysowania klatki o jednej wielkości.</summary>
     private sealed class Canvas : IDisposable

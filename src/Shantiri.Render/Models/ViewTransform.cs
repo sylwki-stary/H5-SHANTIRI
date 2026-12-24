@@ -61,6 +61,26 @@ internal sealed record ViewTransform(Vector3 Eye, Vector3 Forward, Vector3 Right
         static Vector3 Flip(Vector3 value, float level) => value with { Z = 2 * level - value.Z };
     }
 
+    /// <summary>Czy pudełko może być widoczne. Pewne jest tylko to, że niewidoczne leży całe po złej stronie jednej z krawędzi obrazu.</summary>
+    /// <param name="half">Połowa wielkości pudełka.</param>
+    public bool Sees(Vector3 center, Vector3 half)
+    {
+        return IsInside(Rows[3] + Rows[0]) && IsInside(Rows[3] - Rows[0]) && IsInside(Rows[3] + Rows[1]) && IsInside(Rows[3] - Rows[1]) && IsInside(Rows[3]);
+
+        bool IsInside(Vector4 plane)
+        {
+            var side = new Vector3(plane.X, plane.Y, plane.Z);
+            return Vector3.Dot(side, center) + plane.W + Vector3.Dot(Vector3.Abs(side), half) >= 0;
+        }
+    }
+
+    /// <summary>Jaką częścią wysokości obrazu jest coś o tym promieniu w tym miejscu.</summary>
+    public float FindSize(Vector3 center, float radius)
+    {
+        var depth = Vector3.Dot(center - Eye, Forward) - radius;
+        return depth <= 0 ? 1 : radius * new Vector3(Rows[1].X, Rows[1].Y, Rows[1].Z).Length() / depth;
+    }
+
     /// <summary>Płaszczyzna świata w układzie obrazu.</summary>
     public Vector4 FindClipPlane(Vector4 plane)
     {

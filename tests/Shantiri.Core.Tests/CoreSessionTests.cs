@@ -179,7 +179,7 @@ public sealed class CoreSessionTests : IDisposable
         public ResourceFile? GetFile(string path) => null;
         public ResourceObject ReadObject(ResourceFile file, string? id) => throw new NotSupportedException();
         public ResourceObject? ReadObject(ResourceField? field) => null;
-        public ModelContent? ReadModel(ResourceFile file, ResourceObject source) => null;
+        public ModelContent? ReadModel(ResourceFile file, ResourceObject source, bool underground) => null;
         public IReadOnlyList<ModelAnimation> FindAnimations(ResourceFile file, ResourceObject source) => [];
         public AnimationContent ReadAnimation(ModelAnimation animation, IReadOnlyList<EffectPart>? parts) => throw new NotSupportedException();
         public EffectBlocks? ReadEffect(ResourceObject source, string name) => throw new NotSupportedException();

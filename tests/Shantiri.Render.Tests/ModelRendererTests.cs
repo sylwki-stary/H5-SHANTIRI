@@ -1,5 +1,6 @@
 using System.Numerics;
 using Shantiri.Core;
+using Shantiri.Render.Device;
 using Shantiri.Render.Models;
 using Xunit;
 
@@ -70,10 +71,10 @@ public sealed class ModelRendererTests
         var turn = Matrix4x4.CreateRotationZ(MathF.PI / 2);
         Matrix4x4[] bones = [Matrix4x4.Identity, Matrix4x4.CreateTranslation(0, 0, 3), turn * Matrix4x4.CreateTranslation(0, 1, 0)];
 
-        var moved = Skinning.Move(new([vertex, vertex, vertex], [], skin), bones, Matrix4x4.Identity);
+        var moved = Skinning.Move(new([vertex, vertex, vertex], [], skin), bones);
 
         AssertNear(new(1, 0, 3), moved[0].Position);
-        AssertNear(new(1, 5, 3), Skinning.Move(new([vertex], [], skin[..1]), bones, Matrix4x4.CreateTranslation(0, 5, 0))[0].Position);
+        AssertNear(new(1, 5, 3), Skinning.Move(new([vertex], [], skin[..1]), Array.ConvertAll(bones, bone => bone * Matrix4x4.CreateTranslation(0, 5, 0)))[0].Position);
         AssertNear(new(0.5f, 1, 0), moved[1].Position);
         AssertNear(Vector3.Normalize(new(255, 1, 0)), moved[1].Normal);
         AssertNear(new(0, 2, 0), moved[2].Position);
@@ -128,24 +129,87 @@ public sealed class ModelRendererTests
     }
 
     [Fact]
-    public void Surf_edge_comes_ashore_and_draws_back()
+    public void Surf_moves_only_on_a_map()
     {
         var surf = new ModelMaterial { Kind = MaterialKind.Surf };
 
-        Assert.Equal<(float, float, float)>((0, 0, 0), Find(1));       // jedynka oznacza krawędź
-        Assert.Equal<(float, float, float)>((2, 255, 0), Find(1.5f));
-        Assert.Equal<(float, float, float)>((0, 191, 0), Find(0.25f)); // reszta w pierwszej połowie stoi
-        Assert.Equal<(float, float, float)>((-0.25f, 191, 0), Find(0.75f));
-        Assert.Equal<(float, float, float)>((1.75f, 191, 1), Find(1.75f, 2.6f));
+        Assert.Equal(0, TextureMotion.FindSurfTime(surf, 9));
+        Assert.Equal(0.5f, TextureMotion.FindSurfTime(surf with { IsFlowing = true }, 9)); // okres trwa 6 sekund
+        Assert.Equal(Vector4.Zero, TextureMotion.CreateSway(surf with { IsFlowing = true }, 1)); // przesuwa ją fala, a nie kołysanie
+        Assert.NotEqual(Vector4.Zero, TextureMotion.CreateSway(new() { Kind = MaterialKind.Water, IsFlowing = true }, 1));
+    }
 
-        (float Move, float Alpha, float Row) Find(float phase, float strip = 0.6f)
+    [Fact]
+    public void Camera_sees_only_what_is_in_front_of_it_and_large_enough()
+    {
+        var view = ViewTransform.Create(Camera, Vector3.Zero, 5, 1); // oko w (0, -10, 0), pół obrazu na tej odległości to 3,15
+
+        Assert.True(view.Sees(Vector3.Zero, default));
+        Assert.True(view.Sees(new(4, 0, 0), Vector3.One));
+        Assert.False(view.Sees(new(4.5f, 0, 0), Vector3.One));
+        Assert.False(view.Sees(new(0, -12, 0), Vector3.One));
+        Assert.Equal(1, view.FindSize(new(0, -10, 0), 1));
+        Assert.InRange(view.FindSize(Vector3.Zero, 1), 0.35f, 0.36f);
+        Assert.InRange(view.FindSize(new(0, 1000, 0), 1), 0, 0.004f);
+    }
+
+    [Fact]
+    public void Placed_part_has_its_own_box_and_sways_in_its_own_time()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Direct3D 9 jest tylko w Windows.");
+        using var device = new GraphicsDevice();
+        var part = new ModelPart(new([new(new(0, 0, 0), Vector3.UnitZ, default, default, 0), new(new(2, 4, 6), Vector3.UnitZ, default, default, 0)], [0, 1, 0], []), new());
+        using var buffers = new PartBuffers(device, part);
+        var place = Matrix4x4.CreateScale(2) * Matrix4x4.CreateRotationZ(MathF.PI / 2) * Matrix4x4.CreateTranslation(10, 0, 0);
+
+        var placed = new PlacedPart(part, buffers, place, 1);
+
+        Assert.InRange(Vector3.Distance(new(2, 0, 0), placed.Min), 0, 0.001f);
+        Assert.InRange(Vector3.Distance(new(10, 4, 12), placed.Max), 0, 0.001f);
+        Assert.Equal(0.5f, placed.GetRows()[3].X, 0.001f);
+        Assert.NotEqual(0, placed.FindWindPhase());
+        Assert.Equal(0, new PlacedPart(part, buffers, Matrix4x4.Identity, 1).FindWindPhase());
+    }
+
+    [Fact]
+    public void Picture_of_a_map_repeats_models_and_moves_the_surf()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Direct3D 9 jest tylko w Windows.");
+        var wall = CreateModel(new() { Texture = Flat(200), IsSelfLit = true }, default, default);
+        using var renderer = new ModelRenderer();
+
+        // Kwadrat ma 2 jednostki, a stoi w środku obrazu albo 4 jednostki obok.
+        Assert.Equal((200, 0), Draw([new(wall, Matrix4x4.Identity)]));
+        Assert.Equal((0, 200), Draw([new(wall, Matrix4x4.CreateTranslation(4, 0, 0))]));
+        Assert.Equal((200, 200), Draw([new(wall, Matrix4x4.CreateTranslation(4, 0, 0)), new(wall, Matrix4x4.Identity)]));
+        Assert.Equal((0, 0), Draw([new(wall, Matrix4x4.CreateTranslation(0, -30, 0))])); // za kamerą
+        // Ten sam model w ruchu, w dwóch miejscach.
+        var still = new ModelPose([], [1]);
+        PosedModel[] posed = [new(wall, Matrix4x4.Identity, still), new(wall, Matrix4x4.CreateTranslation(4, 0, 0), still)];
+        Assert.Equal((200, 200), Draw([], pose: new([], []) { Models = posed }));
+        Assert.Equal((200, 0), Draw([], pose: new([], []) { Models = posed[..1] }));
+
+        // Krawędź fali na początku okresu jest niewidoczna, a w połowie dochodzi 4 jednostki dalej.
+        var surf = new ModelMaterial { Texture = Flat(200), IsSelfLit = true, Kind = MaterialKind.Surf, Alpha = MaterialAlpha.Overlay, UsesVertexAlpha = true, CastsShadow = false, IsFlowing = true };
+        var wave = CreateModel(surf, new(1, 1), new(4, 0));
+        Assert.Equal((0, 0), Draw([new(wave, Matrix4x4.Identity)]));
+        Assert.Equal((0, 200), Draw([new(wave, Matrix4x4.Identity)], seconds: 3));
+        Assert.Equal((0, 0), Draw([new(CreateModel(surf with { IsFlowing = false }, new(1, 1), new(4, 0)), Matrix4x4.Identity)], seconds: 3));
+
+        (int Middle, int Side) Draw(PlacedModel[] props, ModelPose? pose = null, float seconds = 0)
         {
-            var mesh = new MeshPart([new(default, default, new(strip, phase), new(2, 0), 0xFF123456)], [], []);
-            var vertex = MaterialShape.Create(new(mesh, surf)).Vertices[0];
-            Assert.InRange(vertex.Texture.X, 1.199f, 1.201f);
-            Assert.Equal(0x123456u, vertex.Color & 0xFFFFFF);
-            return (vertex.Position.X, vertex.Color >> 24, vertex.Texture.Y);
+            var map = new ModelContent("map", [], new(-9, -9, -1), new(9, 9, 1), []) { Scene = new([], [], Camera, null) { Props = props, IsMap = true } };
+            var image = renderer.Draw(map, new(SceneLight.Default, Camera, 128, 32, default, pose, seconds));
+            return (Blue(64), Blue(64 + 20)); // 4 jednostki to 20 punktów
+
+            int Blue(int x) => image.Pixels[(16 * 128 + x) * 4];
         }
+
+        static ModelContent CreateModel(ModelMaterial material, Vector2 texture, Vector2 reach) => new("quad",
+            [new(new([.. new Vector2[] { new(-1, -1), new(1, -1), new(1, 1), new(-1, 1) }.Select(corner => new MeshVertex(new(corner.X, 0, corner.Y), -Vector3.UnitY, texture, reach, uint.MaxValue))],
+                [0, 1, 2, 0, 2, 3], []), material)], new(-1, 0, -1), new(1, 0, 1), []);
+
+        static ModelTexture Flat(byte blue) => new([new(1, 1, [blue, 0, 0, 255])], false, false);
     }
 
     [Fact]

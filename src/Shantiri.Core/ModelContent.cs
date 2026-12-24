@@ -94,6 +94,15 @@ public sealed record ModelMaterial
     /// <summary>Wysokość tafli, która odbija otoczenie. Zero oznacza środek jej siatki.</summary>
     public float WaterLevel { get; init; }
 
+    /// <summary>Woda jest na mapie, więc płynie. Na pojedynczym modelu stoi.</summary>
+    public bool IsFlowing { get; init; }
+
+    /// <summary>Na mapie część układa się na powierzchni gruntu, wierzchołek po wierzchołku.</summary>
+    public bool LiesOnGround { get; init; }
+
+    /// <summary>Na mapie część jest kawałkiem gruntu i dostaje jego tekstury zamiast własnej.</summary>
+    public bool IsGround { get; init; }
+
     public bool CastsShadow { get; init; } = true;
 
     /// <summary>Część rzuca cień jak ruchoma, choć stoi.</summary>

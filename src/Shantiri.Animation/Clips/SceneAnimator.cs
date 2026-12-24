@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using Shantiri.Core;
 
 namespace Shantiri.Animation.Clips;
@@ -10,15 +11,52 @@ internal static class SceneAnimator
     /// <param name="seconds">Sekundy od początku odtwarzania.</param>
     public static ModelPose AddActors(ModelPose pose, SceneContent scene, float seconds, IAnimator animator)
     {
-        PosedModel[] actors = [.. scene.Actors.Select(actor => new PosedModel(actor.Model, Matrix4x4.Identity, GetPose(actor, seconds, animator)))];
+        // Na mapie wiele obiektów ma ten sam model i ruch. Grają wtedy równo, więc wystarczy policzyć pozę raz.
+        var poses = new Dictionary<(ModelContent, AnimationContent?), ModelPose>(ByReference.Instance);
+        PosedModel[] actors = [.. scene.Actors.Select(actor =>
+        {
+            if (!poses.TryGetValue((actor.Model, actor.Animation), out var found))
+                poses.Add((actor.Model, actor.Animation), found = GetPose(actor, seconds, animator));
+            return new PosedModel(actor.Model, actor.Place, found);
+        })];
         return pose with
         {
-            Models = [.. actors, .. actors.SelectMany(actor => actor.Pose.Models), .. pose.Models],
-            Sprites = [.. actors.SelectMany(actor => actor.Pose.Sprites), .. pose.Sprites],
-            Lights = [.. scene.Lights, .. actors.SelectMany(actor => actor.Pose.Lights), .. pose.Lights],
-            Trails = [.. actors.SelectMany(actor => actor.Pose.Trails), .. pose.Trails],
+            Models = [.. actors.Where(actor => actor.Model.Parts.Count > 0), .. actors.SelectMany(PlaceModels), .. pose.Models],
+            Sprites = [.. actors.SelectMany(PlaceSprites), .. pose.Sprites],
+            Lights = [.. scene.Lights, .. actors.SelectMany(PlaceLights), .. pose.Lights],
+            Trails = [.. actors.SelectMany(PlaceTrails), .. pose.Trails],
         };
     }
+
+    private static IEnumerable<PosedModel> PlaceModels(PosedModel actor) =>
+        actor.Place.IsIdentity ? actor.Pose.Models : actor.Pose.Models.Select(model => model with { Place = model.Place * actor.Place });
+
+    private static IEnumerable<ParticleSprite> PlaceSprites(PosedModel actor)
+    {
+        if (actor.Place.IsIdentity)
+            return actor.Pose.Sprites;
+        var scale = FindScale(actor.Place);
+        return actor.Pose.Sprites.Select(sprite => sprite with
+        {
+            Position = Vector3.Transform(sprite.Position, actor.Place),
+            Size = sprite.Size * scale,
+            Area = sprite.Area is { } area ? area with { Place = area.Place * actor.Place } : null,
+        });
+    }
+
+    private static IEnumerable<PointLight> PlaceLights(PosedModel actor) => actor.Place.IsIdentity ? actor.Pose.Lights
+        : actor.Pose.Lights.Select(light => light with { Position = Vector3.Transform(light.Position, actor.Place), Radius = light.Radius * FindScale(actor.Place) });
+
+    private static IEnumerable<ModelPart> PlaceTrails(PosedModel actor) => actor.Place.IsIdentity ? actor.Pose.Trails
+        : actor.Pose.Trails.Select(trail => trail with
+        {
+            Mesh = trail.Mesh with
+            {
+                Vertices = Array.ConvertAll(trail.Mesh.Vertices, vertex => vertex with { Position = Vector3.Transform(vertex.Position, actor.Place) }),
+            },
+        });
+
+    private static float FindScale(Matrix4x4 place) => Vector3.TransformNormal(Vector3.UnitX, place).Length();
 
     // Każdy model powtarza swój klip we własnym rytmie, a nie razem ze sceną.
     private static ModelPose GetPose(SceneActor actor, float seconds, IAnimator animator)
@@ -27,6 +65,18 @@ internal static class SceneAnimator
             return new([], [.. actor.Model.Parts.Select(_ => 1f)]);
         var time = Math.Max(0, seconds * animation.SpeedFactor);
         return animator.GetPose(actor.Model, animation, time % duration, time - time % duration);
+    }
+
+    /// <summary>Rekordy porównują zawartość, a tu chodzi o ten sam obiekt.</summary>
+    private sealed class ByReference : IEqualityComparer<(ModelContent Model, AnimationContent? Animation)>
+    {
+        public static ByReference Instance { get; } = new();
+
+        public bool Equals((ModelContent Model, AnimationContent? Animation) x, (ModelContent Model, AnimationContent? Animation) y) =>
+            ReferenceEquals(x.Model, y.Model) && ReferenceEquals(x.Animation, y.Animation);
+
+        public int GetHashCode((ModelContent Model, AnimationContent? Animation) item) =>
+            HashCode.Combine(RuntimeHelpers.GetHashCode(item.Model), item.Animation is null ? 0 : RuntimeHelpers.GetHashCode(item.Animation));
     }
 
     /// <summary>Miejsce kamery w przejeździe.</summary>

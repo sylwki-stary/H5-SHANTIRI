@@ -2,15 +2,32 @@ using System.Numerics;
 
 namespace Shantiri.Core;
 
-/// <summary>Scena gry, na przykład menu główne, miasto albo arena walki. Wszystko leży w jednym układzie współrzędnych.</summary>
+/// <summary>Scena gry, na przykład menu główne, miasto, arena walki albo mapa przygody. Wszystko leży w jednym układzie współrzędnych.</summary>
 /// <param name="Actors">Modele sceny, każdy z własnym ruchem.</param>
 /// <param name="Lights">Nieruchome światła. Nie padają na części, które mają światło zapisane w obrazie.</param>
 /// <param name="Camera">Początkowe miejsce kamery.</param>
 /// <param name="Light">Światło, z którym gra pokazuje tę scenę, albo null.</param>
-public sealed record SceneContent(IReadOnlyList<SceneActor> Actors, IReadOnlyList<PointLight> Lights, SceneCamera Camera, SceneLight? Light);
+public sealed record SceneContent(IReadOnlyList<SceneActor> Actors, IReadOnlyList<PointLight> Lights, SceneCamera Camera, SceneLight? Light)
+{
+    /// <summary>Modele, które nigdy się nie ruszają. Jeden model może stać w wielu miejscach.</summary>
+    public IReadOnlyList<PlacedModel> Props { get; init; } = [];
+
+    /// <summary>Scena jest mapą przygody: kamera przesuwa się poziomo i może się oddalić tak, żeby było widać całość.</summary>
+    public bool IsMap { get; init; }
+
+    /// <summary>Mapa ma podziemia i powierzchnię, a tu jest jedno z nich.</summary>
+    public bool HasTwoFloors { get; init; }
+}
+
+/// <param name="Place">Miejsce modelu na scenie.</param>
+public sealed record PlacedModel(ModelContent Model, Matrix4x4 Place);
 
 /// <param name="Animation">Ruch w pętli albo null, gdy model stoi.</param>
-public sealed record SceneActor(ModelContent Model, AnimationContent? Animation);
+public sealed record SceneActor(ModelContent Model, AnimationContent? Animation)
+{
+    /// <summary>Miejsce modelu na scenie.</summary>
+    public Matrix4x4 Place { get; init; } = Matrix4x4.Identity;
+}
 
 /// <summary>Nagrany przejazd kamery. Po dojściu do końca wraca do początku ujęcia.</summary>
 /// <param name="Clip">Porusza kością "camera".</param>
