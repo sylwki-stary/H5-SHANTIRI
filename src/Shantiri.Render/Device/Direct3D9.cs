@@ -8,7 +8,7 @@ internal static unsafe partial class Direct3D9
     public const uint SdkVersion = 32;
 
     public const int FormatColor = 21;         // A8R8G8B8
-    public const int FormatDepth = 77;         // D24X8
+    public const int FormatDepth = 75;         // D24S8
     public const int FormatIndex16 = 101;
     public const int PoolDefault = 0;
     public const int PoolSystemMemory = 2;
@@ -19,6 +19,7 @@ internal static unsafe partial class Direct3D9
     public const int LockReadOnly = 0x10;
     public const int ClearColorAndDepth = 3;
     public const int ClearOnlyDepth = 2;
+    public const int ClearOnlyStencil = 4;
     public const int TriangleList = 4;
 
     [LibraryImport("d3d9.dll")]
@@ -82,6 +83,10 @@ internal static unsafe partial class Direct3D9
         AlphaReference = 24,
         AlphaCompare = 25,
         Blend = 27,
+        StencilTest = 52,
+        StencilPass = 55,
+        StencilCompare = 56,
+        StencilReference = 57,
         Lighting = 137,
         ClipPlanes = 152,
         ColorWrite = 168,

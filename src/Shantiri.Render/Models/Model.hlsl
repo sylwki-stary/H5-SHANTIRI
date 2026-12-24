@@ -337,6 +337,31 @@ float4 LightmappedGloss(Pixel p) : COLOR0 { return AddFog(p, FindGloss(AddLightm
 
 // Mgły tu nie ma. H5-Render: docs/pseudocode/water-sky.md §7
 float4 Sky(Pixel p) : COLOR0 { return FindSky(p); }
+// Obrys to kilka coraz grubszych powłok wokół obiektu, każda prawie przezroczysta. H5-Render: docs/engine/13a-effect-functions.md, VA 009B1210
+float OutlineShift : register(c55);
+float4 OutlineColor : register(c0);
+
+struct OutlineCorner
+{
+    float4 position : POSITION;
+    float2 uv : TEXCOORD0;
+};
+
+OutlineCorner OutlineVertex(Input v)
+{
+    OutlineCorner o;
+    v = Move(v);
+    float4 p = float4(v.position + v.normal * OutlineShift, 1);
+    o.position = float4(dot(ViewProjection[0], p), dot(ViewProjection[1], p), dot(ViewProjection[2], p), dot(ViewProjection[3], p));
+    o.uv = v.uv;
+    return o;
+}
+
+float4 Outline(float2 uv : TEXCOORD0) : COLOR0
+{
+    clip(tex2D(Texture, Move(uv)).a - 0.47); // Ten sam próg co w teście przezroczystości.
+    return OutlineColor;
+}
 
 // Mapa cienia. Wyższy punkt leży na niej bliżej. H5-Render: docs/pseudocode/shadows.md §5, programy VS13, PS39, PS38
 struct ShadowCorner

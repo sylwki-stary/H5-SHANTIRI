@@ -6,9 +6,9 @@ namespace Shantiri.Render.Models;
 /// <summary>Część modelu w jednym miejscu sceny. Wiele miejsc może używać tych samych danych na karcie.</summary>
 internal sealed class PlacedPart
 {
-    public PlacedPart(ModelPart content, PartBuffers buffers, Matrix4x4 place, float opacity)
+    public PlacedPart(ModelPart content, PartBuffers buffers, Matrix4x4 place, float opacity, Vector4? outline = null)
     {
-        (Content, Buffers, Place, Opacity) = (content, buffers, place, opacity);
+        (Content, Buffers, Place, Opacity, Outline) = (content, buffers, place, opacity, outline);
         var (half, x, y, z) = ((buffers.Max - buffers.Min) / 2, place.M11, place.M12, place.M13);
         Center = place.IsIdentity ? buffers.Center : Vector3.Transform(buffers.Center, place);
         Half = place.IsIdentity ? half : Vector3.Abs(new Vector3(x, y, z)) * half.X + Vector3.Abs(new Vector3(place.M21, place.M22, place.M23)) * half.Y
@@ -19,6 +19,9 @@ internal sealed class PlacedPart
     public PartBuffers Buffers { get; }
     public Matrix4x4 Place { get; }
     public float Opacity { get; }
+
+    /// <summary>Kolor obrysu albo null, gdy obiekt go nie ma.</summary>
+    public Vector4? Outline { get; }
 
     /// <summary>Środek pudełka wokół części i połowa jego wielkości, już na scenie.</summary>
     public Vector3 Center { get; }

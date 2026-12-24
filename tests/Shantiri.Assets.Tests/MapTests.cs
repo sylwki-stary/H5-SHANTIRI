@@ -146,6 +146,28 @@ public sealed class MapTests : IDisposable
     }
 
     [Fact]
+    public void Outline_has_the_color_of_the_player_and_skips_decorations()
+    {
+        AddMaterials();
+        ModelTests.AddTriangle(_game);
+        AddText("model.xdb", "<Model><Materials><Item href=\"#n:inline(Material)\" id=\"m\"><Material/></Item></Materials><Geometry href=\"/geometry.xdb#xpointer(/Geometry)\"/></Model>");
+        AddText("character.xdb", "<Character><Model href=\"/model.xdb#xpointer(/Model)\"/></Character>");
+        AddText("tree.xdb", "<AdvMapStaticShared><Model href=\"/model.xdb#xpointer(/Model)\"/></AdvMapStaticShared>");
+        AddText("mine.xdb", "<AdvMapMineShared><Model href=\"/model.xdb#xpointer(/Model)\"/></AdvMapMineShared>");
+        AddText("hero.xdb", "<AdvMapHeroShared><HeroCharacterAdventure href=\"/character.xdb#xpointer(/Character)\"/></AdvMapHeroShared>");
+        AddText("Tables/PlayerColourSchemes.xdb", "<Table_PlayerColourScheme_PlayerColour><objects><Item><ID>PCOLOR_NEUTRAL</ID><obj><Color><x>0</x><y>0</y><z>0</z><w>0</w></Color></obj></Item>"
+            + "<Item><ID>PCOLOR_RED</ID><obj><Color><x>0.5</x><y>0</y><z>0.05</z><w>0.5</w></Color></obj></Item></objects></Table_PlayerColourScheme_PlayerColour>");
+        AddMap(Fill((_, _) => 16), Object(1, "tree", "<x>0</x><y>0</y><z>0</z>") + Object(2, "mine", "<x>1</x><y>0</y><z>0</z>")
+            + Object(3, "hero", "<x>2</x><y>0</y><z>0</z>", "<PlayerID>PLAYER_1</PlayerID>") + Object(4, "hero", "<x>3</x><y>0</y><z>0</z>")
+            + Object(5, "hero", "<x>3</x><y>1</y><z>0</z>", "<PlayerID>PLAYER_7</PlayerID>"));
+
+        var scene = Read().Scene!;
+
+        Assert.Equal([null, null, OutlineColors.Object, new(0.5f, 0, 0.05f, 0.5f), OutlineColors.NeutralHero, OutlineColors.NeutralHero], // pierwszy jest teren
+            scene.Props.Select(prop => prop.Outline).Concat(scene.Actors.Select(actor => actor.Outline)));
+    }
+
+    [Fact]
     public void Object_with_an_empty_model_is_shown_by_its_effect()
     {
         AddMaterials();

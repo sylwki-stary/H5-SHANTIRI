@@ -697,6 +697,53 @@ public sealed class ModelRendererTests
         static ModelTexture Flat(byte blue, byte green, byte red) => new([new(1, 1, [blue, green, red, 255])], false, false);
     }
 
+    [Fact]
+    public void Outline_lies_only_around_the_object()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Direct3D 9 jest tylko w Windows.");
+        // Ściana sięga od -1 do 1, a jej rogi są odchylone na boki, więc powłoki wychodzą poza nią.
+        var wall = new ModelPart(new(
+            [.. new Vector2[] { new(-1, -1), new(1, -1), new(1, 1), new(-1, 1) }.Select(corner => new MeshVertex(new(corner.X, 0, corner.Y), new(corner.X, 0, corner.Y), default, default, uint.MaxValue))],
+            [0, 1, 2, 0, 2, 3], []), new() { Texture = new([new(1, 1, [200, 0, 0, 255])], false, false), IsSelfLit = true });
+        var model = new ModelContent("test", [wall], new(-1, 0, -1), new(1, 0, 1), []);
+        using var renderer = new ModelRenderer();
+
+        var plain = Draw(model, false);
+        var outlined = Draw(model, true);
+        Assert.Equal(plain[32], outlined[32]); // sama ściana się nie zmienia
+        Assert.True(outlined[37].Blue > plain[37].Blue + 20 && outlined[37].Blue > outlined[37].Green && outlined[37].Green > outlined[37].Red);
+        Assert.Equal(plain[63], outlined[63]); // dalej obrysu już nie ma
+
+        // W scenie obrys ma tylko to, czemu go nadano.
+        var scene = model with { Parts = [], Scene = new([], [], Camera, null) { Props = [new(model, Matrix4x4.Identity)] } };
+        Assert.Equal(Draw(scene, false), Draw(scene, true));
+        scene = scene with { Scene = new([], [], Camera, null) { Props = [new(model, Matrix4x4.Identity) { Outline = new(0.5f, 0, 0, 0.5f) }] } };
+        Assert.True(Draw(scene, true)[37].Red > Draw(scene, false)[37].Red + 20);
+
+        (int Blue, int Green, int Red)[] Draw(ModelContent content, bool showsOutlines)
+        {
+            var image = renderer.Draw(content, new(SceneLight.Default, Camera, 64, 32, default) { ShowsOutlines = showsOutlines });
+            return [.. Enumerable.Range(16 * 64, 64).Select(at => ((int)image.Pixels[at * 4], (int)image.Pixels[at * 4 + 1], (int)image.Pixels[at * 4 + 2]))];
+        }
+    }
+
+    [Fact]
+    public void Ghost_turn_goes_from_navy_to_sky_blue_with_a_glow()
+    {
+        var white = GhostTint.Apply(new(2, 2, [.. Enumerable.Repeat((byte)100, 16)]));
+        // Jasność 1,2 · 100 razy barwa z ćwierci i z trzech czwartych wysokości, a do tego poświata (0,1; 0,1; 1) · 100.
+        Assert.Equal([(byte)175, 49, 10, 100], white.Pixels[..4]);
+        Assert.Equal([(byte)205, 79, 10, 100], white.Pixels[^4..]);
+
+        // Poświata jasnego środka wychodzi na ciemne tło obok, ale nie sięga końca obrazu.
+        var pixels = new byte[100 * 100 * 4];
+        for (var i = 0; i < 100; i++)
+            Array.Fill(pixels, (byte)255, (45 + i / 10 + (45 + i % 10) * 100) * 4, 4);
+        var spot = GhostTint.Apply(new(100, 100, pixels)).Pixels;
+        Assert.InRange(spot[(50 * 100 + 44) * 4], 60, 200);
+        Assert.Equal(0, spot[50 * 100 * 4]);
+    }
+
     /// <summary>Obrazek 4 na 4 w jednym kolorze: niebieski, zielony, czerwony, krycie.</summary>
     private static EffectPicture CreatePicture(byte[] color) => new(new([new(4, 4, [.. Enumerable.Repeat(color, 16).SelectMany(bytes => bytes)])], false, false), false);
 
