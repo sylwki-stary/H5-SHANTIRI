@@ -26,6 +26,9 @@ Kolejność ustalił właściciel 23 grudnia 2026. Każdy etap zaczyna się na j
 | 8. Dźwięki | odczyt WAV i OGG, odsłuch w przeglądarce i w widoku Obiekt, muzyka z folderu gry, dźwięk razem z animacją | dźwięk z gry słychać w podglądzie, a animacja gra ze swoim dźwiękiem |
 | 8b. Dźwięki scen i map | tło i muzyka menu, miast, aren i terenów mapy, dźwięki obiektów zależne od miejsca kamery | tło zmienia się razem z terenem pod kamerą, a obiekt słychać z jego strony |
 | 9. Wskazywanie obiektów | kliknięcie w podglądzie sceny i mapy, obrys, nazwa z gry, plik i pola obiektu | każdy obiekt mapy da się wskazać i otworzyć bez szukania go na liście |
+| 10a. Wygodna nawigacja | „Wstecz” i „Naprzód” między widokami, karty obiektów, ostatnie i ulubione, pamięć układu okna i filtrów, większy podgląd 3D, klikane i przeszukiwane pola | po powrocie z obiektu na mapę widać ją tak, jak ją zostawiono, a po ponownym uruchomieniu program wygląda tak samo |
+
+24 grudnia 2026 właściciel zlecił dostosowanie GUI do wygodnego moddingu, zaczynając od największych bolączek (etap 10a).
 
 24 grudnia 2026 właściciel przesunął etapy 6a i 6b przed 5b.
 

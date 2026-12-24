@@ -12,6 +12,7 @@ public sealed record AppSettings
     public float SoundVolume { get; init; } = 0.75f;
     public bool AnimationSounds { get; init; } = true;
     public bool SceneMusic { get; init; } = true;
+    public Workspace Workspace { get; init; } = new();
 }
 
 /// <summary>Zapisuje ustawienia w pliku settings.json w katalogu danych programu.</summary>

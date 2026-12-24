@@ -9,11 +9,11 @@
 
   <Grid x:Name="Editor">
     <Grid.ColumnDefinitions>
-      <ColumnDefinition Width="300" MinWidth="160" />
+      <ColumnDefinition x:Name="PartsColumn" Width="250" MinWidth="160" />
       <ColumnDefinition Width="4" />
       <ColumnDefinition MinWidth="240" />
       <ColumnDefinition Width="4" />
-      <ColumnDefinition Width="360" MinWidth="200" />
+      <ColumnDefinition x:Name="DetailsColumn" Width="320" MinWidth="200" />
     </Grid.ColumnDefinitions>
     <HeaderedContentControl x:Name="PartsPanel" Header="Powiązania" Style="{DynamicResource Panel}">
       <Grid>
@@ -55,9 +55,17 @@
       <Grid.RowDefinitions>
         <RowDefinition MinHeight="160" />
         <RowDefinition Height="4" />
-        <RowDefinition Height="196" MinHeight="120" />
+        <RowDefinition x:Name="PlayerRow" Height="150" MinHeight="90" />
       </Grid.RowDefinitions>
-      <HeaderedContentControl x:Name="Preview" Header="{Binding PreviewTitle}" Style="{DynamicResource Panel}" Background="{DynamicResource FrameBackground}">
+      <HeaderedContentControl x:Name="Preview" Style="{DynamicResource Panel}" Background="{DynamicResource FrameBackground}">
+        <HeaderedContentControl.Header>
+          <!-- Podpowiedź jest obok tytułu, żeby nie zabierała wiersza pod podglądem. -->
+          <DockPanel>
+            <TextBlock Text="{Binding PreviewTitle}" TextTrimming="CharacterEllipsis" Margin="0,0,12,0" />
+            <TextBlock Text="{Binding ViewHint}" ToolTip="{Binding ViewHint}" Style="{DynamicResource Caption}" TextWrapping="NoWrap" HorizontalAlignment="Right"
+                       VerticalAlignment="Center" Visibility="{Binding HasModel, Converter={StaticResource ShowWhen}}" />
+          </DockPanel>
+        </HeaderedContentControl.Header>
         <Grid>
           <TextBlock Text="{Binding PreviewNote}">
             <TextBlock.Style>
@@ -81,46 +89,58 @@
           </TextBlock>
           <DockPanel Visibility="{Binding HasModel, Converter={StaticResource ShowWhen}}">
             <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
-              <Button DockPanel.Dock="Right" Content="{Binding ResetText}" Click="ResetCamera"
-                      ToolTip="Wraca do początkowego ustawienia kamery. Tak samo działa dwuklik w podgląd." />
-              <CheckBox DockPanel.Dock="Right" Content="Kamera z gry" IsChecked="{Binding FollowsCamera, ElementName=Viewport}" VerticalAlignment="Center" Margin="12,0"
-                        Visibility="{Binding Player.HasFlight, Converter={StaticResource ShowWhen}}"
-                        ToolTip="Obraz idzie za kamerą nagraną w grze. Ruch myszy w podglądzie wyłącza to i kamera zostaje w tym miejscu." />
-              <CheckBox DockPanel.Dock="Right" Content="Podziemia" IsChecked="{Binding ShowsUnderground}" VerticalAlignment="Center" Margin="12,0"
-                        Visibility="{Binding HasTwoFloors, Converter={StaticResource ShowWhen}}"
-                        ToolTip="Pokazuje podziemia mapy zamiast powierzchni." />
-              <TextBlock Text="Światło" Style="{DynamicResource Secondary}" VerticalAlignment="Center" Margin="0,0,8,0" />
-              <ComboBox ItemsSource="{Binding Lighting.Lights}" SelectedItem="{Binding Lighting.SelectedLight}"
-                        MaxWidth="280" HorizontalAlignment="Left" AutomationProperties.Name="Światło"
-                        ToolTip="Ustawienia światła zapisane w grze" />
-            </DockPanel>
-            <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0" Visibility="{Binding HasVariants, Converter={StaticResource ShowWhen}}">
-              <TextBlock Text="Wygląd" Style="{DynamicResource Secondary}" VerticalAlignment="Center" Margin="0,0,8,0" />
-              <ComboBox ItemsSource="{Binding Variants}" SelectedItem="{Binding SelectedVariant}" MaxWidth="360" HorizontalAlignment="Left"
-                        AutomationProperties.Name="Wygląd" ToolTip="Wyglądy, które ten obiekt ma w grze" />
-            </DockPanel>
-            <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
-              <ToggleButton x:Name="Enlarger" DockPanel.Dock="Right" Content="Duży podgląd" Margin="8,0,0,0" Checked="ResizePreview" Unchecked="ResizePreview"
-                            ToolTip="Podgląd zajmuje miejsce pozostałych paneli. Tak samo działa klawisz F11, a Esc wraca do paneli." />
-              <Button DockPanel.Dock="Right" Content="Widok" Click="OpenViewMenu" Margin="8,0,0,0" ToolTip="Obrysy, barwy i ostrość tekstur w podglądzie">
-                <Button.ContextMenu>
-                  <ContextMenu>
-                    <MenuItem Header="Obrysy obiektów" IsCheckable="True" IsChecked="{Binding ShowsOutlines}"
-                              ToolTip="Podświetla bohaterów w kolorze gracza, a na niebiesko to, z czym w grze da się coś zrobić. Ozdoby mapy zostają bez zmian." />
-                    <MenuItem Header="Barwy tury ducha" IsCheckable="True" IsChecked="{Binding IsGhostTurn}"
-                              ToolTip="Tak wygląda mapa w turze gracza, który gra duchem." />
-                    <MenuItem Header="Ostrzejsze tekstury" IsCheckable="True" IsChecked="{Binding SharpTextures}"
-                              ToolTip="Tekstury widziane pod kątem, na przykład grunt w oddali, się nie rozmywają. Gra ma to domyślnie wyłączone." />
-                  </ContextMenu>
-                </Button.ContextMenu>
-              </Button>
-              <!-- W niskim oknie każdy wiersz pod podglądem odbiera mu miejsce, więc podpowiedź się nie łamie. -->
-              <TextBlock Text="{Binding ViewHint}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
-                         Style="{DynamicResource Caption}" ToolTip="{Binding ViewHint}" />
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+                <Button Content="Widok" Click="OpenViewMenu" ToolTip="Obrysy, barwy i ostrość tekstur w podglądzie">
+                  <Button.ContextMenu>
+                    <ContextMenu>
+                      <MenuItem Header="Obrysy obiektów" IsCheckable="True" IsChecked="{Binding ShowsOutlines}"
+                                ToolTip="Podświetla bohaterów w kolorze gracza, a na niebiesko to, z czym w grze da się coś zrobić. Ozdoby mapy zostają bez zmian." />
+                      <MenuItem Header="Barwy tury ducha" IsCheckable="True" IsChecked="{Binding IsGhostTurn}"
+                                ToolTip="Tak wygląda mapa w turze gracza, który gra duchem." />
+                      <MenuItem Header="Ostrzejsze tekstury" IsCheckable="True" IsChecked="{Binding SharpTextures}"
+                                ToolTip="Tekstury widziane pod kątem, na przykład grunt w oddali, się nie rozmywają. Gra ma to domyślnie wyłączone." />
+                    </ContextMenu>
+                  </Button.ContextMenu>
+                </Button>
+                <Button Style="{DynamicResource IconButton}" Tag="{DynamicResource IconFit}" Margin="8,0,0,0" Click="ResetCamera"
+                        ToolTip="{Binding ResetText, StringFormat={}{0} (dwuklik w podgląd)}" AutomationProperties.Name="{Binding ResetText}" />
+                <ToggleButton x:Name="Enlarger" MinWidth="30" Padding="6,2" Margin="8,0,0,0" Checked="ResizePreview" Unchecked="ResizePreview" AutomationProperties.Name="Duży podgląd"
+                              ToolTip="Duży podgląd zajmuje miejsce pozostałych paneli (F11). Esc wraca do paneli.">
+                  <ContentControl Style="{DynamicResource Icon}" Tag="{DynamicResource IconEnlarge}" Foreground="{DynamicResource PrimaryText}" />
+                </ToggleButton>
+              </StackPanel>
+              <WrapPanel Margin="0,0,0,-6">
+                <WrapPanel.Resources>
+                  <Style TargetType="StackPanel">
+                    <Setter Property="Orientation" Value="Horizontal" />
+                    <Setter Property="Margin" Value="0,0,12,6" />
+                  </Style>
+                </WrapPanel.Resources>
+                <StackPanel Visibility="{Binding HasVariants, Converter={StaticResource ShowWhen}}">
+                  <TextBlock Text="Wygląd" Style="{DynamicResource Secondary}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                  <ComboBox ItemsSource="{Binding Variants}" SelectedItem="{Binding SelectedVariant}" MaxWidth="220"
+                            AutomationProperties.Name="Wygląd" ToolTip="Wyglądy, które ten obiekt ma w grze" />
+                </StackPanel>
+                <StackPanel>
+                  <TextBlock Text="Światło" Style="{DynamicResource Secondary}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                  <ComboBox ItemsSource="{Binding Lighting.Lights}" SelectedItem="{Binding Lighting.SelectedLight}" MaxWidth="220"
+                            AutomationProperties.Name="Światło" ToolTip="Ustawienia światła zapisane w grze" />
+                </StackPanel>
+                <CheckBox Content="Podziemia" IsChecked="{Binding ShowsUnderground}" VerticalAlignment="Center" Margin="0,0,12,6"
+                          Visibility="{Binding HasTwoFloors, Converter={StaticResource ShowWhen}}"
+                          ToolTip="Pokazuje podziemia mapy zamiast powierzchni." />
+                <CheckBox Content="Kamera z gry" IsChecked="{Binding FollowsCamera, ElementName=Viewport}" VerticalAlignment="Center" Margin="0,0,12,6"
+                          Visibility="{Binding Player.HasFlight, Converter={StaticResource ShowWhen}}"
+                          ToolTip="Obraz idzie za kamerą nagraną w grze. Ruch myszy w podglądzie wyłącza to i kamera zostaje w tym miejscu." />
+                <ToggleButton x:Name="ProblemsToggle" Content="{Binding ProblemsText}" MinHeight="30" Margin="0,0,0,6" Foreground="{DynamicResource WarningText}"
+                              Visibility="{Binding HasProblems, Converter={StaticResource ShowWhen}}"
+                              ToolTip="Czego brakuje i czego podgląd nie pokazuje tak, jak gra" />
+              </WrapPanel>
             </DockPanel>
             <TextBlock DockPanel.Dock="Bottom" Text="{Binding Lighting.Problem}" Style="{StaticResource OptionalText}"
                        Foreground="{DynamicResource WarningText}" Margin="0,8,0,0" />
-            <ScrollViewer DockPanel.Dock="Bottom" MaxHeight="52" VerticalScrollBarVisibility="Auto">
+            <ScrollViewer DockPanel.Dock="Bottom" MaxHeight="120" VerticalScrollBarVisibility="Auto"
+                          Visibility="{Binding IsChecked, ElementName=ProblemsToggle, Converter={StaticResource ShowWhen}}">
               <TextBlock Text="{Binding ModelProblems}" Style="{StaticResource OptionalText}"
                          Foreground="{DynamicResource WarningText}" Margin="0,8,0,0" />
             </ScrollViewer>
@@ -199,33 +219,28 @@
             </ListBox>
             <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto" Focusable="False">
               <StackPanel>
-                <StackPanel IsEnabled="{Binding CanPlay}">
-                  <DockPanel>
-                    <TextBlock DockPanel.Dock="Right" Text="{Binding TimeText}" Style="{DynamicResource Secondary}" VerticalAlignment="Center" />
-                    <Button Content="{Binding PlayText}" MinWidth="88" HorizontalAlignment="Left" Click="TogglePlaying" />
-                  </DockPanel>
+                <DockPanel IsEnabled="{Binding CanPlay}">
+                  <Button Content="{Binding PlayText}" MinWidth="80" Click="TogglePlaying" />
+                  <TextBlock DockPanel.Dock="Right" Text="{Binding TimeText}" Style="{DynamicResource Secondary}" VerticalAlignment="Center" />
                   <Slider x:Name="Timeline" Maximum="{Binding Duration, Mode=OneWay}" Value="{Binding Time}" SmallChange="0.04" LargeChange="0.2"
-                          IsMoveToPointEnabled="True" Margin="0,8,0,8" AutomationProperties.Name="Miejsce w animacji"
+                          IsMoveToPointEnabled="True" Margin="12,0" VerticalAlignment="Center" AutomationProperties.Name="Miejsce w animacji"
                           Thumb.DragStarted="HoldTimeline" Thumb.DragCompleted="ReleaseTimeline" />
-                </StackPanel>
-                <StackPanel Orientation="Horizontal">
-                  <CheckBox Content="W pętli" IsChecked="{Binding IsLooped}" VerticalAlignment="Center" Margin="0,0,20,0" />
-                  <TextBlock Text="Prędkość" Style="{DynamicResource Secondary}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                  <ComboBox ItemsSource="{Binding Source={x:Static views:SpeedChoice.All}}" SelectedItem="{Binding Speed}" Width="88"
-                            AutomationProperties.Name="Prędkość" />
-                </StackPanel>
-                <DockPanel Margin="0,8,0,0" Visibility="{Binding HasVolume, Converter={StaticResource ShowWhen}}">
-                  <CheckBox Content="Dźwięk" IsChecked="{Binding PlaysSound}" VerticalAlignment="Center" Margin="0,0,20,0"
+                </DockPanel>
+                <WrapPanel Margin="0,8,0,0">
+                  <CheckBox Content="W pętli" IsChecked="{Binding IsLooped}" VerticalAlignment="Center" Margin="0,0,12,6" />
+                  <ComboBox ItemsSource="{Binding Source={x:Static views:SpeedChoice.All}}" SelectedItem="{Binding Speed}" Width="68" Margin="0,0,12,6"
+                            AutomationProperties.Name="Prędkość" ToolTip="Prędkość" />
+                  <CheckBox Content="Dźwięk" IsChecked="{Binding PlaysSound}" VerticalAlignment="Center" Margin="0,0,12,6"
                             Visibility="{Binding HasSound, Converter={StaticResource ShowWhen}}"
                             ToolTip="Dźwięk animacji, a dla sceny i mapy także tło i dźwięki obiektów" />
-                  <CheckBox Content="Muzyka" IsChecked="{Binding PlaysMusic}" VerticalAlignment="Center" Margin="0,0,20,0"
+                  <CheckBox Content="Muzyka" IsChecked="{Binding PlaysMusic}" VerticalAlignment="Center" Margin="0,0,12,6"
                             Visibility="{Binding HasMusic, Converter={StaticResource ShowWhen}}"
                             ToolTip="Utwór, który gra w tej scenie. Na mapie wybiera go teren na środku podglądu." />
                   <Slider Maximum="1" Value="{Binding Volume}" TickFrequency="0.05" IsSnapToTickEnabled="True" SmallChange="0.05" LargeChange="0.1"
-                          IsMoveToPointEnabled="True" Width="110" HorizontalAlignment="Left" AutomationProperties.Name="Głośność"
-                          ToolTip="Głośność wszystkich dźwięków w programie" />
-                </DockPanel>
-                <Button Content="Odtwórz cały efekt" HorizontalAlignment="Left" Margin="0,8,0,0" Click="OpenEffect" ToolTip="{Binding Effect}"
+                          IsMoveToPointEnabled="True" Width="70" VerticalAlignment="Center" Margin="0,0,0,6" AutomationProperties.Name="Głośność"
+                          Visibility="{Binding HasVolume, Converter={StaticResource ShowWhen}}" ToolTip="Głośność wszystkich dźwięków w programie" />
+                </WrapPanel>
+                <Button Content="Odtwórz cały efekt" HorizontalAlignment="Left" Margin="0,2,0,0" Click="OpenEffect" ToolTip="{Binding Effect}"
                         Visibility="{Binding HasEffect, Converter={StaticResource ShowWhen}}" />
                 <TextBlock Text="{Binding Problem}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="0,8,0,0" />
                 <TextBlock Text="{Binding Scene.Problem}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="0,8,0,0" />
@@ -257,32 +272,54 @@
           <TextBlock Text="{Binding Facts}" Style="{StaticResource OptionalText}" Margin="0,8,0,0" />
           <TextBlock x:Name="Warning" Text="{Binding Warning}" Style="{StaticResource OptionalText}"
                      Foreground="{DynamicResource WarningText}" Margin="0,8,0,0" />
-          <Button Content="Pokaż w zasobach" HorizontalAlignment="Left" Margin="0,8,0,0" Click="ShowInAssets"
-                  Visibility="{Binding CanShow, Converter={StaticResource ShowWhen}}" />
+          <WrapPanel Margin="0,8,0,0" Visibility="{Binding CanShow, Converter={StaticResource ShowWhen}}">
+            <Button Content="Pokaż w zasobach" Margin="0,0,8,0" Click="ShowInAssets" />
+            <Button Content="Kopiuj ścieżkę" Click="CopyPath" />
+          </WrapPanel>
           <CheckBox Content="Pokaż zapis XDB" IsChecked="{Binding DataContext.ShowsSource, ElementName=Editor}" Margin="0,8,0,0"
                     ToolTip="Tekst pliku w miejscu podglądu 3D" Visibility="{Binding HasSource, Converter={StaticResource ShowWhen}}" />
           <Button Content="{Binding DataContext.DesignerText, ElementName=Editor}" HorizontalAlignment="Left" Margin="0,8,0,0" Click="OpenDesigner"
                   ToolTip="Postać i jej efekty otwierają się jako klocki, a sam efekt trafia do obiektu, który jest w projektancie"
                   Visibility="{Binding DataContext.Player.TakesEffects, ElementName=Editor, Converter={StaticResource ShowWhen}}" />
         </StackPanel>
+        <TextBox DockPanel.Dock="Top" Tag="Szukaj w polach" Text="{Binding DataContext.FieldFilter, ElementName=Editor, UpdateSourceTrigger=PropertyChanged, Delay=150}"
+                 Margin="0,0,0,8" ToolTip="Szuka w nazwach i wartościach pól" AutomationProperties.Name="Szukaj w polach" />
         <!-- Tylko pola zapisane w pliku, a pod nimi zawartość plików z danymi. -->
-        <ListView ItemsSource="{Binding Rows}" SelectionMode="Single" AutomationProperties.Name="Pola">
+        <ListView x:Name="Fields" ItemsSource="{Binding DataContext.Fields, ElementName=Editor}" SelectionMode="Extended" PreviewKeyDown="HandleFieldKeys"
+                  AutomationProperties.Name="Pola">
+          <ListView.ContextMenu>
+            <ContextMenu>
+              <MenuItem Header="Kopiuj pola i wartości" InputGestureText="Ctrl+C" Click="CopyFields" />
+              <MenuItem Header="Kopiuj same wartości" Click="CopyValues" />
+            </ContextMenu>
+          </ListView.ContextMenu>
           <ListView.View>
             <GridView AllowsColumnReorder="False">
-              <GridViewColumn Header="Pole" Width="140">
+              <GridViewColumn Header="Pole" Width="112">
                 <GridViewColumn.CellTemplate>
                   <DataTemplate>
                     <TextBlock Text="{Binding Name}" Margin="{Binding Indent}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" />
                   </DataTemplate>
                 </GridViewColumn.CellTemplate>
               </GridViewColumn>
-              <GridViewColumn Header="Wartość" Width="180">
+              <GridViewColumn Header="Wartość" Width="158">
                 <GridViewColumn.CellTemplate>
                   <DataTemplate>
-                    <TextBlock x:Name="Value" Text="{Binding Value}" TextWrapping="Wrap" />
+                    <StackPanel>
+                      <TextBlock x:Name="Value" Text="{Binding Value}" TextWrapping="Wrap" />
+                      <Button x:Name="Open" Style="{DynamicResource Link}" Click="OpenField" Visibility="Collapsed" ToolTip="Otwórz ten plik"
+                              AutomationProperties.Name="{Binding Value}">
+                        <TextBlock Text="{Binding Value}" TextWrapping="Wrap" />
+                      </Button>
+                      <TextBlock Text="{Binding Note}" Style="{StaticResource OptionalText}" />
+                    </StackPanel>
                     <DataTemplate.Triggers>
                       <DataTrigger Binding="{Binding IsMissing}" Value="True">
                         <Setter TargetName="Value" Property="Foreground" Value="{DynamicResource WarningText}" />
+                      </DataTrigger>
+                      <DataTrigger Binding="{Binding HasTarget}" Value="True">
+                        <Setter TargetName="Value" Property="Visibility" Value="Collapsed" />
+                        <Setter TargetName="Open" Property="Visibility" Value="Visible" />
                       </DataTrigger>
                     </DataTemplate.Triggers>
                   </DataTemplate>

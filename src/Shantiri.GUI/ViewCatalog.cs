@@ -17,7 +17,7 @@ public static class ViewCatalog
     [
         new(ViewIds.Start, "Start", "IconStart", () => new StartView(), NeedsGame: false),
         new(ViewIds.Assets, "Zasoby", "IconAssets", () => new AssetsView()),
-        new(ViewIds.GameObject, "Obiekt", "IconObject", () => new ObjectView()),
+        new(ViewIds.GameObject, "Obiekt", "IconObject", () => new ObjectTabsView()),
         new(ViewIds.Designer, "Projektant", "IconDesigner", () => new DesignerView()),
         new(ViewIds.Settings, "Ustawienia", "IconSettings", () => new SettingsView(), NeedsGame: false, AtBottom: true),
     ];

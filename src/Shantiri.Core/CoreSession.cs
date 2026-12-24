@@ -126,6 +126,17 @@ public sealed class CoreSession : INotifyPropertyChanged
         }
     }
 
+    /// <summary>Otwarte obiekty, ulubione i układ okna. Zapisuje się przy każdej zmianie.</summary>
+    public Workspace Workspace
+    {
+        get => _settings.Workspace;
+        set
+        {
+            if (value != _settings.Workspace)
+                SaveSettings(_settings with { Workspace = value });
+        }
+    }
+
     public void SetGameFolder(string? path)
     {
         SaveSettings(_settings with { GameFolder = path });

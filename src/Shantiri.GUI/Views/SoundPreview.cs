@@ -18,14 +18,14 @@ internal sealed class SoundPreview : INotifyPropertyChanged
     public SoundPreview(CoreSession session)
     {
         _session = session;
-        session.PropertyChanged += (_, e) =>
-        {
-            if (e.PropertyName != nameof(CoreSession.SoundVolume))
-                return;
-            if (_voice is { } voice)
-                voice.Volume = session.SoundVolume;
-            PropertyChanged?.Invoke(this, new(nameof(Volume)));
-        };
+        PropertyChangedEventManager.AddHandler(session, FollowVolume, nameof(CoreSession.SoundVolume)); // Zamknięta karta nie może zostać w pamięci.
+    }
+
+    private void FollowVolume(object? sender, PropertyChangedEventArgs e)
+    {
+        if (_voice is { } voice)
+            voice.Volume = _session.SoundVolume;
+        PropertyChanged?.Invoke(this, new(nameof(Volume)));
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;

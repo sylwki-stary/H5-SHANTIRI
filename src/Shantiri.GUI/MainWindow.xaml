@@ -90,6 +90,12 @@
 
     <!-- Nawigacja -->
     <DockPanel DockPanel.Dock="Left" Width="84" Background="{DynamicResource FrameBackground}" LastChildFill="False">
+      <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,10,0,6">
+        <Button Style="{DynamicResource IconButton}" Tag="{DynamicResource IconBack}" Margin="0,0,4,0" Click="GoBack" IsEnabled="{Binding CanGoBack}"
+                ToolTip="Wstecz, także do poprzedniego widoku (Alt+strzałka w lewo)" ToolTipService.ShowOnDisabled="True" AutomationProperties.Name="Wstecz" />
+        <Button Style="{DynamicResource IconButton}" Tag="{DynamicResource IconForward}" Click="GoForward" IsEnabled="{Binding CanGoForward}"
+                ToolTip="Naprzód (Alt+strzałka w prawo)" ToolTipService.ShowOnDisabled="True" AutomationProperties.Name="Naprzód" />
+      </StackPanel>
       <ItemsControl DockPanel.Dock="Top" ItemsSource="{Binding TopItems}" Focusable="False"
                     ItemTemplate="{StaticResource NavigationTemplate}" />
       <ItemsControl DockPanel.Dock="Bottom" ItemsSource="{Binding BottomItems}" Focusable="False"

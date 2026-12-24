@@ -8,7 +8,7 @@ using Shantiri.Core;
 namespace Shantiri.GUI.Views;
 
 /// <summary>Obiekt z części: drzewo powiązań i pola zaznaczonej części. Stan jest w <see cref="ObjectModel"/>.</summary>
-public partial class ObjectView : UserControl, IResourceView
+public partial class ObjectView : UserControl
 {
     public ObjectView()
     {
@@ -17,26 +17,52 @@ public partial class ObjectView : UserControl, IResourceView
         {
             Editor.DataContext = new ObjectModel((CoreSession)DataContext);
             Model.Player.Scene.FindCamera = () => Viewport.Camera;
-            Model.Player.IsVisible = IsVisible;
+            Model.IsActive = IsVisible;
+            Model.Player.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName is null) // Nowy model, a nie kolejna klatka animacji.
+                    ShowPanels();
+            };
+            ShowPanels();
         };
         Viewport.Picked += source => Model.Choose(source);
         IsVisibleChanged += (_, _) =>
         {
-            if (Editor.DataContext is ObjectModel model)
-                model.Player.IsVisible = IsVisible;
+            if (Editor.DataContext is not ObjectModel model)
+                return;
+            model.IsActive = IsVisible;
+            // Rozdzielacze mogły się przesunąć w innej karcie.
+            if (IsVisible)
+                PanelSizes.Restore(Session, [.. Panels]);
         };
+        AddHandler(Thumb.DragCompletedEvent, new DragCompletedEventHandler((_, e) =>
+        {
+            if (e.OriginalSource is GridSplitter)
+                SaveLayout();
+        }), handledEventsToo: true);
     }
 
     private ObjectModel Model => (ObjectModel)Editor.DataContext;
     private ShellModel Shell => ((MainWindow)Window.GetWindow(this)!).Shell;
 
-    void IResourceView.Show(string path)
+    private CoreSession Session => (CoreSession)DataContext;
+
+    private (string Key, DefinitionBase Panel)[] Panels => [("object.parts", PartsColumn), ("object.details", DetailsColumn), ("object.player", PlayerRow)];
+
+    internal void Show(string path) => Model.Open(path);
+
+    /// <summary>Zwalnia model i zatrzymuje dźwięk.</summary>
+    internal void Close() => Model.Open(null);
+
+    // Bez tego klawisze trafiałyby dalej do widoku, z którego otwarto plik.
+    internal void FocusParts() => Dispatcher.InvokeAsync(() => Parts.Focus(), DispatcherPriority.Input);
+
+    internal void SaveLayout() => PanelSizes.Save(Session, Panels.Select(panel => (panel.Key, panel.Panel switch
     {
-        Enlarger.IsChecked = false; // Nowy plik może nie mieć podglądu, a wtedy nie byłoby czym wrócić.
-        Model.Open(path);
-        // Bez tego klawisze trafiałyby dalej do widoku, z którego otwarto plik.
-        Dispatcher.InvokeAsync(() => Parts.Focus(), DispatcherPriority.Input);
-    }
+        ColumnDefinition column => column.ActualWidth,
+        RowDefinition row => row.ActualHeight,
+        _ => 0,
+    })));
 
     private void OpenViewMenu(object sender, RoutedEventArgs e)
     {
@@ -55,16 +81,26 @@ public partial class ObjectView : UserControl, IResourceView
         base.OnPreviewKeyDown(e);
     }
 
-    // Panele tylko się chowają, więc po powrocie mają te same szerokości.
     private void ResizePreview(object sender, RoutedEventArgs e)
     {
+        ShowPanels();
+        Viewport.Focus(); // Klawisze mogły należeć do panelu, którego już nie widać.
+    }
+
+    /// <summary>
+    /// W dużym podglądzie nie ma innych paneli, a panel animacji znika też wtedy, gdy nie ma czego odtwarzać.
+    /// Panele tylko się chowają, więc po powrocie mają te same wielkości.
+    /// </summary>
+    private void ShowPanels()
+    {
         var isLarge = Enlarger.IsChecked == true;
-        foreach (var panel in new UIElement[] { PartsPanel, LeftSplitter, MiddleSplitter, PlayerPanel, RightSplitter, DetailsPanel })
+        var hasPlayer = !isLarge && (Model.Player.HasChoices || Model.Player.EmptyText.Length > 0);
+        foreach (var panel in new UIElement[] { PartsPanel, LeftSplitter, RightSplitter, DetailsPanel })
             panel.Visibility = isLarge ? Visibility.Collapsed : Visibility.Visible;
+        MiddleSplitter.Visibility = PlayerPanel.Visibility = hasPlayer ? Visibility.Visible : Visibility.Collapsed;
         Grid.SetColumn(Middle, isLarge ? 0 : 2);
         Grid.SetColumnSpan(Middle, isLarge ? 5 : 1);
-        Grid.SetRowSpan(Preview, isLarge ? 3 : 1);
-        Viewport.Focus(); // Klawisze mogły należeć do panelu, którego już nie widać.
+        Grid.SetRowSpan(Preview, hasPlayer ? 1 : 3);
     }
 
     private void SelectPart(object sender, RoutedPropertyChangedEventArgs<object> e)
@@ -87,18 +123,56 @@ public partial class ObjectView : UserControl, IResourceView
 
     private void ReleaseTimeline(object sender, DragCompletedEventArgs e) => Model.Player.IsHeld = false;
 
-    private void OpenEffect(object sender, RoutedEventArgs e) => Model.Open(Model.Player.Effect);
+    private void OpenEffect(object sender, RoutedEventArgs e) 
+    {
+        if (Model.Player.Effect is { } path)
+            Shell.Open(path);
+    }
 
     private void OpenChosen(object sender, RoutedEventArgs e)
     {
         if (Model.Chosen?.Path is { } path)
-            ((IResourceView)this).Show(path);
+            Shell.Open(path);
     }
 
     private void ShowChosenInAssets(object sender, RoutedEventArgs e)
     {
         if (Model.Chosen?.Path is { } path)
             Shell.Show(ViewIds.Assets, path);
+    }
+
+    private void OpenField(object sender, RoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is FieldRow { Target: { } file })
+            Shell.Open(file.Path);
+    }
+
+    private void CopyFields(object sender, RoutedEventArgs e) => CopyFields(row => $"{row.Name}\t{TextOf(row)}");
+
+    private void CopyValues(object sender, RoutedEventArgs e) => CopyFields(TextOf);
+
+    private static string TextOf(FieldRow row) => row.Note.Length == 0 ? row.Value : $"{row.Value} {row.Note}";
+
+    /// <summary>Kopiuje zaznaczone wiersze w takiej kolejności, w jakiej je widać.</summary>
+    private void CopyFields(Func<FieldRow, string> format)
+    {
+        var chosen = Fields.SelectedItems.Cast<FieldRow>().ToHashSet(ReferenceEqualityComparer.Instance);
+        if (chosen.Count > 0)
+            ClipboardText.Copy(this, string.Join(Environment.NewLine, Model.Fields.Where(chosen.Contains).Select(format)));
+    }
+
+    private void HandleFieldKeys(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.C || Keyboard.Modifiers != ModifierKeys.Control)
+            return;
+        CopyFields(sender, e);
+        e.Handled = true;
+    }
+
+    private void CopyPath(object sender, RoutedEventArgs e)
+    {
+        if (Model.Details is { } details)
+            ClipboardText.Copy(this, details.Path);
     }
 
     private void CloseChosen(object sender, RoutedEventArgs e) => Model.Choose(null);

@@ -25,6 +25,10 @@ internal static class ResourceText
         _ => "Inny plik",
     };
 
+    /// <summary>Czy plik ma co pokazać w widoku Obiekt.</summary>
+    public static bool IsViewable(ResourceFile file) => file.Extension is ".xdb" or ".dds" or ".txt" or ".lua"
+        || file.Kind is ResourceKind.Geometry or ResourceKind.Skeleton or ResourceKind.Animation or ResourceKind.Sound;
+
     /// <summary>Klucz ikony z Themes/Icons.xaml.</summary>
     public static string Icon(ResourceKind kind) => kind switch
     {
