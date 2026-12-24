@@ -34,6 +34,10 @@ public sealed class ModelViewport : FrameworkElement
         new FrameworkPropertyMetadata(true, FrameworkPropertyMetadataOptions.BindsTwoWayByDefault, (sender, _) => ((ModelViewport)sender).Redraw()));
     public static readonly DependencyProperty SharpTexturesProperty = DependencyProperty.Register(nameof(SharpTextures), typeof(bool), typeof(ModelViewport),
         new((sender, _) => ((ModelViewport)sender).Redraw()));
+    public static readonly DependencyProperty ShowsOutlinesProperty = DependencyProperty.Register(nameof(ShowsOutlines), typeof(bool), typeof(ModelViewport),
+        new((sender, _) => ((ModelViewport)sender).Redraw()));
+    public static readonly DependencyProperty IsGhostTurnProperty = DependencyProperty.Register(nameof(IsGhostTurn), typeof(bool), typeof(ModelViewport),
+        new((sender, _) => ((ModelViewport)sender).Redraw()));
     private static readonly DependencyPropertyKey ProblemKey = DependencyProperty.RegisterReadOnly(
         nameof(Problem), typeof(string), typeof(ModelViewport), new(""));
     public static readonly DependencyProperty ProblemProperty = ProblemKey.DependencyProperty;
@@ -65,6 +69,12 @@ public sealed class ModelViewport : FrameworkElement
 
     /// <summary>Czy tekstury widziane pod kątem mają być ostrzejsze niż w grze.</summary>
     public bool SharpTextures { get => (bool)GetValue(SharpTexturesProperty); set => SetValue(SharpTexturesProperty, value); }
+
+    /// <summary>Czy obiekty mają obrys.</summary>
+    public bool ShowsOutlines { get => (bool)GetValue(ShowsOutlinesProperty); set => SetValue(ShowsOutlinesProperty, value); }
+
+    /// <summary>Czy obraz ma barwy z tury ducha.</summary>
+    public bool IsGhostTurn { get => (bool)GetValue(IsGhostTurnProperty); set => SetValue(IsGhostTurnProperty, value); }
 
     /// <summary>Czy obraz idzie za kamerą nagraną w grze. Bez przejazdu kamery nic nie zmienia.</summary>
     public bool FollowsCamera { get => (bool)GetValue(FollowsCameraProperty); set => SetValue(FollowsCameraProperty, value); }
@@ -303,6 +313,8 @@ public sealed class ModelViewport : FrameworkElement
             Pose?.Seconds ?? (_isTicking ? (float)Stopwatch.GetElapsedTime(_start).TotalSeconds : 0))
         {
             SharpTextures = SharpTextures,
+            ShowsOutlines = ShowsOutlines,
+            IsGhostTurn = IsGhostTurn,
         };
         try
         {

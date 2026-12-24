@@ -99,8 +99,18 @@
             <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
               <ToggleButton x:Name="Enlarger" DockPanel.Dock="Right" Content="Duży podgląd" Margin="8,0,0,0" Checked="ResizePreview" Unchecked="ResizePreview"
                             ToolTip="Podgląd zajmuje miejsce pozostałych paneli. Tak samo działa klawisz F11, a Esc wraca do paneli." />
-              <CheckBox DockPanel.Dock="Right" Content="Ostrzejsze tekstury" IsChecked="{Binding SharpTextures}" VerticalAlignment="Center" Margin="12,0"
-                        ToolTip="Tekstury widziane pod kątem, na przykład grunt w oddali, się nie rozmywają. Gra ma to domyślnie wyłączone." />
+              <Button DockPanel.Dock="Right" Content="Widok" Click="OpenViewMenu" Margin="8,0,0,0" ToolTip="Obrysy, barwy i ostrość tekstur w podglądzie">
+                <Button.ContextMenu>
+                  <ContextMenu>
+                    <MenuItem Header="Obrysy obiektów" IsCheckable="True" IsChecked="{Binding ShowsOutlines}"
+                              ToolTip="Podświetla bohaterów w kolorze gracza, a na niebiesko to, z czym w grze da się coś zrobić. Ozdoby mapy zostają bez zmian." />
+                    <MenuItem Header="Barwy tury ducha" IsCheckable="True" IsChecked="{Binding IsGhostTurn}"
+                              ToolTip="Tak wygląda mapa w turze gracza, który gra duchem." />
+                    <MenuItem Header="Ostrzejsze tekstury" IsCheckable="True" IsChecked="{Binding SharpTextures}"
+                              ToolTip="Tekstury widziane pod kątem, na przykład grunt w oddali, się nie rozmywają. Gra ma to domyślnie wyłączone." />
+                  </ContextMenu>
+                </Button.ContextMenu>
+              </Button>
               <!-- W niskim oknie każdy wiersz pod podglądem odbiera mu miejsce, więc podpowiedź się nie łamie. -->
               <TextBlock Text="Lewy przycisk obraca, prawy przesuwa, kółko zbliża." TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                          Style="{DynamicResource Caption}" ToolTip="Lewy przycisk obraca, prawy przesuwa, kółko zbliża." />
@@ -113,7 +123,7 @@
             </ScrollViewer>
             <Grid>
               <views:ModelViewport x:Name="Viewport" Model="{Binding Model}" Pose="{Binding Player.Pose}" Light="{Binding Lighting.Light}" Renderer="{Binding Renderer}"
-                                   SharpTextures="{Binding SharpTextures, Mode=OneWay}"
+                                   SharpTextures="{Binding SharpTextures, Mode=OneWay}" ShowsOutlines="{Binding ShowsOutlines, Mode=OneWay}" IsGhostTurn="{Binding IsGhostTurn, Mode=OneWay}"
                                    Background="{DynamicResource FrameBackground}" AutomationProperties.Name="Model"
                                    FocusVisualStyle="{DynamicResource FocusFrameInside}" />
               <TextBlock Text="{Binding Problem, ElementName=Viewport}" Style="{StaticResource OptionalText}"

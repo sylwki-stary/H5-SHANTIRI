@@ -245,6 +245,8 @@ internal sealed unsafe class GraphicsDevice : IDisposable
 
     public void ClearDepth() => Clear(ClearOnlyDepth, 0);
 
+    public void ClearStencil() => Clear(ClearOnlyStencil, 0);
+
     private void Clear(int what, uint color) =>
         Check(((delegate* unmanaged[Stdcall]<nint, uint, void*, uint, uint, float, uint, int>)_device.Method(43))(
             _device.Pointer, 0, null, (uint)what, color, 1, 0), "czyszczenie obrazu");

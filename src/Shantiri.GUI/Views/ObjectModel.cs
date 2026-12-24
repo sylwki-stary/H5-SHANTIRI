@@ -360,6 +360,26 @@ internal sealed class ObjectModel : INotifyPropertyChanged
         }
     }
 
+    public bool ShowsOutlines
+    {
+        get;
+        set
+        {
+            field = value;
+            PropertyChanged?.Invoke(this, new(nameof(ShowsOutlines)));
+        }
+    }
+
+    public bool IsGhostTurn
+    {
+        get;
+        set
+        {
+            field = value;
+            PropertyChanged?.Invoke(this, new(nameof(IsGhostTurn)));
+        }
+    }
+
     /// <summary>Scena ma własny początek kamery, a pojedynczy model jest pokazywany w całości.</summary>
     public string ResetText => Model?.Scene is null ? "Pokaż cały model" : "Widok początkowy";
     public string ModelProblems => Model is null ? "" : string.Join('\n', Model.Problems);

@@ -20,7 +20,19 @@ public sealed record SceneContent(IReadOnlyList<SceneActor> Actors, IReadOnlyLis
 }
 
 /// <param name="Place">Miejsce modelu na scenie.</param>
-public sealed record PlacedModel(ModelContent Model, Matrix4x4 Place);
+public sealed record PlacedModel(ModelContent Model, Matrix4x4 Place)
+{
+    /// <summary>Kolor obrysu, gdy widok pokazuje obrysy, albo null, gdy obiekt go nie ma.</summary>
+    public Vector4? Outline { get; init; }
+}
+
+/// <summary>Kolory, którymi gra obrysowuje obiekty. Każda składowa jest od 0 do 1, a krycie zero oznacza samo rozjaśnienie.</summary>
+// H5-Render: docs/pseudocode/adventure-screen-code.md §6, VA 0058F850 (obiekty) i 0058F680 (bohater bez koloru gracza)
+public static class OutlineColors
+{
+    public static Vector4 Object { get; } = new(0.3f, 0.6f, 1, 0);
+    public static Vector4 NeutralHero { get; } = new(0.5f, 0.2f, 0.1f, 0.4f);
+}
 
 /// <param name="Animation">Ruch w pętli albo null, gdy model stoi.</param>
 public sealed record SceneActor(ModelContent Model, AnimationContent? Animation)
@@ -33,6 +45,9 @@ public sealed record SceneActor(ModelContent Model, AnimationContent? Animation)
 
     /// <summary>Droga, po której porusza się całe miejsce, albo null.</summary>
     public SceneRoute? Route { get; init; }
+
+    /// <summary>Kolor obrysu, gdy widok pokazuje obrysy, albo null, gdy obiekt go nie ma.</summary>
+    public Vector4? Outline { get; init; }
 }
 
 /// <summary>Ruch po prostej. Co pewien czas zaczyna się od nowa z następnego punktu listy.</summary>

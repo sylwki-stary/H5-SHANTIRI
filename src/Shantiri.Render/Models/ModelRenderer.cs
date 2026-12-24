@@ -83,6 +83,7 @@ public sealed class ModelRenderer : IModelRenderer
         private readonly ComObject _plain, _bump, _detail, _gloss, _mirror, _transparentMirror;
         private readonly ComObject _clouds, _sky, _layeredWater, _reflectingWater, _terrain;
         private readonly ComObject _lightmapped, _lightmappedDetail, _lightmappedGloss;
+        private readonly ComObject _outlineVertexShader, _outline;
         private readonly SpriteRenderer _sprites;
         private readonly ShadowMap _shadowMap;
         private readonly int _samples, _maxAnisotropy;
@@ -137,6 +138,8 @@ public sealed class ModelRenderer : IModelRenderer
                 _lightmapped = Share(_device.CreatePixelShader(source, "Lightmapped"));
                 _lightmappedDetail = Share(_device.CreatePixelShader(source, "LightmappedDetail"));
                 _lightmappedGloss = Share(_device.CreatePixelShader(source, "LightmappedGloss"));
+                _outlineVertexShader = Share(_device.CreateVertexShader(source, "OutlineVertex"));
+                _outline = Share(_device.CreatePixelShader(source, "Outline"));
                 _shadowMap = new(_device, source);
                 _sprites = new(_device, source);
             }
@@ -179,7 +182,7 @@ public sealed class ModelRenderer : IModelRenderer
             // Kopuła jedzie za kamerą, ale tylko w poziomie. H5-Render: docs/engine/14b-terrain-helpers.md §5, VA 00B24720
             PosedModel[] sky = view.Light.SkyDome is { } dome
                 ? [new(dome, Matrix4x4.CreateTranslation(ViewTransform.FindEye(view.Camera) * new Vector3(1, 1, 0)), new([], [.. dome.Parts.Select(_ => 1f)]))] : [];
-            var posed = Show(model, [new(model, Matrix4x4.Identity, view.Pose ?? still), .. view.Pose?.Models ?? [], .. sky]);
+            var posed = Show(model, [new(model, Matrix4x4.Identity, view.Pose ?? still) { Outline = OutlineColors.Object }, .. view.Pose?.Models ?? [], .. sky]);
             if (_canvas is null || _canvas.Width != width || _canvas.Height != height)
             {
                 _canvas?.Dispose();
@@ -202,7 +205,8 @@ public sealed class ModelRenderer : IModelRenderer
                 foreach (var buffers in trailBuffers)
                     buffers.Dispose();
             }
-            return _device.Read(_canvas.Target, _canvas.Resolved, _canvas.Readable, width, height);
+            var image = _device.Read(_canvas.Target, _canvas.Resolved, _canvas.Readable, width, height);
+            return view.IsGhostTurn ? GhostTint.Apply(image) : image;
         }
 
         /// <param name="moving">Ile ostatnich części mogło się zmienić od poprzedniego obrazu.</param>
@@ -268,6 +272,8 @@ public sealed class ModelRenderer : IModelRenderer
             _device.Begin(canvas.Target, canvas.Depth, new(view.Background, 1));
             var straight = ViewTransform.Create(view.Camera, center, size, (float)canvas.Width / canvas.Height);
             DrawScene(parts, drops, view, straight, isReflection: false);
+            if (view.ShowsOutlines)
+                DrawOutlines([.. parts.Where(part => part.Outline is not null && straight.Sees(part.Center, part.Half + new Vector3(Margin)))], model.Scene is null ? 0.03f : 0.1f, view.Seconds);
             if (view.Light.SunFlares is { } flares && _glare.Update(flares, straight, parts, view.Seconds) is { } quads)
                 _sprites.DrawFlares(quads);
             _device.End();
@@ -336,6 +342,56 @@ public sealed class ModelRenderer : IModelRenderer
             _sprites.DrawRest();
 
             void UseModelShader() => _device.SetVertexDeclaration(_declaration);
+        }
+
+        // Najpierw wszystkie obiekty zaznaczają w szablonie swój kształt, a potem powłoki kładą kolor tylko poza nim.
+        // H5-Render: docs/engine/13a-effect-functions.md, VA 008F71B0; grubość: ui_combat_hilight_radius i ui_adventure_hilight_radius
+        // Dwa założenia, bo badania tego nie rozstrzygają: obrys widać także zza przeszkód, a powłoka barwi każdy punkt tylko raz.
+        private void DrawOutlines(PlacedPart[] parts, float step, float seconds)
+        {
+            const int one = 2, inverseSourceAlpha = 6, always = 8, greater = 5, keep = 1, replace = 3, bodyMark = 255;
+            const float strength = 0.08f;
+            parts = Array.FindAll(parts, part => part.Opacity > 0 && part.Content.Material is { Kind: not MaterialKind.Sky, Alpha: MaterialAlpha.Opaque or MaterialAlpha.Test or MaterialAlpha.Transparent });
+            if (parts.Length == 0)
+                return;
+            _device.ClearStencil();
+            _device.SetVertexDeclaration(_declaration);
+            _device.SetVertexShader(_outlineVertexShader);
+            _device.SetPixelShader(_outline);
+            _device.Set(RenderState.DepthCompare, always);
+            _device.Set(RenderState.DepthWrite, 0);
+            _device.Set(RenderState.AlphaTest, 0);
+            _device.Set(RenderState.Blend, 1);
+            _device.Set(RenderState.SourceBlend, one);
+            _device.Set(RenderState.TargetBlend, inverseSourceAlpha);
+            _device.Set(RenderState.StencilTest, 1);
+            _device.Set(RenderState.StencilPass, replace);
+            _device.Set(RenderState.StencilCompare, always);
+            _device.Set(RenderState.ColorWrite, 0);
+            Draw(bodyMark, 0);
+            _device.Set(RenderState.StencilCompare, greater);
+            _device.Set(RenderState.ColorWrite, 15);
+            for (var shell = 2; shell < 10; shell++)
+                Draw(shell, shell * step);
+            _device.Set(RenderState.StencilPass, keep);
+            _device.Set(RenderState.StencilTest, 0);
+
+            void Draw(int mark, float shift)
+            {
+                _device.Set(RenderState.StencilReference, mark);
+                _device.SetVertexConstants(55, new Vector4(shift));
+                foreach (var part in parts)
+                {
+                    var material = part.Content.Material;
+                    _device.Set(RenderState.Cull, material.IsTwoSided ? 1 : 2);
+                    _device.SetPixelConstants(0, part.Outline!.Value * strength);
+                    _device.SetVertexConstants(49, new Vector4(0, material.Zoom, 0, 0));
+                    SetTexture(0, ShadowMap.HasHoles(material) ? material.Texture : null, _white);
+                    SetMotion(material, seconds);
+                    SetPlace(part, seconds);
+                    part.Buffers.Draw();
+                }
+            }
         }
 
         // Na mapie jest mnóstwo ognisk i dymów, a widać naraz kilka. Deszcz i śnieg jadą za kamerą, więc zostają.
@@ -504,11 +560,11 @@ public sealed class ModelRenderer : IModelRenderer
                 copy.IsTaken = false;
 
             var result = new List<PlacedPart>();
-            foreach (var (model, place, pose) in scene)
+            foreach (var item in scene)
             {
-                var parts = FindCopy(model, pose.Bones).Parts;
+                var parts = FindCopy(item.Model, item.Pose.Bones).Parts;
                 for (var i = 0; i < parts.Length; i++)
-                    result.Add(new(model.Parts[i], parts[i], place, pose.Opacity[i]));
+                    result.Add(new(item.Model.Parts[i], parts[i], item.Place, item.Pose.Opacity[i], item.Outline));
             }
             return result;
         }
@@ -541,7 +597,7 @@ public sealed class ModelRenderer : IModelRenderer
             {
                 var (model, parts) = ((ModelContent)group.Key!, Load((ModelContent)group.Key!).Parts);
                 for (var i = 0; i < parts.Length; i++)
-                    props.AddRange(group.Select(prop => new PlacedPart(model.Parts[i], parts[i], prop.Place, 1)));
+                    props.AddRange(group.Select(prop => new PlacedPart(model.Parts[i], parts[i], prop.Place, 1, prop.Outline)));
             }
             _props = [.. props];
             foreach (var part in props)

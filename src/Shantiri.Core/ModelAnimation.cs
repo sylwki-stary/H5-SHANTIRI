@@ -62,7 +62,11 @@ public sealed record ModelPose(Matrix4x4[] Bones, float[] Opacity)
 }
 
 /// <param name="Place">Miejsce modelu na scenie.</param>
-public sealed record PosedModel(ModelContent Model, Matrix4x4 Place, ModelPose Pose);
+public sealed record PosedModel(ModelContent Model, Matrix4x4 Place, ModelPose Pose)
+{
+    /// <summary>Kolor obrysu, gdy widok pokazuje obrysy, albo null, gdy obiekt go nie ma.</summary>
+    public Vector4? Outline { get; init; }
+}
 
 /// <summary>Liczy pozy. Implementuje go moduł Animation. Można go wołać z dowolnego wątku.</summary>
 public interface IAnimator

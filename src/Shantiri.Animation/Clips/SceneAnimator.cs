@@ -17,7 +17,7 @@ internal static class SceneAnimator
         {
             if (!poses.TryGetValue((actor.Model, actor.Animation, actor.Delay), out var found))
                 poses.Add((actor.Model, actor.Animation, actor.Delay), found = GetPose(actor, seconds - actor.Delay, animator));
-            return new PosedModel(actor.Model, actor.Route is { } route ? actor.Place * Matrix4x4.CreateTranslation(route.Find(seconds)) : actor.Place, found);
+            return new PosedModel(actor.Model, actor.Route is { } route ? actor.Place * Matrix4x4.CreateTranslation(route.Find(seconds)) : actor.Place, found) { Outline = actor.Outline };
         })];
         return pose with
         {

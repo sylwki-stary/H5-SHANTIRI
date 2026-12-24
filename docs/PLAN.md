@@ -23,8 +23,9 @@ Kolejność ustalił właściciel 23 grudnia 2026. Każdy etap zaczyna się na j
 | 6e. Wybór wyglądu | kolory graczy, rozbudowa miasta, poziomy budynków, stany i właściciel obiektu, ostrzejsze tekstury na życzenie | każdy wygląd zapisany w plikach obiektu da się wybrać w podglądzie |
 
 24 grudnia 2026 właściciel przesunął etapy 6a i 6b przed 5b.
+| 6f. Obrysy i tura ducha | obrys bohaterów w kolorze gracza i obiektów, z którymi można coś zrobić, oraz barwy tury ducha | oba widoki włącza się w menu „Widok” pod podglądem |
 
-Podgląd nie pokazuje jeszcze: dźwięku, mgły wojny, śladów za bohaterem, podświetlenia jednostek, zmierzchu i przezroczystości obiektów, które zasłaniają widok. To części rozgrywki, a nie wyglądu plików. Pola `ColorTexture` mgły badania nie opisują.
+Podgląd nie pokazuje jeszcze: dźwięku, mgły wojny, śladów za bohaterem i przezroczystości obiektów, które zasłaniają widok. To części rozgrywki, a nie wyglądu plików. Pola `ColorTexture` mgły badania nie opisują.
 
 ## Ustalenia
 

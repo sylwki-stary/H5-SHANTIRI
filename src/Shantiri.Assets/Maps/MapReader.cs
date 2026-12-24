@@ -22,6 +22,7 @@ internal sealed class MapReader(ResourceLibrary library)
     private readonly ModelReader _models = new(library, isOnMap: true);
     private readonly HashSet<string> _problems = [];
     private readonly HashSet<string> _missingObjects = [];
+    private Vector4[]? _playerColors;
 
     /// <summary>Pusta animacja, dzięki której zegar mapy idzie. Ruch mają same obiekty.</summary>
     public static AnimationContent Animation { get; } = new(new("", Duration, 0, [], [], []), 1, 0, []);
@@ -61,9 +62,9 @@ internal sealed class MapReader(ResourceLibrary library)
         foreach (var item in objects)
         {
             if (item.Look.Model is { } model && item.Look.Motion is null)
-                props.Add(new(model, item.Place));
+                props.Add(new(model, item.Place) { Outline = item.Outline });
             else if (item.Look.Model is { } moving)
-                actors.Add(new(moving, item.Look.Motion) { Place = item.Place });
+                actors.Add(new(moving, item.Look.Motion) { Place = item.Place, Outline = item.Outline });
             if (item.Look.Effect is { } effect)
                 actors.Add(effect with { Place = item.Place });
         }
@@ -94,7 +95,26 @@ internal sealed class MapReader(ResourceLibrary library)
 
     /// <param name="Turn">Obrót w radianach.</param>
     /// <param name="Holes">Pola, na których grunt rysuje sam obiekt.</param>
-    private sealed record MapObject(MapLook Look, Matrix4x4 Place, float Turn, IReadOnlyList<(int X, int Y)> Holes, IReadOnlyList<PointLight> Lights);
+    private sealed record MapObject(MapLook Look, Matrix4x4 Place, float Turn, IReadOnlyList<(int X, int Y)> Holes, IReadOnlyList<PointLight> Lights)
+    {
+        public Vector4? Outline { get; init; }
+    }
+
+    // Kolejne wiersze tabeli to gracz neutralny, a po nim gracze od pierwszego. Założenie: obrys mają wszystkie obiekty poza ozdobami,
+    // bo badania mówią tylko o obiektach interaktywnych. H5-Render: docs/pseudocode/adventure-screen-code.md §6, VA 0058F680 i 0058F850
+    private Vector4? FindOutline(ResourceObject source, ResourceObject shared)
+    {
+        if (shared.Type == "AdvMapStaticShared")
+            return null;
+        if (shared.Type != "AdvMapHeroShared")
+            return OutlineColors.Object;
+        _playerColors ??= library.Files.FirstOrDefault(file => file.Name == "PlayerColourSchemes.xdb") is { } table && SceneReader.TryRead(() => library.ReadObject(table)) is { } found
+            ? [.. found.Items("objects").Select(row => SceneReader.Part(row, "obj") is { } look && SceneReader.Part(look, "Color") is { } color
+                ? new Vector4(Number(color, "x"), Number(color, "y"), Number(color, "z"), Number(color, "w")) : default)] : [];
+        return _playerColors.ElementAtOrDefault(ObjectLook.FindOwner(source)) is var own && own.LengthSquared() >= 0.001f ? own : OutlineColors.NeutralHero;
+
+        static float Number(ResourceField color, string name) => FieldValues.ToNumber(SceneReader.Part(color, name));
+    }
 
     private List<MapObject> ReadObjects(ResourceObject source, Terrain terrain, MapLooks looks, int floor)
     {
@@ -116,7 +136,7 @@ internal sealed class MapReader(ResourceLibrary library)
             if (shared is null || look is null)
                 _missingObjects.Add(SceneReader.FileOf(sharedField));
             else
-                result.Add(Place(item, shared, look, terrain));
+                result.Add(Place(item, shared, look, terrain) with { Outline = FindOutline(item, shared) });
         }
         return result;
     }

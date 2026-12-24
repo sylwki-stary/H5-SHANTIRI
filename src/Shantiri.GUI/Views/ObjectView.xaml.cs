@@ -36,6 +36,12 @@ public partial class ObjectView : UserControl, IResourceView
         Dispatcher.InvokeAsync(() => Parts.Focus(), DispatcherPriority.Input);
     }
 
+    private void OpenViewMenu(object sender, RoutedEventArgs e)
+    {
+        var button = (Button)sender;
+        (button.ContextMenu.PlacementTarget, button.ContextMenu.Placement, button.ContextMenu.IsOpen) = (button, PlacementMode.Top, true);
+    }
+
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
         var isLarge = Enlarger.IsChecked == true;

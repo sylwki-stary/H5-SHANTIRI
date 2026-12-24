@@ -234,6 +234,12 @@ public sealed record ModelView(SceneLight Light, SceneCamera Camera, int Width, 
 {
     /// <summary>Tekstury widziane pod kątem, na przykład grunt w oddali, zostają ostre.</summary>
     public bool SharpTextures { get; init; }
+
+    /// <summary>Obiekty, z którymi w grze da się coś zrobić, i bohaterowie mają obrys. Pojedynczy model ma go zawsze.</summary>
+    public bool ShowsOutlines { get; init; }
+
+    /// <summary>Obraz ma barwy z tury ducha.</summary>
+    public bool IsGhostTurn { get; init; }
 }
 
 /// <summary>Rysuje modele. Implementuje go moduł Render. Można go wołać z dowolnego wątku.</summary>
