@@ -3,6 +3,12 @@ using Shantiri.Core;
 
 namespace Shantiri.Assets.Maps;
 
+/// <param name="Center">Środek paska fali.</param>
+/// <param name="ToLand">Kierunek w stronę lądu.</param>
+/// <param name="Phase">W jakiej części okresu fala jest na początku, od 0 do 1.</param>
+/// <param name="IsSecondKind">Który z dwóch rozbryzgów tu pasuje.</param>
+internal sealed record Shore(Vector2 Center, Vector2 ToLand, float Phase, bool IsSecondKind);
+
 /// <summary>
 /// Przybój: paski fal tam, gdzie głębokie morze styka się z lądem w obrębie jednego pola. Pasek nie ma jeszcze miejsca fali,
 /// bo zmienia się ono z czasem i liczy je dopiero karta.
@@ -10,7 +16,7 @@ namespace Shantiri.Assets.Maps;
 // H5-Render: docs/pseudocode/crags-shore.md §5, VA 00C15BC0 i 00C15E60
 internal static class Surf
 {
-    private const float Height = 1.55f;
+    public const float Height = 1.55f;
 
     // Pasek zanika na końcach.
     private static readonly byte[] Alphas = [92, 222, 255, 222, 92];
@@ -18,14 +24,14 @@ internal static class Surf
     // O ile bliżej lądu sięga każdy punkt paska: prosty brzeg, woda w jednym rogu, ląd w jednym rogu.
     private static readonly float[][] Bends = [[0, 0, 0, 0, 0], [0.75f, 0.15f, -0.25f, 0.15f, 0.75f], [-0.75f, -0.15f, 0.25f, -0.15f, -0.75f]];
 
-    public static (MeshVertex[] Vertices, int[] Indices) Create(Terrain terrain)
+    public static (MeshVertex[] Vertices, int[] Indices, IReadOnlyList<Shore> Shores) Create(Terrain terrain)
     {
-        var (vertices, indices) = (new List<MeshVertex>(), new List<int>());
+        var (vertices, indices, shores) = (new List<MeshVertex>(), new List<int>(), new List<Shore>());
         for (var y = 0; y < terrain.Height; y++)
             for (var x = 0; x < terrain.Width; x++)
                 if (FindShore(terrain, x, y) is var (kind, center, toLand))
-                    AddStrip(vertices, indices, new Vector2(x, y) * 2 + center * 2, toLand, Bends[kind]);
-        return ([.. vertices], [.. indices]);
+                    shores.Add(AddStrip(vertices, indices, new Vector2(x, y) * 2 + center * 2, toLand, Bends[kind]));
+        return ([.. vertices], [.. indices], shores);
     }
 
     private static (int Kind, Vector2 Center, Vector2 ToLand)? FindShore(Terrain terrain, int x, int y)
@@ -58,7 +64,7 @@ internal static class Surf
     }
 
     // Liczby losowe wynikają tu z miejsca, żeby obraz był za każdym razem taki sam.
-    private static void AddStrip(List<MeshVertex> vertices, List<int> indices, Vector2 center, Vector2 toLand, float[] bends)
+    private static Shore AddStrip(List<MeshVertex> vertices, List<int> indices, Vector2 center, Vector2 toLand, float[] bends)
     {
         var random = new Random((int)(center.X * 2) * 7919 + (int)(center.Y * 2));
         var along = new Vector2(toLand.Y, -toLand.X);
@@ -79,5 +85,6 @@ internal static class Surf
         }
         for (var i = first; i < first + 8; i += 2)
             indices.AddRange([i + 2, i + 3, i, i + 1, i, i + 3]);
+        return new(center, toLand, phase, random.Next(2) == 1);
     }
 }

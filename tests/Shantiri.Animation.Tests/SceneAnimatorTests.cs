@@ -58,6 +58,39 @@ public sealed class SceneAnimatorTests
         Assert.Equal((new Vector3(10, 2, 0), 6), (pose.Lights[1].Position, pose.Lights[1].Radius));
     }
 
+    [Fact]
+    public void Actors_may_start_later_and_travel()
+    {
+        var actor = new ModelContent("actor", [new(new([], [], []), new())], default, default, []) { Skeleton = CreateSkeleton("Root") };
+        var walk = new AnimationContent(CreateClip("Root", new(4, 0, 0)), 1, 0, []);
+        // Odcinek trwa 2 sekundy. Na początku sceny minęła już jedna.
+        var route = new SceneRoute([new(100, 0, 0), new(200, 0, 0)], new(0, 3, 0), 2, 1);
+        SceneActor[] actors = [new(actor, walk) { Delay = 0.5f }, new(actor, walk) { Route = route }];
+        var scene = new ModelContent("scene", [], default, default, []) { Scene = new(actors, [], new(default, 10, 0, 0, 40), null) };
+        var animation = new AnimationContent(new("", 0, 0, [], [], []), 1, 0, []);
+
+        var pose = new ClipAnimator().GetPose(scene, animation, 1.5f, 1.5f);
+
+        Assert.Equal([2, 3], pose.Models.Select(model => MathF.Round(model.Pose.Bones[0].Translation.X, 3)));
+        Assert.Equal([default, new(200, 1.5f, 0)], pose.Models.Select(model => model.Place.Translation));
+        Assert.Equal([new(100, 3, 0), new(200, 0, 0), new(100, 0, 0)], new[] { 0f, 1, 3 }.Select(route.Find));
+    }
+
+    [Fact]
+    public void Camera_leans_with_its_bone()
+    {
+        var camera = new SceneCamera(default, 10, 0, 0, 40);
+        // Obrót o 30 stopni wokół osi patrzenia Y opuszcza prawą stronę.
+        var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 6);
+        var clip = new ClipContent("", 2, 0.1f, [new("camera", Empty, new(1, [0, 2], [turn.X, turn.Y, turn.Z, turn.W, turn.X, turn.Y, turn.Z, turn.W]), Empty)], [], []);
+        var flight = new CameraFlight(CreateSkeleton("camera"), clip, 0, 1, camera);
+
+        var view = SceneAnimator.GetCamera(flight, 0.5f);
+
+        Assert.True(Vector3.Transform(Vector3.UnitX, turn).Z < 0);
+        Assert.Equal((0, 0, 30), (MathF.Round(view.Yaw, 2), MathF.Round(view.Pitch, 2), MathF.Round(view.Roll, 2)));
+    }
+
     private sealed class FixedAnimator(ModelPose pose) : IAnimator
     {
         public int Calls { get; private set; }

@@ -190,6 +190,15 @@ public sealed record SceneLight(string Name, Vector3 Light, Vector3 Ambient, Vec
     /// <summary>Kopuła nieba, która jedzie za kamerą. Widać ją tylko w scenie.</summary>
     public ModelContent? SkyDome { get; init; }
 
+    /// <summary>Odblaski słońca na ekranie albo null. Widać je tylko w scenie.</summary>
+    public SunFlares? SunFlares { get; init; }
+
+    /// <summary>Obraz cieni, które rzucają chmury, albo null. Widać je tylko w scenie.</summary>
+    public ModelTexture? Clouds { get; init; }
+
+    /// <summary>Cztery obrazki kropel deszczu, który pada wokół kamery. Puste, gdy nie pada. Widać go tylko w scenie.</summary>
+    public IReadOnlyList<EffectPicture?> Rain { get; init; } = [];
+
     /// <summary>Czego nie udało się odczytać. Puste, gdy wszystko jest.</summary>
     public string Problem { get; init; } = "";
 
@@ -198,11 +207,25 @@ public sealed record SceneLight(string Name, Vector3 Light, Vector3 Ambient, Vec
         new(0.156863f, 0.156863f, 0.207843f), new(0.145098f, 0.180392f, 0.270588f), Vector3.One, 35, 40);
 }
 
+/// <summary>Odblaski na linii od słońca przez środek ekranu. Gasną, gdy coś zasłoni słońce.</summary>
+/// <param name="Pitch">Odchylenie promieni od pionu, w stopniach. Może być inne niż w świetle sceny.</param>
+/// <param name="OverBright">Rozbłysk całego ekranu, najsilniejszy ze słońcem na środku, albo null.</param>
+public sealed record SunFlares(float Pitch, float Yaw, IReadOnlyList<SunFlare> Flares, ModelTexture? OverBright);
+
+/// <param name="Distance">Miejsce na linii: 1 na słońcu, 0 na środku ekranu, a -1 po drugiej stronie.</param>
+/// <param name="Scale">O ile rośnie na środku ekranu. Zero oznacza stałą wielkość.</param>
+/// <param name="Fades">Blednie w stronę brzegu ekranu.</param>
+public sealed record SunFlare(ModelTexture Texture, float Distance, float Scale, bool Fades);
+
 /// <summary>Kamera, która krąży wokół punktu. Oś Z świata jest pionowa.</summary>
 /// <param name="Yaw">Obrót wokół osi pionowej, w stopniach. Przy zerze kamera patrzy wzdłuż osi Y.</param>
 /// <param name="Pitch">Pochylenie w stopniach, ujemne w dół.</param>
 /// <param name="FieldOfView">Kąt widzenia w pionie, w stopniach.</param>
-public sealed record SceneCamera(Vector3 Target, float Distance, float Yaw, float Pitch, float FieldOfView);
+public sealed record SceneCamera(Vector3 Target, float Distance, float Yaw, float Pitch, float FieldOfView)
+{
+    /// <summary>Przechył na bok w stopniach, dodatni opuszcza prawą stronę. Ma go tylko kamera z nagranego przejazdu.</summary>
+    public float Roll { get; init; }
+}
 
 /// <param name="Background">Kolor tła, każda składowa od 0 do 1.</param>
 /// <param name="Pose">Poza modelu albo null, gdy ma stać tak, jak zapisano go w siatce.</param>

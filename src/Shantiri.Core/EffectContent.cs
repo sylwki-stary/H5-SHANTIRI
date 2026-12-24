@@ -43,6 +43,20 @@ public sealed record ParticleEmitter(EffectPlace Place, EffectTiming Timing, Par
 {
     /// <summary>Co ile jednostek nagranie powtarza się w poziomie i wypełnia okolicę kamery, jak deszcz i śnieg. Zero oznacza jedno miejsce.</summary>
     public Vector2 WrapSize { get; init; }
+
+    public ParticleShadow Shadow { get; init; }
+}
+
+/// <summary>Cień cząsteczek. W plikach gry mają go korony niektórych drzew.</summary>
+public enum ParticleShadow
+{
+    None,
+
+    /// <summary>Kształt z obrazka, tak jak nieruchome liście.</summary>
+    Shape,
+
+    /// <summary>Pełny kwadrat, bo tak gra traktuje wszystko, co się rusza.</summary>
+    Square,
 }
 
 /// <param name="Texture">Obrazek z przezroczystym brzegiem.</param>
@@ -91,6 +105,8 @@ public readonly record struct ParticleSprite(EffectPicture Picture, Vector3 Posi
 {
     /// <summary>Obszar, w którym cząsteczka powtarza się wokół kamery, albo null.</summary>
     public ParticleArea? Area { get; init; }
+
+    public ParticleShadow Shadow { get; init; }
 }
 
 /// <param name="Size">Bok komórki, po której cząsteczka się powtarza.</param>

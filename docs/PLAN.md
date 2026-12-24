@@ -18,8 +18,11 @@ Kolejność ustalił właściciel 23 grudnia 2026. Każdy etap zaczyna się na j
 | 5c. Modele w efektach | podgląd modeli, które są częścią efektu, i odtwarzanie efektu bez postaci | dołożony model widać w podglądzie, a po 5b także w grze |
 | 6a. Sceny | menu główne, miasta i areny w całości, z mgłą, kopułą nieba, lightmapami i kamerą z gry | scenę menu głównego widać w podglądzie i można ją obracać |
 | 6b. Teren i mapy | teren przygody i całe mapy z obiektami | mapę z gry widać w podglądzie 3D |
+| 6c. Dopracowanie renderu | odblaski słońca, cienie chmur, deszcz, pogoda, rozbryzgi, piana, ptaki i cienie koron drzew | podgląd pokazuje wszystko, co opisują badania obrazu, poza listą pod tabelą |
 
-24 grudnia 2026 właściciel przesunął etapy 6a i 6b przed 5b. Na później zostają cienie chmur, pogoda, rozbłyski słońca oraz bryzgi i piana na morzu.
+24 grudnia 2026 właściciel przesunął etapy 6a i 6b przed 5b.
+
+Podgląd nie pokazuje jeszcze: dźwięku, mgły wojny, śladów za bohaterem, podświetlenia jednostek, zmierzchu i przezroczystości obiektów, które zasłaniają widok. To części rozgrywki, a nie wyglądu plików. Pola `ColorTexture` mgły badania nie opisują.
 
 ## Ustalenia
 

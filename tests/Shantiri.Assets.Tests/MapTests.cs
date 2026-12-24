@@ -145,6 +145,74 @@ public sealed class MapTests : IDisposable
     }
 
     [Fact]
+    public void Object_with_an_empty_model_is_shown_by_its_effect()
+    {
+        AddMaterials();
+        AddEffect("effect.xdb");
+        AddText("empty.xdb", "<Model><Geometry href=\"/nothing.xdb#xpointer(/Geometry)\"/></Model>");
+        AddText("nothing.xdb", "<Geometry><NumMeshes>0</NumMeshes></Geometry>");
+        const string effect = "<Effect href=\"/effect.xdb#xpointer(/Effect)\"/>";
+        AddText("fire.xdb", $"<AdvMapStaticShared><Model href=\"/empty.xdb#xpointer(/Model)\"/>{effect}</AdvMapStaticShared>");
+        AddText("point.xdb", "<AdvMapStaticShared><Model href=\"/empty.xdb#xpointer(/Model)\"/></AdvMapStaticShared>");
+        AddText("broken.xdb", $"<AdvMapStaticShared><Model href=\"/brak.xdb#xpointer(/Model)\"/>{effect}</AdvMapStaticShared>");
+        AddMap(Fill((_, _) => 16), Object(1, "fire", "<x>1</x><y>2</y><z>0</z>") + Object(2, "point", "<x>2</x><y>2</y><z>0</z>") + Object(3, "broken", "<x>0</x><y>0</y><z>0</z>"));
+
+        var model = Read();
+
+        Assert.Equal(["Obiekt pokazuje sam efekt, bo nie odczytano modelu: brak.xdb."], model.Problems);
+        Assert.Equal([new(3, 5, 2), new(1, 1, 2)], model.Scene!.Actors.Select(actor => actor.Place.Translation));
+        Assert.All(model.Scene.Actors, actor => Assert.Single(actor.Animation!.Effect!.Lights));
+        Assert.Single(model.Scene.Props); // sam teren
+    }
+
+    [Fact]
+    public void Sea_has_splashes_and_foam_and_weather_stands_over_the_map()
+    {
+        AddMaterials();
+        foreach (var name in new[] { "Surf01", "Surf02", "Foam" })
+            AddEffect($"Effects/_(Effect)/Environment/Water/{name}.xdb");
+        AddEffect("effect.xdb");
+        AddText("weather.xdb", "<Weather><Effect href=\"/effect.xdb#xpointer(/Effect)\"/><Height>12</Height></Weather>");
+        // Brzeg wzdłuż osi X. Woda ma 15 narożników i 10 pionowych par, a z małej wody piana nie powstaje.
+        AddMap(Fill((_, y) => y < 2 ? 16 : 0), "", more: "<Weather><Item href=\"/weather.xdb#xpointer(/Weather)\"/><Item/></Weather>");
+        var coast = Read().Scene!.Actors;
+        AddMap(Fill((_, _) => 0), "");
+        var sea = Read().Scene!.Actors;
+
+        Assert.Equal(5, coast.Count);
+        Assert.Equal(new(0, 0, 12), coast[0].Place.Translation);
+        Assert.Equal([1, 3, 5, 7], coast.Skip(1).Select(actor => actor.Place.Translation.X));
+        Assert.All(coast.Skip(1), actor =>
+        {
+            Assert.InRange(actor.Delay, 0, 9);
+            // Oś X rozbryzgu patrzy od lądu.
+            Assert.InRange(Vector3.Distance(Vector3.UnitY, Vector3.TransformNormal(Vector3.UnitX, actor.Place)), 0, 0.001f);
+        });
+        var foam = Assert.Single(sea); // 20 par, a brzegu nie ma
+        Assert.Equal((foam.Delay, 3f), (-foam.Route!.Offset, foam.Route.Period));
+        Assert.All(foam.Route.Starts, start => Assert.Equal((0, 0, 1.5f), (start.X % 2, start.Y % 2, start.Z)));
+    }
+
+    [Fact]
+    public void Birds_fly_across_the_map()
+    {
+        AddMaterials();
+        ModelTests.AddTriangle(_game);
+        AddText("model.xdb", "<Model><Geometry href=\"/geometry.xdb#xpointer(/Geometry)\"/></Model>");
+        AddText("birds.xdb", "<Birds><Model href=\"/model.xdb#xpointer(/Model)\"/><AnimSet href=\"/set.xdb#xpointer(/AnimSet)\"/><Speed>4</Speed><Height>30</Height></Birds>");
+        AddText("set.xdb", "<AnimSet><animations><Item><Kind>idle00</Kind><Anim href=\"/effect.xdb#xpointer(/Effect)\"/></Item></animations></AnimSet>");
+        AddEffect("effect.xdb");
+        AddMap(Fill((_, _) => 16), "", more: "<Birds href=\"/birds.xdb#xpointer(/Birds)\"/><BirdsAmount>130</BirdsAmount>");
+
+        var birds = Read().Scene!.Actors;
+
+        Assert.Equal(2, birds.Count); // 16 pól · 130 / 100 / 10
+        // Ptak leci wzdłuż osi X i przelatuje 8 jednostek mapy w 2 sekundy.
+        Assert.All(birds, bird => Assert.Equal((new Vector3(4, 0, 0), 2f), (bird.Route!.Velocity, bird.Route.Period)));
+        Assert.All(birds, bird => Assert.All(bird.Route!.Starts, start => Assert.True(start is { X: 0, Y: >= 0 and <= 8, Z: 30 })));
+    }
+
+    [Fact]
     public void Map_with_two_floors_shows_the_chosen_one()
     {
         AddMaterials();
@@ -196,6 +264,16 @@ public sealed class MapTests : IDisposable
         var file = library.GetFile("Maps/map.xdb")!;
         return library.ReadModel(file, library.ReadObject(file), underground)!;
     }
+
+    /// <summary>Efekt z jednym światłem.</summary>
+    private void AddEffect(string path)
+    {
+        AddText("light.xdb", "<AnimLight><uid>00000000-0000-0000-0000-000000000004</uid></AnimLight>");
+        _game.AddLoose("bin/Lights/00000000-0000-0000-0000-000000000004", EffectTests.CreateLight());
+        AddText(path, "<Effect><Lights><Item href=\"#n:inline(LightInstance)\" id=\"c\"><LightInstance><Light href=\"/light.xdb#xpointer(/AnimLight)\"/></LightInstance></Item></Lights></Effect>");
+    }
+
+    private void AddMap(byte[] levels, string objects, string more) => AddMap(levels, $"{objects}</objects>{more}<objects>");
 
     private void AddMap(byte[] levels, string objects, Func<int, int, float>? height = null, params (string Tile, Func<int, int, int> Weight)[] layers)
     {

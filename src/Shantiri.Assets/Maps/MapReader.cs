@@ -48,7 +48,8 @@ internal sealed class MapReader(ResourceLibrary library)
 
         var mesher = new GroundMesher(terrain, ReadLayers(terrain));
         TerrainTiles.Add(mesher, terrain, ReadWater(source.Flag("ReflectiveWater") ? MirrorMaterial : SeaMaterial, "morza"));
-        if (Surf.Create(terrain) is { Vertices.Length: > 0 } surf && ReadWater(SurfMaterial, "przyboju") is { } wave)
+        var surf = Surf.Create(terrain);
+        if (surf.Vertices.Length > 0 && ReadWater(SurfMaterial, "przyboju") is { } wave)
             mesher.Add(surf.Vertices, surf.Indices, wave);
         new Crags(terrain, ReadModel, ReadCustomWalls(underground)).Add(mesher);
         foreach (var item in objects)
@@ -67,8 +68,10 @@ internal sealed class MapReader(ResourceLibrary library)
                 actors.Add(effect with { Place = item.Place });
         }
 
+        actors.AddRange(new MapLife(library, looks, terrain).Create(source, surf.Shores));
+
         var (min, max) = (ground.Min, ground.Max);
-        foreach (var (model, place) in props.Skip(1).Concat(actors.Where(actor => actor.Model.Parts.Count > 0).Select(actor => new PlacedModel(actor.Model, actor.Place))))
+        foreach (var (model, place) in props.Skip(1).Concat(actors.Where(actor => actor.Model.Parts.Count > 0 && actor.Route is null).Select(actor => new PlacedModel(actor.Model, actor.Place))))
         {
             var center = Vector3.Transform((model.Min + model.Max) / 2, place);
             var reach = new Vector3(Vector3.TransformNormal(model.Max - model.Min, place).Length() / 2);

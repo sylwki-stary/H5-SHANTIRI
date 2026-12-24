@@ -34,11 +34,13 @@ internal sealed class SceneReader(ResourceLibrary library)
         var actors = new List<SceneActor>();
         foreach (var (field, animations) in FindModels(source))
         {
-            if (TryRead(() => library.ReadObject(field) is { } found ? models.Read(FileOf(field), found) : null) is not { } model)
+            if (TryRead(() => library.ReadObject(field) is { } found ? models.Read(FileOf(field), found, allowsEmpty: true) : null) is not { } model)
             {
                 _problems.Add($"Nie odczytano modelu sceny: {FileOf(field)}.");
                 continue;
             }
+            if (model.Parts.Count == 0)
+                continue;
             modelProblems = model.Problems; // Czytnik zbiera problemy wszystkich swoich modeli.
             actors.Add(new(model with { Parts = [.. model.Parts.Select(part => AddLightmap(part, lightmaps))], Problems = [] }, ReadIdle(animations)));
         }
@@ -123,13 +125,22 @@ internal sealed class SceneReader(ResourceLibrary library)
             return null;
         var animations = TryRead(() => library.ReadObject(field))?.Items("animations") ?? [];
         var idle = animations.FirstOrDefault(item => Part(item, "Kind")?.Text.StartsWith("idle", StringComparison.OrdinalIgnoreCase) == true) ?? animations.FirstOrDefault();
-        if (idle is not null && Part(idle, "Anim") is { } animation && TryRead(() => new AnimationReader(library).Read(new("", "", animation))) is { } content)
-        {
-            _problems.UnionWith(content.Problems);
+        if (idle is not null && ReadMotion(idle) is { } content)
             return content;
-        }
         _problems.Add($"Nie odczytano ruchu z zestawu {FileOf(field)}, więc jego model stoi.");
         return null;
+    }
+
+    /// <summary>Wszystkie klipy zestawu, które da się odczytać.</summary>
+    internal IReadOnlyList<AnimationContent> ReadMotions(ResourceField? field) =>
+        IsSet(field) ? [.. (TryRead(() => library.ReadObject(field))?.Items("animations") ?? []).Select(ReadMotion).OfType<AnimationContent>()] : [];
+
+    private AnimationContent? ReadMotion(ResourceField item)
+    {
+        if (Part(item, "Anim") is not { } animation || TryRead(() => new AnimationReader(library).Read(new("", "", animation))) is not { } content)
+            return null;
+        _problems.UnionWith(content.Problems);
+        return content;
     }
 
     // H5-Render: docs/pseudocode/menu-main-code.md §2, VA 00694490; docs/engine/16-camera.md §7, VA 007D1B80 (znacznik), 007D2460 (kąt z kamery sceny)
