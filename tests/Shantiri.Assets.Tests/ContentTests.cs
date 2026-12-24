@@ -129,6 +129,7 @@ public sealed class ContentTests
         Assert.Equal(new(Vector3.Zero, Quaternion.Identity, Matrix4x4.Identity), skeleton.Bones[0].Rest);
         Assert.Equal(new(new(1, 2, 3), Quaternion.Identity, new(1, 4, 7, 0, 2, 5, 8, 0, 3, 6, 9, 0, 0, 0, 0, 1)), skeleton.Bones[1].Rest);
         Assert.Equal(5, skeleton.Bones[1].InverseBind.M11);
+        Assert.Equal(skeleton.Bones, GrannyReader.ReadSkeleton(file.ToArray(0x80000015)).Bones); // nowsza wersja ma szkielet w tym samym miejscu
         Assert.Throws<InvalidDataException>(() => GrannyReader.ReadSkeleton(file.Int(0x2A0, 2).ToArray()));
     }
 
@@ -156,7 +157,29 @@ public sealed class ContentTests
         Assert.Equal(("Flag.Transparency", 1f), (Assert.Single(clip.Numbers).Name, clip.Numbers[0].Curve.Points[0]));
         Assert.Equal([new(0.5f, "hit")], clip.Markers);
         Assert.Throws<InvalidDataException>(() => GrannyReader.ReadSkeleton(file.ToArray()));
+        Assert.Throws<InvalidDataException>(() => GrannyReader.ReadClip(file.ToArray(0x80000015)));
         Assert.Throws<InvalidDataException>(() => GrannyReader.ReadClip(file.Int(0x210, 5).ToArray()));
+    }
+
+    [Fact]
+    public void Clip_of_the_oldest_version_has_three_fields_less()
+    {
+        var file = new GrannyFile();
+        file.Int(0x4C, 1).Link(0x50, 0x100).Link(0x100, 0x110);
+        file.Text(0x110, 0x180, "attack").Float(0x114, 1.5f).Float(0x118, 0.04f).Int(0x11C, 1).Link(0x120, 0x130).Link(0x130, 0x140);
+        file.Int(0x144, 2).Link(0x148, 0x240).Int(0x14C, 1).Link(0x150, 0x200).Int(0x154, 1).Link(0x158, 0x170).Int(0x174, 1).Link(0x178, 0x1A0);
+        file.Float(0x1A0, 0.5f).Text(0x1A4, 0x190, "hit");
+        file.Text(0x200, 0x1B0, "Head").Int(0x210, 3).Link(0x214, 0x290).Floats(0x290, 1, 2, 3);
+        file.Text(0x240, 0x1C0, "Flag.Transparency").Int(0x250, 1).Link(0x254, 0x290);
+        file.Text(0x258, 0x1E0, "Eye.Transparency").Int(0x268, 1).Link(0x26C, 0x298);
+
+        var clip = GrannyReader.ReadClip(file.ToArray(0x80000010));
+
+        Assert.Equal(("attack", 1.5f, 0.04f), (clip.Name, clip.Duration, clip.TimeStep));
+        Assert.Equal([1, 2, 3], Assert.Single(clip.Tracks).Position.Points);
+        Assert.Equal([("Flag.Transparency", 1f), ("Eye.Transparency", 3f)], clip.Numbers.Select(track => (track.Name, track.Curve.Points[0])));
+        Assert.Equal([new(0.5f, "hit")], clip.Markers);
+        Assert.Throws<InvalidDataException>(() => GrannyReader.ReadClip(file.ToArray(0x80000012)));
     }
 
     // Strumień i wynik utworzył modelem z badań skrypt research/reproduction/rn22a.py w H5-Render. To losowe dane, nie plik gry.
@@ -266,10 +289,10 @@ public sealed class ContentTests
             return Link(at, target);
         }
 
-        public byte[] ToArray()
+        public byte[] ToArray(uint tag = 0x80000013)
         {
             const int table = 40, data = 32 + table + 44;
-            int[] header = [6, 0, 0, table, 1, 0, 0, 0, 0, unchecked((int)0x80000013)];
+            int[] header = [6, 0, 0, table, 1, 0, 0, 0, 0, unchecked((int)tag)];
             int[] section = [0, data, _data.Length, _data.Length, 4, 0, 0, data + _data.Length, _links.Count / 3, 0, 0];
             return
             [

@@ -40,7 +40,8 @@ public sealed class EffectAnimatorTests
     [Fact]
     public void Faded_particles_and_missing_pictures_are_skipped()
     {
-        ParticleTrack[] particles = [CreateParticle(0, 9), CreateParticle(0, 9, color: 0x07070707), CreateParticle(0, 9, picture: 1), CreateParticle(0, 9, picture: 2)];
+        ParticleTrack[] particles = [CreateParticle(0, 9), CreateParticle(0, 9, color: 0x07070707), CreateParticle(0, 9, picture: 1), CreateParticle(0, 9, picture: 2),
+            CreateParticle(0, 9) with { Size = Constant(new Vector2(float.PositiveInfinity)) }];
         var emitter = CreateEmitter(Once, particles) with { Pictures = [Picture, null] };
 
         Assert.Equal(0, Assert.Single(GetSprites(emitter, 0)).Number);

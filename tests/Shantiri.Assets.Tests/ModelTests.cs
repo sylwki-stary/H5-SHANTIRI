@@ -81,6 +81,28 @@ public sealed class ModelTests : IDisposable
     }
 
     [Fact]
+    public void Gaps_in_the_game_are_not_reported_as_unread()
+    {
+        AddGeometry("<NumMeshes>2</NumMeshes>", 1, 1);
+        AddText("model.xdb", """
+            <Model><Materials><Item/><Item href="/a.xdb#xpointer(/Material)"/></Materials><Skeleton href="/skel.xdb#xpointer(/Skeleton)"/>
+            <Geometry href="/geometry.xdb#xpointer(/Geometry)"/></Model>
+            """);
+        AddText("a.xdb", "<Material><Texture href=\"/old.xdb#xpointer(/Texture)\"/></Material>");
+        AddText("old.xdb", "<Texture><DestName href=\"\"/></Texture>");
+        AddText("skel.xdb", "<Skeleton><uid>00000000-0000-0000-0000-000000000009</uid></Skeleton>");
+
+        Assert.Equal(
+        [
+            "Gra nie ma obrazu tekstury: a.xdb, pole Texture.",
+            "Gra nie ma pliku ze szkieletem, więc model się nie porusza.",
+            "Model nie podaje materiału, więc część jest szara: materiał 1.",
+        ], Read("model.xdb").Problems.Order(StringComparer.Ordinal));
+        AddText("model.xdb", "<Model><Geometry/></Model>");
+        Assert.StartsWith("Ten model jest pusty", Assert.Throws<InvalidDataException>(() => Read("model.xdb")).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Texture_motion_depends_on_the_material_kind_and_wind()
     {
         AddGeometry("<NumMeshes>3</NumMeshes><MeshWindAffected><Item>false</Item><Item>true</Item></MeshWindAffected>", 1, 1, 1);
@@ -374,7 +396,8 @@ public sealed class ModelTests : IDisposable
     private void AddGeometry(string fields, params int[] parts) => AddGeometry(_game, fields, parts);
 
     /// <summary>Plik geometry.xdb z jednym trójkątem.</summary>
-    internal static void AddTriangle(GameFixture game) => AddGeometry(game, "<NumMeshes>1</NumMeshes>", 1);
+    /// <param name="parts">Ile części z osobnym materiałem ma siatka.</param>
+    internal static void AddTriangle(GameFixture game, int parts = 1) => AddGeometry(game, $"<NumMeshes>1</NumMeshes><MaterialQuantities><Item>{parts}</Item></MaterialQuantities>", parts);
 
     private static void AddGeometry(GameFixture game, string fields, params int[] parts)
     {

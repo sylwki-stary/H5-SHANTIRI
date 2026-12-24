@@ -15,10 +15,21 @@ internal sealed class GrannyReader
     private const int MaxSectionSize = 256 << 20;
     private const int BoneSize = 0x9C;
     private const int BoneTrackSize = 0x40;
-    private const int NumberTrackSize = 0x1C;
+    private const int CurveSize = 0x14;
 
     private static readonly byte[] Magic = Convert.FromHexString("b867b0caf86db10f84728c7e5e19001e");
 
+    // Dwie nowsze wersje mają szkielety i animacje w tych samych miejscach. Najstarsza, z podstawowej gry, nie ma trzech pól, więc następne leżą
+    // bliżej: Oversampling animacji, Dimension ścieżki liczb i TransformLODErrors grupy. Tak opisuje to drzewo typów zapisane w samym pliku,
+    // a gra według niego zamienia stary plik na nowy układ. H5-Render: docs/pseudocode/granny.md §4 (granny2.dll 5001F810, 5001AA70)
+    private const uint OldTag = 0x80000010;
+
+    // Jeden szkielet w grze zapisano wersją nowszą niż biblioteka gry. Według jego drzewa typów szkielet leży tam, gdzie w zwykłej wersji,
+    // a inaczej zapisane są tylko krzywe ruchu.
+    private const uint NewTag = 0x80000015;
+
+    private readonly bool _isOld;
+    private readonly bool _isNew;
     private readonly byte[][] _sections;
     private readonly Dictionary<Pointer, Pointer> _targets = [];
     private readonly Pointer _root;
@@ -33,9 +44,10 @@ internal sealed class GrannyReader
         if (!file.AsSpan().StartsWith(Magic))
             throw new InvalidDataException("To nie jest plik Granny 2.");
         int Header(int index) => I32(file, HeaderStart + index * 4);
-        // Obie wersje mają szkielety i animacje w tych samych miejscach.
-        if (Header(0) != 6 || (uint)Header(9) is not (0x80000011 or 0x80000013))
+        if (Header(0) != 6 || (uint)Header(9) is not (OldTag or 0x80000011 or 0x80000013 or NewTag))
             throw new InvalidDataException("Nieznana wersja pliku Granny.");
+        _isOld = (uint)Header(9) == OldTag;
+        _isNew = (uint)Header(9) == NewTag;
 
         var table = HeaderStart + Header(3);
         _sections = new byte[Header(4)][];
@@ -73,16 +85,20 @@ internal sealed class GrannyReader
         var granny = new GrannyReader(file);
         if (granny.Items(granny._root + 0x4C).FirstOrDefault() is not { } clip)
             throw new InvalidDataException("Plik nie zawiera animacji.");
+        if (granny._isNew)
+            throw new InvalidDataException("Ruch jest zapisany w nowszej wersji Granny, której gra nie używa.");
         IReadOnlyList<BoneTrack> tracks = [];
         IReadOnlyList<NumberTrack> numbers = [];
         var markers = new List<ClipMarker>();
         // Znaczniki gra bierze z pierwszej listy pierwszej grupy (H08 00884BD0), a ruch też z pierwszej grupy.
-        if (granny.Items(clip + 0x10).FirstOrDefault() is { } group)
+        if (granny.Items(clip + (granny._isOld ? 0x0C : 0x10)).FirstOrDefault() is { } group)
         {
             tracks = granny.ReadList(group + 0x0C, BoneTrackSize, track =>
                 new BoneTrack(granny.Text(track), granny.ReadCurve(track + 0x04, 3), granny.ReadCurve(track + 0x18, 4), granny.ReadCurve(track + 0x2C, 9)));
-            numbers = granny.ReadList(group + 0x04, NumberTrackSize, track => new NumberTrack(granny.Text(track), granny.ReadCurve(track + 0x08, 1)));
-            if (granny.Int(group + 0x1C) > 0 && granny.Follow(group + 0x20) is { } texts && granny.Follow(texts + 8) is { } entries)
+            var curve = granny._isOld ? 0x04 : 0x08;
+            numbers = granny.ReadList(group + 0x04, curve + CurveSize, track => new NumberTrack(granny.Text(track), granny.ReadCurve(track + curve, 1)));
+            var lists = group + (granny._isOld ? 0x14 : 0x1C);
+            if (granny.Int(lists) > 0 && granny.Follow(lists + 4) is { } texts && granny.Follow(texts + 8) is { } entries)
                 for (var i = 0; i < granny.Int(texts + 4); i++)
                     markers.Add(new(granny.Float(entries + i * 8), granny.Text(entries + i * 8 + 4)));
         }

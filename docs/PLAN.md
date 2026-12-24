@@ -21,9 +21,10 @@ Kolejność ustalił właściciel 23 grudnia 2026. Każdy etap zaczyna się na j
 | 6c. Dopracowanie renderu | odblaski słońca, cienie chmur, deszcz, pogoda, rozbryzgi, piana, ptaki i cienie koron drzew | podgląd pokazuje wszystko, co opisują badania obrazu, poza listą pod tabelą |
 | 6d. Dopracowanie zasobów | stworzenia, bohaterowie, miasta i inne obiekty mapy otwierane osobno, teksty, skrypty i zapis XDB, szukanie w treści, kopie plików na dysku | każdy taki obiekt widać bez szukania jego modelu, a tekst i kopię pliku ma się bez innych programów |
 | 6e. Wybór wyglądu | kolory graczy, rozbudowa miasta, poziomy budynków, stany i właściciel obiektu, ostrzejsze tekstury na życzenie | każdy wygląd zapisany w plikach obiektu da się wybrać w podglądzie |
+| 6f. Obrysy i tura ducha | obrys bohaterów w kolorze gracza i obiektów, z którymi można coś zrobić, oraz barwy tury ducha | oba widoki włącza się w menu „Widok” pod podglądem |
+| 7. Test na pełnej grze | `CHECK_GAME.cmd` otwiera każdy plik gry, rysuje każdy model i animację i zapisuje raport | raport z pełnej gry właściciela nie ma błędów programu ani nieodczytanych plików, a wyjątki są opisane |
 
 24 grudnia 2026 właściciel przesunął etapy 6a i 6b przed 5b.
-| 6f. Obrysy i tura ducha | obrys bohaterów w kolorze gracza i obiektów, z którymi można coś zrobić, oraz barwy tury ducha | oba widoki włącza się w menu „Widok” pod podglądem |
 
 Podgląd nie pokazuje jeszcze: dźwięku, mgły wojny, śladów za bohaterem i przezroczystości obiektów, które zasłaniają widok. To części rozgrywki, a nie wyglądu plików. Pola `ColorTexture` mgły badania nie opisują.
 

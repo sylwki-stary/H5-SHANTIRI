@@ -40,6 +40,9 @@ internal sealed class MapLooks(ResourceLibrary library, ModelReader models)
     private MapLook? Create(ResourceObject shared, int owner, int town)
     {
         var (model, animations, effect) = ObjectLook.Find(library, shared, owner, town);
+        // Niewidzialny budynek, na przykład miejsce zdarzenia, nie podaje ani modelu, ani efektu.
+        if (!SceneReader.IsSet(model) && !SceneReader.IsSet(effect))
+            return new([], null, null, null);
         // Obiekt, którego całym wyglądem jest efekt, wskazuje model bez siatek.
         var content = SceneReader.IsSet(model) ? SceneReader.TryRead(() => library.ReadObject(model) is { } found ? models.Read(SceneReader.FileOf(model), found, allowsEmpty: true) : null) : null;
         var isEmpty = content is { Parts.Count: 0 };

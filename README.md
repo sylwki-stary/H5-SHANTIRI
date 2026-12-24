@@ -30,6 +30,8 @@ Polecenia są dla PowerShell. Skrypty można też uruchomić dwuklikiem, ale okn
 | `.\BUILD.cmd -Full` | to samo, ale od zera |
 | `.\TEST_SHANTIRI.cmd` | uruchamia wszystkie testy i sprawdza, czy otwiera się okno i każdy widok |
 | `.\TEST_SHANTIRI.cmd -Only "Core,Startup"` | uruchamia tylko wybrane zestawy |
+| `.\CHECK_GAME.cmd` | otwiera wszystkie pliki gry zbudowanym programem i zapisuje raport, czego nie umie odczytać albo narysować |
+| `.\CHECK_GAME.cmd "D:\Folder gry"` | to samo dla podanego folderu zamiast tego z ustawień programu |
 
 Jest jedna robocza instalacja: `.build/work/app`. BUILD wymienia w niej program, a katalogi `Data` i `Logs` zostawia. Wszystko, co tworzą skrypty, trafia do `.build`.
 

@@ -129,11 +129,13 @@ public sealed class MapTests : IDisposable
         AddMap(Fill((_, _) => 16),
             Object(1, "tree", "<x>1</x><y>2</y><z>0</z>") + Object(2, "tree", "<x>2</x><y>2</y><z>1</z>", "<ScalePercent>50</ScalePercent>")
             + Object(3, "mine", "<x>1</x><y>0</y><z>0</z>", "<Rot>1.5708</Rot>") + Object(4, "tree", "<x>1</x><y>1</y><z>0</z>", "<Floor>1</Floor>")
-            + Object(5, "brak", "<x>0</x><y>0</y><z>0</z>"));
+            + Object(5, "brak", "<x>0</x><y>0</y><z>0</z>") + Object(7, "tree", "<x>3.37026e+009</x><y>1</y><z>0</z>") + Object(6, "hidden", "<x>0</x><y>0</y><z>0</z>"));
+        AddText("hidden.xdb", "<AdvMapStaticShared><Model/><Effect/></AdvMapStaticShared>"); // niewidzialny budynek nie jest brakiem
 
         var model = Read();
 
-        Assert.Equal(["Nie odczytano wyglądu obiektów: brak.xdb."], model.Problems);
+        Assert.Equal(["Podgląd pomija obiekty, które stoją daleko poza mapą: 1.", "Nie odczytano wyglądu obiektów: brak.xdb."], model.Problems);
+        Assert.InRange(model.Max.X, 2 * Side, 100);
         var props = model.Scene!.Props;
         Assert.Equal(4, props.Count); // teren i trzy obiekty tego piętra
         Assert.Same(props[1].Model, props[2].Model);
@@ -243,7 +245,9 @@ public sealed class MapTests : IDisposable
         _game.AddLoose("Maps/ground.bin", CreateTerrain(Fill((_, _) => 16), (_, _) => 2));
         _game.AddLoose("Maps/under.bin", CreateTerrain(Fill((_, _) => 32), (_, _) => 18));
         AddText("Maps/map.xdb", """
-            <AdvMapDesc><HasUnderground>true</HasUnderground><HasSurface>true</HasSurface><objects/>
+            <AdvMapDesc><HasUnderground>true</HasUnderground><HasSurface>true</HasSurface><objects>
+            <Item href="#n:inline(AdvMapStatic)" id="o"><AdvMapStatic><Pos><x>0</x><y>3</y><z>0</z></Pos><Floor>1</Floor>
+            <Shared href="/tree.xdb#xpointer(/AdvMapStaticShared)"/></AdvMapStatic></Item></objects>
             <GroundTerrainFileName href="ground.bin"/><UndergroundTerrainFileName href="under.bin"/></AdvMapDesc>
             """);
 
@@ -251,10 +255,14 @@ public sealed class MapTests : IDisposable
 
         Assert.True(surface.Scene!.HasTwoFloors);
         Assert.True(cave.Scene!.HasTwoFloors);
+        // Na powierzchni podgląd zaczyna od środka mapy, a w podziemiach od obiektu, bo środek bywa litą skałą.
+        Assert.Equal((new Vector2(4, 4), new Vector2(1, 7)), (Flat(surface), Flat(cave)));
         // W pełnej skale widać tylko czarne płyty.
         Assert.Contains(surface.Scene.Props[0].Model.Parts, part => part.Material.Alpha == MaterialAlpha.OverlayWithDepth);
         Assert.DoesNotContain(cave.Scene.Props[0].Model.Parts, part => part.Material.Alpha == MaterialAlpha.OverlayWithDepth);
         Assert.Contains(cave.Scene.Props[0].Model.Parts, part => part.Material is { Color: { X: 0 }, Alpha: MaterialAlpha.Opaque });
+
+        static Vector2 Flat(ModelContent model) => new(model.Scene!.Camera.Target.X, model.Scene.Camera.Target.Y);
     }
 
     [Theory]

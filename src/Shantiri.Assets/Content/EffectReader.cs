@@ -161,7 +161,9 @@ internal sealed class EffectReader(ResourceLibrary library)
             return null;
         if (TryRead(source.Find("Particle")) is not { } particle || TryRead(particle, EffectRecordings.ReadParticles) is not { } recording)
         {
-            _problems.Add($"Nie odczytano cząsteczek efektu: {FileOf(source.Find("Particle"))}.");
+            // W grze jest też plik cząsteczek wypełniony samymi zerami.
+            _problems.Add(TryRead(source.Find("Particle"))?.ContentFile is { } file && TryRead(() => library.Read(file, bytes => bytes)) is { } content && content.All(value => value == 0)
+                ? $"Gra nie ma danych cząsteczek efektu, bo plik ma same zera: {file.Path}." : $"Nie odczytano cząsteczek efektu: {FileOf(source.Find("Particle"))}.");
             return null;
         }
         return new(part.Place, ReadTiming(part), recording, [.. source.Items("Textures").Select(ReadPicture)], source.Pair("Pivot"),
