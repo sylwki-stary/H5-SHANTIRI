@@ -118,6 +118,27 @@
     </Setter>
   </Style>
 
+  <!-- Mały krzyżyk na karcie. -->
+  <Style x:Key="TabClose" TargetType="Button">
+    <Setter Property="Foreground" Value="{DynamicResource SecondaryText}" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border Background="{TemplateBinding Background}" CornerRadius="3" Padding="3">
+            <ContentControl Style="{DynamicResource Icon}" Width="12" Height="12" Tag="{DynamicResource IconClose}" Foreground="{TemplateBinding Foreground}" />
+          </Border>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter Property="Foreground" Value="{DynamicResource PrimaryText}" />
+        <Setter Property="Background" Value="{DynamicResource ButtonHover}" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+
   <!-- Część ścieżki folderów, ze strzałką na końcu. -->
   <Style x:Key="Crumb" TargetType="Button">
     <Setter Property="Foreground" Value="{DynamicResource PrimaryText}" />

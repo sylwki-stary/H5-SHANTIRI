@@ -125,6 +125,7 @@ internal static class StartupSmoke
                 await CheckEffect(window, errors);
                 await CheckSound(window, errors);
                 await CheckScene(window, errors);
+                await CheckNavigation(window, session, errors);
                 await CheckDesigner(window, errors);
                 window.Shell.Navigate(ViewIds.Assets);
                 await Task.Delay(200);
@@ -212,6 +213,43 @@ internal static class StartupSmoke
         await Task.Delay(1500);
         if (!Find<CheckBox>(window).Any(box => box is { Content: "Dźwięk", IsVisible: true }))
             errors.WriteLine("Scena nie ma dźwięku tła.");
+    }
+
+    /// <summary>Karty, „Wstecz” między obiektami i widokami, odnośnik na liście pól i zapamiętany stan.</summary>
+    private static async Task CheckNavigation(MainWindow window, CoreSession session, StringWriter errors)
+    {
+        window.Shell.Show(ViewIds.GameObject, TestSound);
+        window.Shell.Show(ViewIds.GameObject, TestScene);
+        await Task.Delay(500);
+        if (Find<Button>(window).FirstOrDefault(button => button is { IsVisible: true, DataContext: FieldRow { HasTarget: true } }) is not { } link)
+        {
+            errors.WriteLine("Lista pól nie ma odnośnika do pliku.");
+            return;
+        }
+        var target = ((FieldRow)link.DataContext).Target!.Path;
+        link.RaiseEvent(new(ButtonBase.ClickEvent));
+        Expect(target, "Odnośnik nie otworzył pliku.");
+        window.Shell.Navigate(ViewIds.Assets);
+        window.Shell.GoBack();
+        Expect(target, "„Wstecz” nie wróciło z zasobów do obiektu.");
+        window.Shell.GoBack();
+        Expect(TestScene, "„Wstecz” nie wróciło do poprzedniego obiektu.");
+        window.Shell.GoBack();
+        Expect(TestSound, "„Wstecz” nie wróciło do pierwszego obiektu.");
+        window.Shell.GoForward();
+        Expect(TestScene, "„Naprzód” nie przeszło do następnego obiektu.");
+        await Task.Delay(500);
+        if (Find<ObjectView>(window).Count() != 1 || Find<ListBox>(window).First(list => list.Name == "Tabs").Items.Count != session.Workspace.Tabs.Count)
+            errors.WriteLine("Karty nie zgadzają się z otwartymi obiektami.");
+        window.Shell.Save();
+        if (session.Workspace.View != ViewIds.GameObject || !session.Workspace.Sizes.ContainsKey("object.parts"))
+            errors.WriteLine("Układ okna nie został zapamiętany.");
+
+        void Expect(string path, string problem)
+        {
+            if (window.Shell.Current.View.Id != ViewIds.GameObject || session.Workspace.CurrentTab != path)
+                errors.WriteLine($"{problem} Widać: {window.Shell.Current.View.Id}, {session.Workspace.CurrentTab}.");
+        }
     }
 
     /// <summary>Otwiera obiekt, dodaje klocek do animacji, która ma już efekt, i łączy oba.</summary>

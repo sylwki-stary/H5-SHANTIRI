@@ -62,8 +62,7 @@ internal sealed class FolderNode(ResourceLocation location, IResourceLibrary lib
 internal sealed record ResourceRow(ResourceLocation Location, ResourceFile? File, string? Detail)
 {
     /// <summary>Plik, który można otworzyć w widoku Obiekt.</summary>
-    public bool IsObject => File is { Extension: ".xdb" or ".dds" } or { Extension: ".txt" or ".lua" }
-        or { Kind: ResourceKind.Geometry or ResourceKind.Skeleton or ResourceKind.Animation or ResourceKind.Sound };
+    public bool IsObject => File is not null && ResourceText.IsViewable(File);
 
     public string Name => File?.Name ?? Location.Name;
     public string Icon => File is null ? "IconFolder" : ResourceText.Icon(File.Kind);
@@ -106,6 +105,24 @@ internal sealed class FilterChoice(string anyLabel, Action changed) : INotifyPro
 
     public void Clear() => Selected = Options[0];
 
+    /// <summary>Przywraca wybór, którego może jeszcze nie być na liście.</summary>
+    public void Restore(FilterOption option)
+    {
+        if (!Options.Contains(option))
+        {
+            Options = [Options[0], option];
+            PropertyChanged?.Invoke(this, new(nameof(Options)));
+        }
+        Selected = option;
+        PropertyChanged?.Invoke(this, new(nameof(Selected))); // Pole wyboru gubi zaznaczenie, gdy lista się zmienia.
+    }
+
+    public void Restore(object? value, string label)
+    {
+        if (value is not null)
+            Restore(new FilterOption(label, value));
+    }
+
     public void Show<T>(IReadOnlyDictionary<T, int> counts, Func<T, string> label) where T : notnull
     {
         var options = counts
@@ -119,7 +136,11 @@ internal sealed class FilterChoice(string anyLabel, Action changed) : INotifyPro
     }
 }
 
-/// <summary>Stan przeglądarki: miejsce, historia, filtry, wynik i zaznaczenie.</summary>
+/// <summary>Miejsce w historii programu: folder razem z szukaniem, filtrami i zaznaczonym plikiem.</summary>
+internal sealed record BrowserPlace(ResourceLocation Location, string Text, bool InTexts, int Scope, bool ManyVersions, bool MissingLinks,
+    FilterOption Kind, FilterOption ObjectType, FilterOption Extension, FilterOption Winner, FilterOption Size, string? SelectedPath);
+
+/// <summary>Stan przeglądarki: miejsce, filtry, wynik i zaznaczenie.</summary>
 internal sealed class AssetsModel : INotifyPropertyChanged
 {
     // Przy przewijaniu listy strzałkami nie czytamy każdego pliku po drodze.
@@ -131,8 +152,6 @@ internal sealed class AssetsModel : INotifyPropertyChanged
     private const int CopyProblemsShown = 5;
 
     private readonly CoreSession _session;
-    private readonly Stack<ResourceLocation> _back = [];
-    private readonly Stack<ResourceLocation> _forward = [];
     private IResourceLibrary? _library;
     private CancellationTokenSource _searching = new();
     private bool _quiet;
@@ -140,6 +159,7 @@ internal sealed class AssetsModel : INotifyPropertyChanged
     private CancellationTokenSource _previewing = new();
     private CancellationTokenSource? _copying;
     private bool _refreshesPreview;
+    private BrowserState? _restored;
 
     public AssetsModel(CoreSession session)
     {
@@ -150,17 +170,22 @@ internal sealed class AssetsModel : INotifyPropertyChanged
         Extension = new("Typ pliku: wszystkie", Refresh);
         Winner = new("Źródło: wszystkie", Refresh);
         Size = new("Rozmiar: dowolny", Refresh);
+        RestoreFilters(session.Workspace.Browser);
         session.PropertyChanged += (_, _) => TakeLibrary();
         TakeLibrary();
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
+    /// <summary>Zaraz zmieni się folder. Historia programu może jeszcze zapamiętać <see cref="Place"/>.</summary>
+    public event Action? Leaving;
+
+    /// <summary>Użytkownik przeszedł do innego folderu.</summary>
+    public event Action? Moved;
+
     public IReadOnlyList<FolderNode> Roots { get; private set; } = [];
     public ResourceLocation Location { get; private set; } = new(null, "");
     public IReadOnlyList<ResourceLocation> Crumbs => [.. Location.Path];
-    public bool CanGoBack => _back.Count > 0;
-    public bool CanGoForward => _forward.Count > 0;
     public bool CanGoUp => Location.Parent is not null;
 
     public FilterChoice Kind { get; }
@@ -227,6 +252,8 @@ internal sealed class AssetsModel : INotifyPropertyChanged
             Notify(nameof(Details));
             Notify(nameof(CanOpenSelected));
             Notify(nameof(CanRevealSelected));
+            Notify(nameof(IsFavorite));
+            Notify(nameof(CanBeFavorite));
         }
     }
 
@@ -264,18 +291,71 @@ internal sealed class AssetsModel : INotifyPropertyChanged
         _session.ClearChosenVersions();
     }
 
+    public BrowserPlace Place => new(Location, Text, InTexts, Scope, ManyVersions, MissingLinks,
+        Kind.Selected, ObjectType.Selected, Extension.Selected, Winner.Selected, Size.Selected, Selected?.File?.Path);
+
+    /// <summary>Wraca do miejsca z historii programu.</summary>
+    public void Restore(BrowserPlace place)
+    {
+        _quiet = true;
+        (Text, InTexts, Scope, ManyVersions, MissingLinks) = (place.Text, place.InTexts, place.Scope, place.ManyVersions, place.MissingLinks);
+        Kind.Restore(place.Kind);
+        ObjectType.Restore(place.ObjectType);
+        Extension.Restore(place.Extension);
+        Winner.Restore(place.Winner);
+        Size.Restore(place.Size);
+        _quiet = false;
+        _pathToSelect = place.SelectedPath;
+        MoveTo(FindNearest(place.Location));
+    }
+
+    /// <summary>Stan do zapamiętania na następne uruchomienie.</summary>
+    /// <param name="previous">Ustawienia, które zna tylko widok.</param>
+    public BrowserState Save(BrowserState previous) => _restored ?? previous with
+    {
+        Source = Location.Source?.Name,
+        Folder = Location.Folder,
+        Order = Order,
+        Descending = Descending,
+        Kind = (ResourceKind?)Kind.Selected.Value,
+        ObjectType = (string?)ObjectType.Selected.Value,
+        Extension = (string?)Extension.Selected.Value,
+        Size = (ResourceSize?)Size.Selected.Value,
+        ManyVersions = ManyVersions,
+        MissingLinks = MissingLinks,
+    };
+
+    /// <summary>Folder musi poczekać na pierwszy spis plików.</summary>
+    private void RestoreFilters(BrowserState state)
+    {
+        _quiet = true;
+        (Order, Descending, ManyVersions, MissingLinks) = (state.Order, state.Descending, state.ManyVersions, state.MissingLinks);
+        Kind.Restore(state.Kind, state.Kind is { } kind ? ResourceText.Kind(kind) : "");
+        ObjectType.Restore(state.ObjectType, state.ObjectType ?? "");
+        Extension.Restore(state.Extension, state.Extension is { } extension ? ResourceText.Extension(extension) : "");
+        Size.Restore(state.Size, state.Size is { } size ? ResourceText.SizeRange(size) : "");
+        _quiet = false;
+        _restored = state;
+    }
+
+    public bool IsFavorite => _session.Workspace.IsFavorite(Selected?.File?.Path);
+    public bool CanBeFavorite => Selected?.File is not null;
+
+    public void ToggleFavorite()
+    {
+        if (Selected?.File is { } file)
+            _session.Workspace = _session.Workspace.ToggleFavorite(file.Path);
+        Notify(nameof(IsFavorite));
+    }
+
     public void GoTo(ResourceLocation location)
     {
         if (location == Location)
             return;
-        _back.Push(Location);
-        _forward.Clear();
+        Leaving?.Invoke();
         MoveTo(location);
+        Moved?.Invoke();
     }
-
-    public void GoBack() => Step(_back, _forward);
-
-    public void GoForward() => Step(_forward, _back);
 
     public void GoUp()
     {
@@ -288,9 +368,11 @@ internal sealed class AssetsModel : INotifyPropertyChanged
     public void Reveal(ResourceFile file, ResourceSource? source)
     {
         var location = new ResourceLocation(source, file.Folder);
+        Leaving?.Invoke();
         _pathToSelect = file.Path;
-        ClearFilters(refresh: location == Location);
-        GoTo(location);
+        ClearFilters(refresh: false);
+        MoveTo(location);
+        Moved?.Invoke();
     }
 
     /// <summary>Jak wyżej, dla ścieżki z innego widoku.</summary>
@@ -387,14 +469,6 @@ internal sealed class AssetsModel : INotifyPropertyChanged
             Refresh();
     }
 
-    private void Step(Stack<ResourceLocation> from, Stack<ResourceLocation> to)
-    {
-        if (!from.TryPop(out var location))
-            return;
-        to.Push(Location);
-        MoveTo(location);
-    }
-
     private void MoveTo(ResourceLocation location)
     {
         Location = location;
@@ -416,15 +490,13 @@ internal sealed class AssetsModel : INotifyPropertyChanged
             Refresh();
             return;
         }
-        // Nowy spis ma nowe źródła, także przy tej samej grze. Zostajemy w tym samym folderze, jeśli nadal istnieje.
-        ResourceSource? FindSource(ResourceSource? old) => _library?.Sources.FirstOrDefault(source => source == old);
-        var stays = _library is not null && Exists(Location);
         if (_library is not null)
         {
-            if (!stays)
-                Location = new(FindSource(Location.Source), "");
-            Keep(_back);
-            Keep(_forward);
+            if (_restored is { } state)
+                Location = new(_library.Sources.FirstOrDefault(source => source.Name == state.Source), state.Folder);
+            _restored = null;
+            // Nowy spis ma nowe źródła, także przy tej samej grze. Zostajemy w tym samym folderze, jeśli nadal istnieje.
+            Location = FindNearest(Location);
         }
         Roots = _library is null ? [] :
             [.. _library.Sources.Prepend<ResourceSource?>(null).Select(source => new FolderNode(new(source, ""), _library))];
@@ -440,12 +512,16 @@ internal sealed class AssetsModel : INotifyPropertyChanged
         && (location.Parent is not { } parent
             || _library!.GetFolders(parent.Source, parent.Folder).Contains(location.Name, StringComparer.OrdinalIgnoreCase));
 
-    private void Keep(Stack<ResourceLocation> history)
+    /// <summary>To miejsce, a gdy już go nie ma, najbliższy folder nad nim.</summary>
+    private ResourceLocation FindNearest(ResourceLocation location)
     {
-        ResourceLocation[] existing = [.. history.Reverse().Where(Exists)];
-        history.Clear();
-        foreach (var location in existing)
-            history.Push(location);
+        if (_library is null)
+            return location;
+        if (location.Source is not null && !_library.Sources.Contains(location.Source))
+            return new(null, "");
+        while (!Exists(location))
+            location = location.Parent!;
+        return location;
     }
 
     private void SelectInTree()
@@ -531,7 +607,8 @@ internal sealed class AssetsModel : INotifyPropertyChanged
                 result.Folders.Count > 0 ? ResourceText.Folders(result.Folders.Count) : null,
                 ResourceText.Files(result.Files.Count),
             }.OfType<string>());
-        EmptyText = rows.Length > 0 ? null : query.IsSearch ? "Nic nie pasuje do wyszukiwania i filtrów." : "Ten folder jest pusty.";
+        EmptyText = rows.Length > 0 ? null : _session.AreLinksLoading && (query.ObjectType is not null || query.MissingLinks) ? "Trwa odczyt powiązań. Wynik pojawi się po jego zakończeniu."
+            : query.IsSearch ? "Nic nie pasuje do wyszukiwania i filtrów." : "Ten folder jest pusty.";
         Notify(null);
     }
 

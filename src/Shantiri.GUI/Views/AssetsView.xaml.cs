@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -10,7 +9,7 @@ using Shantiri.Core;
 namespace Shantiri.GUI.Views;
 
 /// <summary>Przeglądarka zasobów. Stan i logika są w <see cref="AssetsModel"/>, tutaj tylko mysz, klawiatura i schowek.</summary>
-public partial class AssetsView : UserControl, IResourceView
+public partial class AssetsView : UserControl, IResourceView, IPlaceView, IStateView
 {
     private GridLength _inspectorWidth = new(290);
     private IReadOnlyList<ResourceRow>? _shownRows;
@@ -29,22 +28,55 @@ public partial class AssetsView : UserControl, IResourceView
                 else if (e.PropertyName is null)
                     ShowTopOfNewFolder();
             };
+            model.Leaving += () => Leaving?.Invoke();
+            model.Moved += () => Moved?.Invoke();
             Browser.DataContext = model;
+            RestoreLayout();
             MarkSortedColumn();
         };
         Files.AddHandler(System.Windows.Controls.Primitives.ButtonBase.ClickEvent, new RoutedEventHandler(SortByColumn));
     }
 
+    public event Action? Leaving;
+    public event Action? Moved;
+
+    object IPlaceView.Place => Model.Place;
+
+    void IPlaceView.Restore(object place) => Model.Restore((BrowserPlace)place);
+
     void IResourceView.Show(string path) => Model.Reveal(path);
+
+    private CoreSession Session => (CoreSession)DataContext;
+
+    private void RestoreLayout()
+    {
+        var state = Session.Workspace.Browser;
+        PanelSizes.Restore(Session, ("assets.folders", FoldersColumn), ("assets.inspector", InspectorColumn));
+        for (var i = 0; i < Columns.Columns.Count; i++)
+            if (Session.Workspace.Sizes.TryGetValue($"assets.column{i}", out var width) && width >= 20)
+                Columns.Columns[i].Width = width;
+        TilesToggle.IsChecked = state.ShowsTiles;
+        ToggleTiles(this, null!);
+        InspectorToggle.IsChecked = !state.HidesInspector;
+        if (state.HidesInspector)
+            ToggleInspector(this, null!);
+    }
+
+    void IStateView.Save()
+    {
+        var isInspectorHidden = InspectorToggle.IsChecked != true;
+        PanelSizes.Save(Session, [("assets.folders", FoldersColumn.ActualWidth), ("assets.inspector", isInspectorHidden ? _inspectorWidth.Value : InspectorColumn.ActualWidth),
+            .. Columns.Columns.Select((column, i) => ($"assets.column{i}", column.ActualWidth))]);
+        Session.Workspace = Session.Workspace with
+        {
+            Browser = Model.Save(Session.Workspace.Browser) with { ShowsTiles = TilesToggle.IsChecked == true, HidesInspector = isInspectorHidden },
+        };
+    }
 
     /// <summary>Widoczna lista: tabela albo kafelki. Obie pokazują te same wiersze i to samo zaznaczenie.</summary>
     private ListBox List => TilesToggle.IsChecked == true ? Tiles : Files;
 
     private AssetsModel Model => (AssetsModel)Browser.DataContext;
-
-    private void GoBack(object sender, RoutedEventArgs e) => Model.GoBack();
-
-    private void GoForward(object sender, RoutedEventArgs e) => Model.GoForward();
 
     private void GoUp(object sender, RoutedEventArgs e) => Model.GoUp();
 
@@ -175,18 +207,12 @@ public partial class AssetsView : UserControl, IResourceView
         return null;
     }
 
+    private void ToggleFavorite(object sender, RoutedEventArgs e) => Model.ToggleFavorite();
+
     private void CopyPath(object sender, RoutedEventArgs e)
     {
-        if (Model.Details.Path is not { } path)
-            return;
-        try
-        {
-            Clipboard.SetText(path);
-        }
-        catch (ExternalException)
-        {
-            MessageBox.Show(Window.GetWindow(this)!, "Schowek jest zajęty przez inny program. Spróbuj ponownie.", ProductInfo.Name);
-        }
+        if (Model.Details.Path is { } path)
+            ClipboardText.Copy(this, path);
     }
 
     private void SaveCopy(object sender, RoutedEventArgs e)
@@ -258,8 +284,6 @@ public partial class AssetsView : UserControl, IResourceView
         var alt = Keyboard.Modifiers == ModifierKeys.Alt;
         Action? action = (e.Key == Key.System ? e.SystemKey : e.Key) switch
         {
-            Key.Left when alt => Model.GoBack,
-            Key.Right when alt => Model.GoForward,
             Key.Up when alt => Model.GoUp,
             Key.Back when List.IsKeyboardFocusWithin => Model.GoUp,
             Key.F5 => Model.Reload,

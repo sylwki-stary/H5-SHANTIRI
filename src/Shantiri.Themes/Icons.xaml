@@ -16,6 +16,10 @@
   <Geometry x:Key="IconClose">M6,6 L18,18 M18,6 L6,18</Geometry>
   <Geometry x:Key="IconSearch">M4,10 a6,6 0 1 0 12,0 a6,6 0 1 0 -12,0 M14.5,14.5 L20,20</Geometry>
 
+  <!-- Podgląd 3D -->
+  <Geometry x:Key="IconFit">M4,9 V4 h5 M15,4 h5 v5 M20,15 v5 h-5 M9,20 H4 v-5 M9,9 h6 v6 H9 z</Geometry>
+  <Geometry x:Key="IconEnlarge">M14,4 h6 v6 M20,4 l-7,7 M10,20 H4 v-6 M4,20 l7,-7</Geometry>
+
   <!-- Rodzaje zasobów -->
   <Geometry x:Key="IconFolder">M3,6 h7 l2,2 h9 v11 H3 z</Geometry>
   <Geometry x:Key="IconArchive">M4,4 h16 v5 H4 z M5,9 v11 h14 V9 M10,13 h4</Geometry>

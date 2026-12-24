@@ -24,6 +24,9 @@ GUI nie zna modułów. Dostaje je przez kontrakty z `Core`.
 
 - **Nowy widok** to plik w `GUI/Views` i jeden wpis w `GUI/ViewCatalog.cs`. Widok dostaje `CoreSession` jako `DataContext`. Okna się nie zmienia.
 - **Przejście do pliku** w innym widoku robi `ShellModel.Show`. Widok, który to obsługuje, implementuje `IResourceView`.
+- **Historia.** „Wstecz” i „Naprzód” są wspólne dla całego okna. Widok, w którym jest kilka miejsc, implementuje `IPlaceView`: zgłasza `Leaving` przed zmianą i `Moved` po niej. Kolejność miejsc pamięta `Core/VisitHistory.cs`.
+- **Karty obiektów.** Widok Obiekt to `ObjectTabsView`, a każda karta ma własny `ObjectView` z modelem i kamerą. Kart jest najwyżej 10, bo mapa zajmuje dużo pamięci. Zamknięta karta oddaje model, a ukryta nie czyta nowego spisu, dopóki ktoś na nią nie spojrzy. Obiekty z karty podpinają się pod `CoreSession` słabymi zdarzeniami, żeby nie zostawały w pamięci.
+- **Pamięć programu.** `Core/Workspace.cs` opisuje otwarte karty, ostatnie i ulubione pliki, układ okna i przeglądarkę. Jest częścią `Data/settings.json`. Widok, który ma co zapamiętać, implementuje `IStateView`, a zapis następuje przy zamykaniu okna. Szukany tekst nie jest zapisywany.
 - **Motyw:** `Themes/Dark.xaml` ma tylko kolory. Obok są ikony (`Icons`), pismo (`Text`) i style kontrolek (`Buttons`, `Inputs`, `Lists`, `Popups`, `Layout`). `Theme.Apply` wczytuje je dla całego programu, a okna odwołują się do nich przez `DynamicResource`.
 - **Wzornik motywu** otwiera się w ustawieniach i pokazuje każdy styl. Nowy styl dopisz także tam. Koloru, kroju i rozmiaru pisma nie wpisuje się w `GUI`, czego pilnuje zestaw `Architecture`.
 - **Komunikaty** zgłasza się przez `CoreSession.Messages`. Każde źródło podaje swój pełny stan, więc rozwiązany problem znika.

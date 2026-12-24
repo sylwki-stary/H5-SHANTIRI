@@ -181,12 +181,46 @@ internal sealed class PartNode : INotifyPropertyChanged
 }
 
 /// <summary>Wiersz listy pól. Struktury i tablice są rozpisane pod swoją nazwą, z wcięciem.</summary>
-internal sealed record FieldRow(string Name, string Value, int Depth, bool IsMissing)
+/// <param name="Target">Plik, który wskazuje pole.</param>
+/// <param name="Note">Treść wskazanego tekstu.</param>
+public sealed record FieldRow(string Name, string Value, int Depth, bool IsMissing, ResourceFile? Target = null, string Note = "")
 {
     // Długi opis nie może zasłonić pozostałych pól, a mapa wskazuje setki tekstów.
     private const int MaxText = 160, MaxTexts = 200;
 
     public Thickness Indent => new(Depth * 14, 0, 0, 0);
+
+    public bool HasTarget => Target is not null;
+
+    /// <summary>Wiersze, które pasują do szukanego tekstu, razem z tym, w czym leżą, i z tym, co jest w ich środku.</summary>
+    public static IReadOnlyList<FieldRow> Filter(IReadOnlyList<FieldRow> rows, string text)
+    {
+        var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length == 0)
+            return rows;
+        var found = new List<FieldRow>();
+        var parents = new Stack<FieldRow>(); // Jeszcze niepokazane wiersze nad bieżącym.
+        var inside = int.MaxValue; // Głębokość pasującego wiersza, którego zawartość pokazujemy.
+        foreach (var row in rows)
+        {
+            if (row.Depth <= inside)
+                inside = int.MaxValue;
+            while (parents.TryPeek(out var parent) && parent.Depth >= row.Depth)
+                parents.Pop();
+            var matches = words.All(word => $"{row.Name} {row.Value} {row.Note}".Contains(word, StringComparison.CurrentCultureIgnoreCase));
+            if (!matches && inside == int.MaxValue)
+            {
+                parents.Push(row);
+                continue;
+            }
+            found.AddRange(parents.Reverse());
+            parents.Clear();
+            found.Add(row);
+            if (inside == int.MaxValue)
+                inside = row.Depth;
+        }
+        return found;
+    }
 
     /// <summary>Elementy tablic nie mają własnych nazw, więc dostają numer.</summary>
     public static string NameOf(ResourceField field, int index) => field.Name.Equals("Item", StringComparison.OrdinalIgnoreCase) ? $"{index + 1}" : field.Name;
@@ -196,7 +230,7 @@ internal sealed record FieldRow(string Name, string Value, int Depth, bool IsMis
     {
         var count = 0;
         return Create(fields, 0, link => link.File is { Extension: ".txt" } && count++ < MaxTexts && readText(link) is { Length: > 0 } text
-            ? $"\n„{(text.Length > MaxText ? $"{text[..MaxText]}…" : text)}”" : "");
+            ? $"„{(text.Length > MaxText ? $"{text[..MaxText]}…" : text)}”" : "");
     }
 
     private static IEnumerable<FieldRow> Create(IReadOnlyList<ResourceField> fields, int depth, Func<ResourceLink, string> describe)
@@ -208,7 +242,8 @@ internal sealed record FieldRow(string Name, string Value, int Depth, bool IsMis
             if (field.Object is { } inline)
                 yield return new(name, $"obiekt {inline.Type}", depth, false);
             else if (field.Link is { } link)
-                yield return new(name, link.ObjectId is null ? link.Path + describe(link) : $"{link.Path}, obiekt {link.ObjectId}", depth, link.IsMissing);
+                yield return new(name, link.ObjectId is null ? link.Path : $"{link.Path}, obiekt {link.ObjectId}", depth, link.IsMissing,
+                    link.IsMissing ? null : link.File, link.ObjectId is null ? describe(link) : "");
             else if (field.Fields.Count == 0)
                 yield return new(name, field.Text, depth, false);
             else if (IsShort(field.Fields))
@@ -289,25 +324,62 @@ internal sealed class ObjectModel : INotifyPropertyChanged
     private PartNode? _selected;
     private PartDetails? _selectedDetails;
     private int _choice;
+    private (FieldRow[]? Rows, string Filter, IReadOnlyList<FieldRow> Shown) _fields = (null, "", []);
 
     public ObjectModel(CoreSession session)
     {
         _session = session;
         Player = new(session);
         Sound = new(session);
-        session.PropertyChanged += (_, _) =>
-        {
-            // Nowy spis zna dokładniejsze rodzaje plików, a po odświeżeniu gry albo wyborze wersji także inną zawartość.
-            if (_library != _session.PreviewLibrary)
-                Open(_path);
-        };
+        PropertyChangedEventManager.AddHandler(session, FollowLibrary, ""); // Zamknięta karta nie może zostać w pamięci.
         Open(null);
+    }
+
+    /// <summary>Czy karta jest na ekranie. Ukryta czeka z odczytem nowego spisu, bo w innych kartach mogą być całe mapy.</summary>
+    public bool IsActive
+    {
+        get;
+        set
+        {
+            field = value;
+            Player.IsVisible = value;
+            FollowLibrary(null, null);
+        }
+    }
+
+    private void FollowLibrary(object? sender, PropertyChangedEventArgs? e)
+    {
+        // Nowy spis zna dokładniejsze rodzaje plików, a po odświeżeniu gry albo wyborze wersji także inną zawartość.
+        if (IsActive && _library != _session.PreviewLibrary)
+            Open(_path);
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
     public IReadOnlyList<PartNode> Roots { get; private set; } = [];
     public PartDetails? Details { get; private set; }
+
+    /// <summary>Szukany tekst na liście pól.</summary>
+    public string FieldFilter
+    {
+        get;
+        set
+        {
+            field = value;
+            PropertyChanged?.Invoke(this, new(nameof(Fields)));
+        }
+    } = "";
+
+    /// <summary>Widoczne pola. Ta sama lista przy każdym odczycie, żeby tabela nie gubiła miejsca.</summary>
+    public IReadOnlyList<FieldRow> Fields
+    {
+        get
+        {
+            if (_fields.Rows != Details?.Rows || _fields.Filter != FieldFilter)
+                _fields = (Details?.Rows, FieldFilter, FieldRow.Filter(Details?.Rows ?? [], FieldFilter));
+            return _fields.Shown;
+        }
+    }
 
     /// <summary>Tekstura zaznaczonej części albo null.</summary>
     public BitmapSource? Image => HasImage ? ContentPreview.CreateImage(Details!.Preview!.Texture!, ShowsAlpha) : null;
@@ -433,6 +505,8 @@ internal sealed class ObjectModel : INotifyPropertyChanged
     /// <summary>Scena ma własny początek kamery, a pojedynczy model jest pokazywany w całości.</summary>
     public string ResetText => Model?.Scene is null ? "Pokaż cały model" : "Widok początkowy";
     public string ModelProblems => Model is null ? "" : string.Join('\n', Model.Problems);
+    public bool HasProblems => Model is { Problems.Count: > 0 };
+    public string ProblemsText => $"Uwagi: {Model?.Problems.Count ?? 0:N0}";
     public IModelRenderer? Renderer => _session.Renderer;
     public AnimationPlayer Player { get; }
     public SoundPreview Sound { get; }

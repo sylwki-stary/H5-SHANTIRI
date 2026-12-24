@@ -51,19 +51,7 @@ internal sealed class AnimationPlayer : INotifyPropertyChanged
             PropertyChanged?.Invoke(this, new(nameof(HasMusic)));
             PropertyChanged?.Invoke(this, new(nameof(HasVolume)));
         };
-        session.PropertyChanged += (_, e) =>
-        {
-            // Oba widoki z animacją mają wspólne ustawienia dźwięku.
-            if (e.PropertyName is not (nameof(CoreSession.AnimationSounds) or nameof(CoreSession.SoundVolume) or nameof(CoreSession.SceneMusic)))
-                return;
-            PropertyChanged?.Invoke(this, new(nameof(PlaysMusic)));
-            PropertyChanged?.Invoke(this, new(nameof(PlaysSound)));
-            PropertyChanged?.Invoke(this, new(nameof(Volume)));
-            if (e.PropertyName == nameof(CoreSession.AnimationSounds))
-                StartSound();
-            else if (_voice is { } voice)
-                voice.Volume = session.SoundVolume;
-        };
+        PropertyChangedEventManager.AddHandler(session, FollowSession, ""); // Zamknięta karta nie może zostać w pamięci.
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -316,6 +304,20 @@ internal sealed class AnimationPlayer : INotifyPropertyChanged
         if (IsPlaying && IsVisible && !IsHeld && PlaysSound && _content is { Sound: { } sound } content
             && sound.FindPlace(content.SpeedFactor > 0 ? _clock.Time / content.SpeedFactor : 0) is { } place)
             _voice = _session.Sounds?.Play(sound, place, Volume, Speed.Value, sound.IsLooped);
+    }
+
+    private void FollowSession(object? sender, PropertyChangedEventArgs e)
+    {
+        // Oba widoki z animacją mają wspólne ustawienia dźwięku.
+        if (e.PropertyName is not (nameof(CoreSession.AnimationSounds) or nameof(CoreSession.SoundVolume) or nameof(CoreSession.SceneMusic)))
+            return;
+        PropertyChanged?.Invoke(this, new(nameof(PlaysMusic)));
+        PropertyChanged?.Invoke(this, new(nameof(PlaysSound)));
+        PropertyChanged?.Invoke(this, new(nameof(Volume)));
+        if (e.PropertyName == nameof(CoreSession.AnimationSounds))
+            StartSound();
+        else if (_voice is { } voice)
+            voice.Volume = _session.SoundVolume;
     }
 
     private void SetClockSpeed() => _clock.Speed = Speed.Value * (_content?.SpeedFactor ?? 1);

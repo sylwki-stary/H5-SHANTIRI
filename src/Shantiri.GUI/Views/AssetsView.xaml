@@ -13,6 +13,7 @@
         <MenuItem Header="Otwórz" InputGestureText="Enter" Click="OpenSelected" IsEnabled="{Binding CanOpenSelected}" />
         <MenuItem Header="Pokaż w folderze" Click="RevealSelected" IsEnabled="{Binding CanRevealSelected}" />
         <MenuItem Header="Kopiuj ścieżkę" InputGestureText="Ctrl+C" Click="CopyPath" />
+        <MenuItem Header="Ulubiony" Click="ToggleFavorite" IsChecked="{Binding IsFavorite, Mode=OneWay}" IsEnabled="{Binding CanBeFavorite}" />
         <MenuItem Header="Zapisz kopię…" Click="SaveCopy" />
       </ContextMenu>
       <Style x:Key="FilterBox" TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
@@ -35,7 +36,7 @@
       <RowDefinition />
     </Grid.RowDefinitions>
     <Grid.ColumnDefinitions>
-      <ColumnDefinition Width="250" MinWidth="140" />
+      <ColumnDefinition x:Name="FoldersColumn" Width="250" MinWidth="140" />
       <ColumnDefinition Width="4" />
       <ColumnDefinition MinWidth="280" />
       <ColumnDefinition Width="Auto" />
@@ -46,10 +47,6 @@
             BorderThickness="0,0,0,1" Padding="12,10,12,2">
       <StackPanel>
         <DockPanel Margin="0,0,0,8">
-          <Button Style="{DynamicResource IconButton}" Tag="{DynamicResource IconBack}" Margin="0,0,4,0" Click="GoBack"
-                  IsEnabled="{Binding CanGoBack}" ToolTip="Wstecz (Alt+strzałka w lewo)" AutomationProperties.Name="Wstecz" />
-          <Button Style="{DynamicResource IconButton}" Tag="{DynamicResource IconForward}" Margin="0,0,4,0" Click="GoForward"
-                  IsEnabled="{Binding CanGoForward}" ToolTip="Naprzód (Alt+strzałka w prawo)" AutomationProperties.Name="Naprzód" />
           <Button Style="{DynamicResource IconButton}" Tag="{DynamicResource IconUp}" Margin="0,0,4,0" Click="GoUp"
                   IsEnabled="{Binding CanGoUp}" ToolTip="Folder wyżej (Alt+strzałka w górę)" AutomationProperties.Name="Folder wyżej" />
           <Button Style="{DynamicResource IconButton}" Tag="{DynamicResource IconRefresh}" Margin="0,0,8,0" Click="Reload"
