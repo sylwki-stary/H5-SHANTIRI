@@ -19,16 +19,23 @@ internal static class ExchangeAxes
     public static GltfTransform Split(Matrix4x4 matrix, out bool isExact)
     {
         const float tolerance = 1e-3f;
-        if (!Matrix4x4.Decompose(matrix, out var scale, out var rotation, out var position))
+        // Odbicie lustrzane można przypisać każdej osi. Zawsze ta sama, bo inaczej obrót skakałby między klatkami o pół koła.
+        var isMirrored = matrix.GetDeterminant() < 0;
+        var turned = isMirrored ? Matrix4x4.CreateScale(-1, 1, 1) * matrix : matrix;
+        if (!Matrix4x4.Decompose(turned, out var scale, out var rotation, out var position))
         {
             // Pochylenie: osie nie są do siebie prostopadłe. Zostaje obrót najbliższy osiom Z i Y.
-            scale = new(Row(matrix, 0).Length(), Row(matrix, 1).Length(), Row(matrix, 2).Length());
-            var (up, side) = (Vector3.Normalize(Row(matrix, 2)), Row(matrix, 1));
+            scale = new(Row(turned, 0).Length(), Row(turned, 1).Length(), Row(turned, 2).Length());
+            var (up, side) = (Vector3.Normalize(Row(turned, 2)), Row(turned, 1));
             side = Vector3.Normalize(side - up * Vector3.Dot(side, up));
             var front = Vector3.Cross(side, up);
             rotation = Quaternion.CreateFromRotationMatrix(new(front.X, front.Y, front.Z, 0, side.X, side.Y, side.Z, 0, up.X, up.Y, up.Z, 0, 0, 0, 0, 1));
-            position = matrix.Translation;
+            if (float.IsNaN(rotation.X)) // Skala zero w jednej z osi: obrotu nie da się odczytać i nie widać.
+                rotation = Quaternion.Identity;
+            position = turned.Translation;
         }
+        if (isMirrored)
+            scale.X = -scale.X;
         // Bez tego skala każdej kości różniłaby się od jedynki o błąd zaokrąglenia.
         if (Vector3.Distance(scale, Vector3.One) < 1e-5f)
             scale = Vector3.One;

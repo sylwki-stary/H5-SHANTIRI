@@ -15,6 +15,7 @@ internal sealed class MaterialImporter(ExchangeSource source, GltfScene scene, M
     private const int PlainSize = 16; // Mniejszy obraz DXT nie ma poziomu, którego używa gra.
 
     private readonly Dictionary<int, TextureImage?> _images = [];
+    private readonly HashSet<int> _fitted = [];
     private readonly Dictionary<int, string> _materials = [];
     private readonly SortedDictionary<int, string> _items = [];
     private readonly UniqueNames _names = new();
@@ -123,13 +124,22 @@ internal sealed class MaterialImporter(ExchangeSource source, GltfScene scene, M
             return null;
         if (CreateImage(material) is not { } image)
             return null;
+        // Kilka tekstur z gry ma boki, które nie są potęgami dwójki. Bez zmiany w edytorze taka zostaje, jaka jest.
         if (old.Look.Texture?.Levels[0] is not { } known || known.Width != image.Width || known.Height != image.Height)
-            return image;
+            return Fit(image, material.Image);
         for (var i = 0; i < image.Pixels.Length; i++)
             // Koloru pod pełną przezroczystością nie widać, a edytory go gubią.
             if (Math.Abs(image.Pixels[i] - known.Pixels[i]) > SameColor && (i % 4 == 3 || known.Pixels[i | 3] > SameColor))
-                return image;
+                return Fit(image, material.Image);
         return null;
+    }
+
+    private TextureImage Fit(TextureImage image, int number)
+    {
+        var fitted = DdsWriter.FitSize(image);
+        if (fitted != image && _fitted.Add(number))
+            _notes.Add(new($"Obraz {scene.Images[number].Name} miał {image.Width}×{image.Height}. Boki tekstury w grze to potęgi dwójki, więc ma teraz {fitted.Width}×{fitted.Height}.", false));
+        return fitted;
     }
 
     private TextureImage? CreateImage(GltfMaterial material)
@@ -163,11 +173,6 @@ internal sealed class MaterialImporter(ExchangeSource source, GltfScene scene, M
         }
         if (image is null)
             _notes.Add(new($"Nie odczytano obrazu {name}. Zapisz go w edytorze jako PNG.", true));
-        else if (DdsWriter.FitSize(image) is var fitted && fitted != image)
-        {
-            _notes.Add(new($"Obraz {name} miał {image.Width}×{image.Height}. Boki tekstury w grze to potęgi dwójki, więc ma teraz {fitted.Width}×{fitted.Height}.", false));
-            image = fitted;
-        }
         _images.Add(number, image);
         return image;
     }
@@ -204,7 +209,7 @@ internal sealed class MaterialImporter(ExchangeSource source, GltfScene scene, M
         if (_materials.TryGetValue(number, out var known))
             return known;
         var material = scene.Materials[number];
-        var texture = CreateImage(material) is { } image ? AddTexture(material.Name, image, material) : null;
+        var texture = CreateImage(material) is { } image ? AddTexture(material.Name, Fit(image, material.Image), material) : null;
         _changes.Add(new(ModelChangeKind.Texture, material.Name, ModelChangeState.New, material.Image < 0 ? "jednolity kolor" : "", mesh));
         return _materials[number] = CreateMaterial(texture, material);
     }

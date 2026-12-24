@@ -66,16 +66,24 @@ internal sealed class ModelExporter(ExchangeSource source, IAnimator animator)
     /// <summary>Miejsce kości jako węzeł. Zmiana osi jest w kości głównej, więc pozostałe mają te same liczby co w grze.</summary>
     public static GltfTransform ToNode(BoneTransform place, bool isRoot, out bool isExact)
     {
-        if (place.Scale == Matrix4x4.Identity)
+        // Skala wzdłuż osi kości ma w glTF ten sam zapis, także zerowa i ujemna. Bez liczenia z macierzy obrót nie ginie, gdy kość znika.
+        var scale = new Vector3(place.Scale.M11, place.Scale.M22, place.Scale.M33);
+        if (ExchangeAxes.GetDifference(place.Scale, Matrix4x4.CreateScale(scale)) <= 1e-6f * Math.Max(1, scale.Length()))
         {
             isExact = true;
             var rotation = Quaternion.Normalize(place.Rotation);
-            return isRoot ? new(Vector3.Transform(place.Position, ExchangeAxes.ToGltf), Quaternion.Concatenate(rotation, AxisRotation), Vector3.One)
-                : new(place.Position, rotation, Vector3.One);
+            return isRoot ? new(Vector3.Transform(place.Position, ExchangeAxes.ToGltf), Quaternion.Concatenate(rotation, AxisRotation), scale)
+                : new(place.Position, rotation, scale);
         }
+        var matrix = ToMatrix(place);
+        return ExchangeAxes.Split(isRoot ? matrix * ExchangeAxes.ToGltf : matrix, out isExact);
+    }
+
+    public static Matrix4x4 ToMatrix(BoneTransform place)
+    {
         var matrix = place.Scale * Matrix4x4.CreateFromQuaternion(Quaternion.Normalize(place.Rotation));
         matrix.Translation = place.Position;
-        return ExchangeAxes.Split(isRoot ? matrix * ExchangeAxes.ToGltf : matrix, out isExact);
+        return matrix;
     }
 
     private static readonly Quaternion AxisRotation = Quaternion.CreateFromRotationMatrix(ExchangeAxes.ToGltf);
@@ -92,13 +100,18 @@ internal sealed class ModelExporter(ExchangeSource source, IAnimator animator)
             var frames = Sample(clip, tracks.GetValueOrDefault(bone.Name), bone, times, animator, out var isExact);
             if (!isExact)
                 skewed.Add(bone.Name);
-            // Bez kanału edytor bierze pozę, w której połączono siatkę z kośćmi, a nie zawsze jest nią poza spoczynkowa.
-            var bind = ExchangeAxes.Split(GetBind(index), out _);
-            bool isAtRest = IsSame(rest, bind);
+            // Bez kanału edytor bierze pozę, w której połączono siatkę z kośćmi, a nie zawsze jest nią poza spoczynkowa. Blender gubi też jej skalę.
+            var isAtRest = rest.Scale == Vector3.One && IsSame(rest, ExchangeAxes.Split(GetBind(index), out _));
             result.Add(new(index + firstBone,
                 Create(frames, frame => new(frame.Position, 0), isAtRest ? new(rest.Position, 0) : null),
                 Create(frames, frame => GltfChannel.ToVector(frame.Rotation), isAtRest ? GltfChannel.ToVector(rest.Rotation) : null),
                 Create(frames, frame => new(frame.Scale, 0), isAtRest ? new(rest.Scale, 0) : null)));
+        }
+        // Klip bez ruchu kości też ma długość, bo w tym czasie może się zmieniać przezroczystość części. W glTF niosą ją tylko klucze.
+        if (result.Count > 0 && result.All(track => track.End < times[^1]))
+        {
+            var place = result[0].Position?.Values[0] ?? new(GetRest(source.Skeleton.Bones[0]).Position, 0);
+            result[0] = result[0] with { Position = new([0, times[^1]], [place, place]) };
         }
         if (skewed.Count > 0)
             _notes.Add($"Pochylenie kości nie mieści się w formacie .glb, więc w edytorze ruch może się trochę różnić: {string.Join(", ", skewed.Distinct().Take(5))}.");
@@ -121,7 +134,7 @@ internal sealed class ModelExporter(ExchangeSource source, IAnimator animator)
     }
 
     private static bool IsSame(GltfTransform a, GltfTransform b) => Vector3.Distance(a.Position, b.Position) < 1e-4f
-        && Math.Abs(Quaternion.Dot(a.Rotation, b.Rotation)) > 1 - 1e-6f && Vector3.Distance(a.Scale, b.Scale) < 1e-3f;
+        && ExchangeAxes.GetDifference(a.ToMatrix(), b.ToMatrix()) < 1e-3f;
 
     /// <summary>Chwile, w których klip ma klatki.</summary>
     public static float[] GetTimes(ClipContent clip)

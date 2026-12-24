@@ -33,9 +33,9 @@ internal sealed class PointIndex
     public IEnumerable<int> Find(Vector3 place, float distance)
     {
         var ((x1, y1, z1), (x2, y2, z2)) = (CellOf(place - new Vector3(distance)), CellOf(place + new Vector3(distance)));
-        for (var x = x1; x <= x2; x++)
-            for (var y = y1; y <= y2; y++)
-                for (var z = z1; z <= z2; z++)
+        for (var x = Math.Max(0, x1); x <= Math.Min(x2, _rings); x++)
+            for (var y = Math.Max(0, y1); y <= Math.Min(y2, _rings); y++)
+                for (var z = Math.Max(0, z1); z <= Math.Min(z2, _rings); z++)
                     foreach (var index in _cells.GetValueOrDefault((x, y, z)) ?? [])
                         if (Vector3.DistanceSquared(_points[index], place) <= distance * distance)
                             yield return index;
@@ -51,12 +51,15 @@ internal sealed class PointIndex
         var limit = Vector3.Distance(place, center);
         for (var ring = 1; ; ring *= 2)
         {
+            // Daleko od siatki albo przy punktach w kilku skupiskach pustych kratek jest więcej niż punktów.
+            if (Math.Pow(2 * ring + 1, 3) > Math.Max(1000, _points.Count))
+                return Enumerable.Range(0, _points.Count).MinBy(index => Vector3.DistanceSquared(_points[index], place));
             var (found, best) = (-1, float.MaxValue);
             foreach (var index in Find(center, ring * _cell))
                 if (Vector3.Distance(_points[index], place) is var distance && distance < best)
                     (found, best) = (index, distance);
-            if (found >= 0 && best <= Math.Max(0, ring * _cell - limit) || ring > _rings * 2)
-                return found >= 0 ? found : Enumerable.Range(0, _points.Count).MinBy(index => Vector3.DistanceSquared(_points[index], place));
+            if (found >= 0 && best <= Math.Max(0, ring * _cell - limit))
+                return found;
         }
     }
 

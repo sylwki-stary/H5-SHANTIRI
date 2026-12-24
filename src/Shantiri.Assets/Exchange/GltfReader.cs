@@ -55,9 +55,12 @@ internal sealed class GltfReader
             new GltfMesh((string?)mesh.Item!["name"] ?? $"Siatka {mesh.Index + 1}", [.. Items(mesh.Item["primitives"]).SelectMany(ReadPrimitive)]))];
         if (Items(_json["meshes"]).Any(mesh => Items(mesh!["primitives"]).Any(part => part!["targets"] is not null)))
             _unread.Add("Kształty (shape keys) zostały pominięte, bo gra ich nie zna.");
+        GltfSkin[] skins = [.. Items(_json["skins"]).Select(ReadSkin)];
+        if (nodes.Any(node => node is { Mesh: >= 0, Skin: >= 0 } && meshes[node.Mesh].Primitives.Any(part => part.Skin.Any(skin => skin.Any(influence => influence.Joint >= skins[node.Skin].Joints.Length)))))
+            throw new InvalidDataException("Siatka w pliku .glb wskazuje kość, której nie ma w szkielecie.");
         return new(nodes, meshes, [.. Items(_json["materials"]).Index().Select(material => ReadMaterial(material.Item!, material.Index))],
             [.. Items(_json["images"]).Index().Select(image => ReadImage(image.Item!, image.Index))],
-            [.. Items(_json["skins"]).Select(ReadSkin)], [.. Items(_json["animations"]).Index().Select(animation => ReadAnimation(animation.Item!, animation.Index))], _unread);
+            skins, [.. Items(_json["animations"]).Index().Select(animation => ReadAnimation(animation.Item!, animation.Index))], _unread);
     }
 
     private static GltfNode ReadNode(JsonNode node, int index, int parent)

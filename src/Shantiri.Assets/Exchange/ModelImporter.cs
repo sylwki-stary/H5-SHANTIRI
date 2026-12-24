@@ -206,7 +206,7 @@ internal sealed class ModelImporter
             Array.Fill(kept, -1);
             var after = found.Indices.Length / 3;
             var same = 0;
-            if (!_hasOwnSkeleton && new PartComparer(part.Content, original, _size).Compare(found, out same, out kept))
+            if (!_hasOwnSkeleton && new PartComparer(_source.Skeleton is null ? part.Content with { Skin = [] } : part.Content, original, _size).Compare(found, out same, out kept))
             {
                 _changes.Add(new(ModelChangeKind.Part, name, ModelChangeState.Same, "", mesh));
                 continue;

@@ -53,9 +53,7 @@ internal sealed partial class SceneConverter
             {
                 Fit = new(skeleton, inverseBind);
                 InverseBind = inverseBind;
-                // Scena może stać gdzie indziej niż siatka połączona z kośćmi, na przykład gdy przesunięto cały szkielet jako obiekt.
-                var first = Fit.Known[0];
-                worldToGame = ExchangeAxes.Invert(inverseBind[first]!.Value * _places[joints[first]]) * Fit.ToGame;
+                worldToGame = FindWorldToGame(Fit, inverseBind, joints);
             }
         }
         WorldToGame = worldToGame;
@@ -76,6 +74,28 @@ internal sealed partial class SceneConverter
 
     /// <summary>Ile wierzchołków miało więcej kości, niż przyjmuje gra.</summary>
     public int ReducedVertices { get; private set; }
+
+    /// <summary>
+    /// Szkielet stoi zwykle w jakimś obiekcie, który mógł zostać przesunięty. Blender liczy macierze kości na scenie, razem z tym obiektem,
+    /// a niektóre programy względem niego. Widać to po tym, gdzie stoją kości.
+    /// </summary>
+    // Miejsce samych kości nic tu nie mówi: w wielu modelach z gry poza spoczynkowa jest inna niż ta, w której siatkę połączono z kośćmi.
+    private Matrix4x4 FindWorldToGame(BindFit fit, Matrix4x4?[] inverseBind, int[] joints)
+    {
+        var holder = -1;
+        for (var node = _scene.Nodes[joints[fit.Known[0]]].Parent; node >= 0; node = _scene.Nodes[node].Parent)
+            holder = FindOwnBone(node) >= 0 || _scene.Skins.Any(skin => skin.Joints.Contains(node)) ? -1 : holder < 0 ? node : holder;
+        if (holder < 0 || !Matrix4x4.Invert(_places[holder], out var inside) || CountInBind(inside) <= CountInBind(Matrix4x4.Identity))
+            return fit.ToGame;
+        return inside * fit.ToGame;
+
+        int CountInBind(Matrix4x4 move)
+        {
+            const float tolerance = 1e-2f;
+            return fit.Known.Count(bone => inverseBind[bone]!.Value * _places[joints[bone]] * move is var difference
+                && ExchangeAxes.GetDifference(difference, Matrix4x4.Identity) < tolerance && difference.Translation.Length() < tolerance * Math.Max(1, _places[joints[bone]].Translation.Length()));
+        }
+    }
 
     /// <summary>Numer kości z gry, którą jest ten węzeł, albo -1.</summary>
     public int FindOwnBone(int node)
@@ -139,28 +159,42 @@ internal sealed partial class SceneConverter
                 && Vector3.Distance(skin.InverseBind[i].Translation, inverse.Translation) < 1e-3f;
             moves[i] = isSame ? Fit!.GetMove(bones[i]) : skin.InverseBind[i] * ExchangeAxes.Invert(inverse) * Fit!.GetMove(bones[i]);
         }
-        Matrix4x4[] turns = [.. moves.Select(GetNormalMatrix)];
+        var hasOneMove = moves.Distinct().Count() < 2;
 
         var result = new ImportedVertex[part.Positions.Length];
         for (var i = 0; i < result.Length; i++)
         {
-            var (position, normal, sum) = (Vector3.Zero, Vector3.Zero, 0f);
             var weights = new Dictionary<int, float>();
             foreach (var (joint, weight) in part.Skin[i])
             {
-                position += Vector3.Transform(part.Positions[i], moves[joint]) * weight;
-                normal += GetNormal(part, i, turns[joint]) * weight;
-                sum += weight;
                 if (bones[joint] >= 0)
                     weights[bones[joint]] = weights.GetValueOrDefault(bones[joint]) + weight;
                 if (FindOwnBone(skin.Joints[joint]) < 0)
                     _foreign[_scene.Nodes[skin.Joints[joint]].Name] = bones[joint] < 0 ? "" : _skeleton!.Bones[bones[joint]].Name;
             }
-            var isMoved = moves.Length > 0 && Fit!.Moved.Count > 0;
-            result[i] = new(sum > 0 && isMoved ? position / sum : Vector3.Transform(part.Positions[i], sum > 0 ? moves[part.Skin[i][0].Joint] : Fit!.ToGame),
-                sum > 0 ? Normalize(normal) : GetNormal(part, i, GetNormalMatrix(Fit!.ToGame)), GetTexture(part, i), GetTexture2(part, i), Reduce(weights));
+            var move = FindMove(part.Skin[i]);
+            // Blender przelicza normalne tą samą macierzą co położenia (io_scene_gltf2, skin_into_bind_pose), więc wracają tą samą drogą.
+            result[i] = new(Vector3.Transform(part.Positions[i], move), GetNormal(part, i, Fit!.IsRemapped ? move : GetNormalMatrix(move)), GetTexture(part, i), GetTexture2(part, i), Reduce(weights));
         }
         return result;
+
+        Matrix4x4 FindMove(GltfInfluence[] influences)
+        {
+            var used = influences.Where(influence => influence.Weight > 0).ToArray();
+            if (used.Length == 0)
+                return Fit!.ToGame;
+            if (used.Length == 1 || hasOneMove)
+                return moves[used[0].Joint];
+            var sum = used.Sum(influence => influence.Weight);
+            var (moved, remapped) = (new Matrix4x4(), new Matrix4x4());
+            foreach (var (joint, weight) in used)
+            {
+                moved += moves[joint] * (weight / sum);
+                if (Fit!.IsRemapped)
+                    remapped += (Matrix4x4.Invert(moves[joint], out var back) ? back : default) * (weight / sum);
+            }
+            return Fit!.IsRemapped && Matrix4x4.Invert(remapped, out var result) ? result : moved;
+        }
     }
 
     /// <summary>Cztery najsilniejsze kości, bo więcej gra nie przyjmuje. Ich wagi sumują się do jedności.</summary>
@@ -176,8 +210,16 @@ internal sealed partial class SceneConverter
         return [.. used.Select(influence => influence with { Weight = influence.Weight / sum })];
     }
 
-    // Normalne przelicza się odwrotnością i transpozycją, żeby przy nierównej skali zostały prostopadłe.
-    private static Matrix4x4 GetNormalMatrix(Matrix4x4 matrix) => Matrix4x4.Transpose(ExchangeAxes.Invert(matrix with { Translation = Vector3.Zero }));
+    // Normalne przelicza się tak, żeby przy nierównej skali zostały prostopadłe. Iloczyny osi dają to samo co transpozycja odwrotności,
+    // a działają też przy skali bliskiej zera.
+    private static Matrix4x4 GetNormalMatrix(Matrix4x4 matrix)
+    {
+        var (x, y, z) = (new Vector3(matrix.M11, matrix.M12, matrix.M13), new Vector3(matrix.M21, matrix.M22, matrix.M23), new Vector3(matrix.M31, matrix.M32, matrix.M33));
+        var (a, b, c) = (Vector3.Cross(y, z), Vector3.Cross(z, x), Vector3.Cross(x, y));
+        if (Vector3.Dot(a, x) < 0) // Odbicie lustrzane.
+            (a, b, c) = (-a, -b, -c);
+        return new(a.X, a.Y, a.Z, 0, b.X, b.Y, b.Z, 0, c.X, c.Y, c.Z, 0, 0, 0, 0, 1);
+    }
 
     private static Vector3 GetNormal(GltfPrimitive part, int index, Matrix4x4 turn) => part.Normals.Length == 0 ? Vector3.Zero : Normalize(Vector3.TransformNormal(part.Normals[index], turn));
 

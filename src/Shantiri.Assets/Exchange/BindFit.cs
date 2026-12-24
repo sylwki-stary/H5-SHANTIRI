@@ -12,43 +12,65 @@ internal sealed class BindFit
     private const int Rounds = 4;
     private const float MaxMove = 0.01f; // Część wielkości modelu.
     private const float MaxTurn = 0.02f; // Długość różnicy osi, około jednego stopnia.
+    private const float Rounding = 1e-3f;
 
     private readonly Matrix4x4[] _turns;
-    private readonly Matrix4x4?[] _moves;
+    private readonly Matrix4x4[] _moves;
 
     /// <param name="inverseBind">Macierze z pliku według numerów kości z gry. Null, gdy w pliku nie ma takiej kości.</param>
     public BindFit(SkeletonContent skeleton, Matrix4x4?[] inverseBind)
     {
         int[] known = [.. Enumerable.Range(0, inverseBind.Length).Where(bone => inverseBind[bone] is not null)];
-        Matrix4x4[] wanted = [.. skeleton.Bones.Select(bone => ExchangeAxes.Invert(bone.InverseBind))];
+        Matrix4x4[] places = [.. skeleton.Bones.Select(bone => ExchangeAxes.Invert(bone.InverseBind))];
         var found = new Matrix4x4[inverseBind.Length];
         foreach (var bone in known)
             found[bone] = ExchangeAxes.Invert(inverseBind[bone]!.Value);
-        // Zwykły przypadek: kości stoją tam, gdzie po eksporcie. Wtedy liczby siatki wracają bez błędów zaokrągleń.
-        var size = FindSize(known.Select(bone => wanted[bone].Translation));
-        ToGame = known.All(bone => IsClose(found[bone] * ExchangeAxes.ToGame, wanted[bone], size)) ? ExchangeAxes.ToGame : Fit(known, found, wanted, size);
+        // Dalej liczą się miejsca i kierunki. Skala kości w tej pozie bywa w grze prawie zerowa, a osobno jej nie widać.
+        var scales = found.Select(GetScale).ToArray();
+        // Edytor, który gubi skalę kości, przelicza też siatkę. Widać to także wtedy, gdy same kości stoją w obu pozach tak samo.
+        var hasLostScale = CountScaled(found) < CountScaled(places);
+        foreach (var bone in known)
+            found[bone] = RemoveScale(found[bone]);
 
-        _moves = new Matrix4x4?[inverseBind.Length];
+        Matrix4x4[] exact = [.. places.Select(RemoveScale)];
+        var edited = RemoveScales(skeleton, places, out var isSkewed);
+        var size = FindSize(known.Select(bone => exact[bone].Translation));
+        // Zwykły przypadek: kości stoją tam, gdzie po eksporcie. Wtedy liczby siatki wracają bez błędów zaokrągleń.
+        var ways = hasLostScale ? new[] { edited, exact } : [exact, edited];
+        var (wanted, fit) = ways.Select(places => (Places: places, Fit: ExchangeAxes.ToGame)).MaxBy(way => CountClose(way, Rounding));
+        if (CountClose((wanted, fit), Rounding) <= known.Length / 2)
+            (wanted, fit) = ways.Select(places => (Places: places, Fit: Fit(known, found, places, size))).MaxBy(way => CountClose(way, MaxMove));
+        IsRemapped = wanted == edited;
+        ToGame = fit;
+        Scale = 1 / GetScale(ToGame);
+
+        // Powiększony obiekt szkieletu ma skalę także w kościach. Po zatwierdzeniu skali w edytorze (Ctrl+A) większe są tylko odległości.
+        var boneScale = known.Length == 0 ? 1 : known.Select(bone => wanted == edited ? scales[bone] : scales[bone] / GetScale(places[bone])).Order().ElementAt(known.Length / 2);
+        var unit = Math.Abs(MathF.Log(boneScale)) < Math.Abs(MathF.Log(boneScale / Scale)) ? Scale : 1;
         // Inny układ osi w kościach to nie ruch, o ile dotyczy większości z nich.
-        var hasOwnAxes = known.Count(bone => GetTurn(found[bone] * ToGame, wanted[bone]) > MaxTurn) > known.Length / 2;
+        var hasOwnAxes = known.Count(bone => ExchangeAxes.GetDifference(RemoveScale(found[bone] * ToGame), wanted[bone]) > MaxTurn) > known.Length / 2;
+        (_turns, _moves) = (new Matrix4x4[inverseBind.Length], new Matrix4x4[inverseBind.Length]);
         var moved = new List<string>();
         foreach (var bone in known)
         {
             var place = RemoveScale(found[bone] * ToGame);
-            if (Vector3.Distance(place.Translation, wanted[bone].Translation) <= MaxMove * size && (hasOwnAxes || GetTurn(place, wanted[bone]) <= MaxTurn))
-                continue;
-            if (hasOwnAxes) // Bez wspólnych osi nie wiadomo, o ile kość się obróciła, więc liczy się tylko przesunięcie.
-                place = wanted[bone] with { Translation = place.Translation };
-            _moves[bone] = ExchangeAxes.Invert(place) * wanted[bone];
-            moved.Add(skeleton.Bones[bone].Name);
+            // Stały obrót między osiami kości z gry i z pliku.
+            _turns[bone] = Matrix4x4.CreateScale(unit) * (hasOwnAxes ? GetAxes(wanted[bone]) * ExchangeAxes.Invert(GetAxes(place)) : Matrix4x4.Identity);
+            _moves[bone] = FindMove(inverseBind[bone]!.Value, skeleton.Bones[bone].InverseBind, places[bone], _turns[bone], size);
+            if (!(IsRemapped && isSkewed[bone]) && (Vector3.Distance(place.Translation, wanted[bone].Translation) > MaxMove * size || !hasOwnAxes && ExchangeAxes.GetDifference(place, wanted[bone]) > MaxTurn))
+                moved.Add(skeleton.Bones[bone].Name);
         }
         Moved = moved;
-        Scale = 1 / GetScale(ToGame);
-        _turns = new Matrix4x4[inverseBind.Length];
-        // Stały obrót między osiami kości z gry i z pliku.
-        foreach (var bone in known)
-            _turns[bone] = ExchangeAxes.Invert(found[bone] * GetMove(bone) * skeleton.Bones[bone].InverseBind);
         Known = known;
+
+        int CountScaled(Matrix4x4[] bones)
+        {
+            var middle = known.Length == 0 ? 1 : known.Select(bone => GetScale(bones[bone])).Order().ElementAt(known.Length / 2);
+            return known.Count(bone => Enumerable.Range(0, 3).Any(axis => Math.Abs(GetAxis(bones[bone], axis).Length() - middle) > 0.01f * middle));
+        }
+
+        int CountClose((Matrix4x4[] Places, Matrix4x4 Fit) way, float tolerance) => known.Count(bone => RemoveScale(found[bone] * way.Fit) is var place
+            && Vector3.Distance(place.Translation, way.Places[bone].Translation) <= tolerance * size && (tolerance > Rounding || ExchangeAxes.GetDifference(place, way.Places[bone]) <= tolerance));
     }
 
     /// <summary>Zamienia punkt z pliku na punkt w układzie gry.</summary>
@@ -61,11 +83,67 @@ internal sealed class BindFit
     public IReadOnlyList<string> Moved { get; }
     public IReadOnlyList<int> Known { get; }
 
+    /// <summary>Edytor przeliczył siatkę na własną pozę łączenia, więc wierzchołek z kilkoma kośćmi trzeba przeliczyć odwrotnie do tego, co zrobił.</summary>
+    public bool IsRemapped { get; }
+
     /// <summary>Zamienia punkt siatki połączony z tą kością na punkt siatki z gry.</summary>
-    public Matrix4x4 GetMove(int bone) => _moves[bone] is { } move ? ToGame * move : ToGame;
+    public Matrix4x4 GetMove(int bone) => _moves[bone];
 
     /// <summary>Miejsce kości z gry, gdy kość z pliku stoi w podanym miejscu.</summary>
     public Matrix4x4 GetPlace(int bone, Matrix4x4 place) => _turns[bone] * place;
+
+    /// <summary>Miejsce kości z gry względem nadrzędnej, gdy znane jest miejsce kości z pliku względem jej nadrzędnej.</summary>
+    public Matrix4x4 GetPlace(int bone, Matrix4x4 place, int parent) => _turns[bone] * place * ExchangeAxes.Invert(_turns[parent]);
+
+    /// <summary>
+    /// Blender łączy siatkę z kośćmi po swojemu: kość główną zostawia w pozie spoczynkowej, a z pozostałych bierze przesunięcie i obrót względem
+    /// nadrzędnej, bez skali. Siatkę przelicza tak, żeby wyglądała tak samo. Kości stoją wtedy gdzie indziej niż w grze, choć nikt ich nie ruszał.
+    /// </summary>
+    /// <param name="isSkewed">Kości, których obrotu w tej pozie nie da się przewidzieć: skala nadrzędnej, inna dla każdej osi, pochyliła im osie.</param>
+    // Sprawdzone na plikach zapisanych przez Blendera. Odbicie lustrzane zamienia on na odwrócenie wszystkich osi.
+    private static Matrix4x4[] RemoveScales(SkeletonContent skeleton, Matrix4x4[] places, out bool[] isSkewed)
+    {
+        var result = new Matrix4x4[places.Length];
+        isSkewed = new bool[places.Length];
+        foreach (var (index, bone) in skeleton.Bones.Index())
+        {
+            var local = bone.Parent < 0 ? ModelExporter.ToMatrix(bone.Rest) : places[index] * skeleton.Bones[bone.Parent].InverseBind;
+            var axes = GetAxes(RemoveScale(local));
+            if (axes.GetDeterminant() < 0)
+                axes *= -1;
+            var turn = Matrix4x4.CreateFromQuaternion(Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(axes)));
+            isSkewed[index] = bone.Parent >= 0 && isSkewed[bone.Parent] || ExchangeAxes.GetDifference(turn, axes with { M44 = 1 }) > Rounding;
+            result[index] = (turn with { Translation = local.Translation }) * (bone.Parent < 0 ? Matrix4x4.Identity : result[bone.Parent]);
+        }
+        return result;
+    }
+
+    /// <summary>Punkt siatki ma względem kości z gry leżeć tam, gdzie leży względem kości z pliku.</summary>
+    private Matrix4x4 FindMove(Matrix4x4 inverseBind, Matrix4x4 known, Matrix4x4 place, Matrix4x4 turn, float size)
+    {
+        // Najpierw sprawdzenie bez odwracania, bo przy skali bliskiej zera odwrotność jest niedokładna.
+        if (IsSame(inverseBind, ToGame * known, 1e-4f, size))
+            return ToGame;
+        var move = inverseBind * ExchangeAxes.Invert(turn) * place;
+        return Vector3.Distance(move.Translation, ToGame.Translation) <= 1e-5f * size && ExchangeAxes.GetDifference(move, ToGame) <= 1e-5f ? ToGame : move;
+    }
+
+    // Skala kości mnoży kolumny, więc każdą porównuje się z jej własną wielkością.
+    private static bool IsSame(Matrix4x4 a, Matrix4x4 b, float tolerance, float size)
+    {
+        for (var column = 0; column < 3; column++)
+        {
+            var length = new Vector3(b[0, column], b[1, column], b[2, column]).Length();
+            for (var row = 0; row < 4; row++)
+                if (Math.Abs(a[row, column] - b[row, column]) > tolerance * length * (row == 3 ? size : 1))
+                    return false;
+        }
+        return true;
+    }
+
+    private static Vector3 GetAxis(Matrix4x4 matrix, int row) => new(matrix[row, 0], matrix[row, 1], matrix[row, 2]);
+
+    private static Matrix4x4 GetAxes(Matrix4x4 matrix) => matrix with { Translation = Vector3.Zero };
 
     /// <summary>Wspólne przesunięcie, obrót i skala dla większości kości. Kości, które odstają, w kolejnych rundach już się nie liczą.</summary>
     private static Matrix4x4 Fit(int[] known, Matrix4x4[] found, Matrix4x4[] wanted, float size)
@@ -141,22 +219,20 @@ internal sealed class BindFit
         }
     }
 
-    private static bool IsClose(Matrix4x4 a, Matrix4x4 b, float size) =>
-        Vector3.Distance(a.Translation, b.Translation) <= 1e-3f * size && ExchangeAxes.GetDifference(a, b) <= 1e-3f;
-
-    private static float GetTurn(Matrix4x4 a, Matrix4x4 b) => ExchangeAxes.GetDifference(RemoveScale(a), RemoveScale(b));
-
     private static Matrix4x4 RemoveScale(Matrix4x4 matrix)
     {
         for (var row = 0; row < 3; row++)
         {
-            var axis = Vector3.Normalize(new(matrix[row, 0], matrix[row, 1], matrix[row, 2]));
+            var axis = GetAxis(matrix, row);
+            axis /= Math.Max(axis.Length(), float.Epsilon);
             (matrix[row, 0], matrix[row, 1], matrix[row, 2]) = (axis.X, axis.Y, axis.Z);
         }
         return matrix;
     }
 
-    private static float GetScale(Matrix4x4 matrix) => new Vector3(matrix.M11, matrix.M12, matrix.M13).Length();
+    // Skala jest wspólna, więc oś ściśnięta do zera nic o niej nie mówi. Bierze się środkową z trzech.
+    private static float GetScale(Matrix4x4 matrix) =>
+        Enumerable.Range(0, 3).Select(row => GetAxis(matrix, row).Length()).Order().ElementAt(1);
 
     private static Vector3 Mean(IEnumerable<Vector3> points)
     {

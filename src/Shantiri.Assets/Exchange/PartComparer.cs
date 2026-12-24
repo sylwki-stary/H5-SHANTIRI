@@ -5,6 +5,7 @@ using Shantiri.Core;
 namespace Shantiri.Assets.Exchange;
 
 /// <summary>Porównuje część z edytora z częścią z gry. Edytory zmieniają kolejność wierzchołków i trójkątów, więc liczy się tylko to, co widać.</summary>
+/// <param name="original">Bez kości, gdy eksport też ich nie miał.</param>
 /// <param name="raw">Wierzchołki tak, jak leżą w pliku gry.</param>
 /// <param name="size">Wielkość całego modelu.</param>
 internal sealed class PartComparer(MeshPart original, GameVertex[] raw, float size)

@@ -1,3 +1,4 @@
+using System.Numerics;
 using Shantiri.Assets.Content;
 using Shantiri.Assets.Files;
 using Shantiri.Core;
@@ -26,7 +27,7 @@ internal sealed class ExchangeSource
 
         SkeletonField = model.Find("Skeleton");
         SkeletonFile = library.ReadObject(SkeletonField)?.ContentFile;
-        Skeleton = SkeletonFile is null ? null : library.Read(SkeletonFile, GrannyReader.ReadSkeleton);
+        Skeleton = SkeletonFile is null ? null : LimitScale(library.Read(SkeletonFile, GrannyReader.ReadSkeleton));
 
         MaterialFields = model.Items("Materials");
         (Parts, Materials) = ReadParts(geometry);
@@ -100,10 +101,49 @@ internal sealed class ExchangeSource
                     material = materials.Count;
                     materials.Add(new(materialNames.Add(FindMaterialName(used)), used, look, used < 0 ? null : FindTexture(MaterialFields[used])));
                 }
-                parts.Add(new(mesh, index, number, name, material, isRigid ? content with { Skin = [] } : content));
+                parts.Add(new(mesh, index, number, name, material, isRigid ? content with { Skin = [] } : LimitBones(content)));
             }
         }
         return (parts, materials);
+    }
+
+    // Kość ściśnięta prawie do zera (1e-12) ma w macierzy łączenia z siatką ogromne liczby i Blender gubi przy nich siatkę oraz ruch. Do wymiany
+    // wystarczy skala, przy której takiej osi i tak nie widać. Szkielet w grze zostaje bez zmian.
+    private static SkeletonContent LimitScale(SkeletonContent skeleton)
+    {
+        const float most = 50; // Większa gubi normalne, bo Blender trzyma je w 16 bitach.
+        var max = most * skeleton.Bones.SelectMany(bone => Enumerable.Range(0, 3).Select(axis => GetLength(bone.InverseBind, axis))).Order().ElementAtOrDefault(skeleton.Bones.Count * 3 / 2);
+        return skeleton with { Bones = [.. skeleton.Bones.Select(bone => bone with { InverseBind = Limit(bone.InverseBind) })] };
+
+        static float GetLength(Matrix4x4 matrix, int axis) => new Vector3(matrix[0, axis], matrix[1, axis], matrix[2, axis]).Length();
+
+        Matrix4x4 Limit(Matrix4x4 matrix)
+        {
+            for (var axis = 0; axis < 3; axis++)
+            {
+                var length = GetLength(matrix, axis);
+                for (var row = 0; row < 4 && length > max; row++)
+                    matrix[row, axis] *= max / length;
+            }
+            return matrix;
+        }
+    }
+
+    // Niektóre siatki z gry wskazują kości, których ich szkielet nie ma. Podgląd bierze wtedy ostatnią (Render/Models/Skinning.cs), więc tak samo
+    // wygląda plik .glb. To założenie: badania nie mówią, co robi gra.
+    private MeshPart LimitBones(MeshPart part)
+    {
+        if (Skeleton is not { Bones.Count: > 0 and var count } || part.Skin.All(skin => Limit(skin) == skin))
+            return part;
+        return part with { Skin = [.. part.Skin.Select(Limit)] };
+
+        SkinWeights Limit(SkinWeights skin)
+        {
+            var bones = 0u;
+            for (var shift = 0; shift < 32; shift += 8)
+                bones |= Math.Min(skin.Bones >> shift & 255, (uint)count - 1) << shift;
+            return skin with { Bones = bones };
+        }
     }
 
     private string FindMaterialName(int number)

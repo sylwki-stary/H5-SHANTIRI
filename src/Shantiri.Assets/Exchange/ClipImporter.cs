@@ -13,6 +13,7 @@ internal sealed class ClipImporter(GltfScene scene, SceneConverter converter, Sk
 {
     // Blender zapisuje ruch na nowo, zwykle 24 razy na sekundę, więc liczby nigdy nie wracają takie same.
     private const float SameRotation = 0.99998f; // cos połowy kąta, około 0,7°
+    private const float SameTurn = 0.0126f; // Ten sam kąt jako przesunięcie końca osi o długości jeden.
     private const float SameScale = 0.01f;
     private const float FrameLength = 1 / 24f;
     private const float DefaultStep = 1 / 30f;
@@ -28,7 +29,9 @@ internal sealed class ClipImporter(GltfScene scene, SceneConverter converter, Sk
         var end = animation.Duration;
         var step = original is { TimeStep: > 0 } ? original.TimeStep : DefaultStep;
         // Edytor kończy na pełnej klatce, więc koniec może wypaść trochę wcześniej albo później.
-        var hasNewLength = original is null || Math.Abs(end - original.Duration) > 1.5f * Math.Max(FrameLength, step);
+        var limit = 1.5f * Math.Max(FrameLength, step);
+        // Animacja z jednym kluczem to poza. Sama nie ma długości, więc zostaje ta z gry.
+        var hasNewLength = original is null || end > limit && Math.Abs(end - original.Duration) > limit;
         var duration = hasNewLength ? Math.Max(end, step) : original!.Duration;
         var tracks = animation.Tracks.GroupBy(track => track.Node).ToDictionary(group => group.Key, group => group.First());
         var known = (original?.Tracks ?? []).DistinctBy(track => track.Bone).ToDictionary(track => track.Bone);
@@ -40,8 +43,11 @@ internal sealed class ClipImporter(GltfScene scene, SceneConverter converter, Sk
         {
             float[] moments = [.. animation.Tracks.SelectMany(track => new[] { track.Position, track.Rotation, track.Scale }).Select(channel => channel?.Times ?? [])
                 .MaxBy(times => times.Length)?.Where(time => time <= duration) ?? []];
-            var found = Sample(moments, tracks);
             var times = ModelExporter.GetTimes(original!);
+            // Rzadkie klucze, na przykład nieruchomej pozy, nie mówią, co gra ma pomiędzy nimi.
+            if (moments.Length * limit < duration)
+                moments = times;
+            var found = Sample(moments, tracks);
             for (var bone = 0; bone < isChanged.Length; bone++)
                 if (_nodes[bone] >= 0)
                     isChanged[bone] = Compare(ModelExporter.Sample(original!, known.GetValueOrDefault(skeleton.Bones[bone].Name), skeleton.Bones[bone], times, animator, out _), times, found[bone], moments, skeleton.Bones[bone].Parent < 0);
@@ -77,18 +83,25 @@ internal sealed class ClipImporter(GltfScene scene, SceneConverter converter, Sk
 
     private (bool, bool, bool) Compare(GltfTransform[] wanted, float[] times, BoneTransform[] found, float[] moments, bool isRoot)
     {
-        var (position, rotation, scale) = (false, false, false);
+        var (position, rotation, scale, isOther) = (false, false, false, false);
         foreach (var (index, moment) in moments.Index())
         {
             var place = ModelExporter.ToNode(found[index], isRoot, out _);
             var next = Math.Clamp(Array.BinarySearch(times, moment) is var exact && exact < 0 ? ~exact : exact, 1, times.Length - 1);
             var (from, to) = wanted.Length == 1 ? (wanted[0], wanted[0]) : (wanted[next - 1], wanted[next]);
             var part = Math.Clamp((moment - times[next - 1]) / (times[next] - times[next - 1]), 0, 1);
-            position |= Vector3.Distance(place.Position, Vector3.Lerp(from.Position, to.Position, part)) > _samePlace;
-            rotation |= Math.Abs(Quaternion.Dot(place.Rotation, Quaternion.Slerp(from.Rotation, to.Rotation, part))) < SameRotation;
-            scale |= Vector3.Distance(place.Scale, Vector3.Lerp(from.Scale, to.Scale, part)) > SameScale;
+            var known = new GltfTransform(Vector3.Lerp(from.Position, to.Position, part), Quaternion.Slerp(from.Rotation, to.Rotation, part), Vector3.Lerp(from.Scale, to.Scale, part));
+            position |= Vector3.Distance(place.Position, known.Position) > _samePlace;
+            var hasOtherScale = Vector3.Distance(place.Scale, known.Scale) > SameScale;
+            isOther |= hasOtherScale;
+            // Odbicie lustrzane i skala zero mają wiele zapisów, a liczy się tylko to, gdzie trafiają osie.
+            if (ExchangeAxes.GetDifference(place.ToMatrix(), known.ToMatrix()) <= SameTurn * Math.Max(1, known.Scale.Length()))
+                continue;
+            scale |= hasOtherScale;
+            rotation |= !hasOtherScale || Math.Abs(Quaternion.Dot(place.Rotation, known.Rotation)) < SameRotation;
         }
-        return (position, rotation, scale);
+        // Nowy obrót pasuje do starej skali tylko wtedy, gdy obie mają ten sam zapis.
+        return (rotation || scale) && isOther ? (position, true, true) : (position, rotation, scale);
     }
 
     /// <summary>Miejsca wszystkich kości względem nadrzędnych, w układzie gry. Kości spoza pliku stoją w pozie spoczynkowej.</summary>
@@ -108,35 +121,48 @@ internal sealed class ClipImporter(GltfScene scene, SceneConverter converter, Sk
                 if (_nodes[index] < 0)
                 {
                     result[index][frame] = bone.Rest;
-                    places[index] = ToMatrix(bone.Rest) * parent;
+                    places[index] = ModelExporter.ToMatrix(bone.Rest) * parent;
                     continue;
                 }
                 places[index] = converter.Fit!.GetPlace(index, GetWorld(_nodes[index]) * converter.WorldToGame);
-                var place = ExchangeAxes.Split(places[index] * ExchangeAxes.Invert(parent), out _);
+                // Kość nadrzędna ze skalą zero, którą gra ukrywa część modelu, nie ma odwrotności, więc miejsce liczy się wprost z pliku.
+                var local = bone.Parent >= 0 && _nodes[bone.Parent] >= 0 && GetLocal(_nodes[index], _nodes[bone.Parent]) is { } moved ? converter.Fit.GetPlace(index, moved, bone.Parent)
+                    : Matrix4x4.Invert(parent, out var toParent) ? places[index] * toParent : ModelExporter.ToMatrix(bone.Rest);
+                var place = ExchangeAxes.Split(local, out _);
                 result[index][frame] = new(place.Position, place.Rotation, Matrix4x4.CreateScale(place.Scale));
+            }
+
+            // Miejsce węzła względem innego, który jest gdzieś nad nim.
+            Matrix4x4? GetLocal(int node, int above)
+            {
+                var local = Matrix4x4.Identity;
+                for (; node != above; node = scene.Nodes[node].Parent)
+                {
+                    if (node < 0)
+                        return null;
+                    local *= GetNode(node).ToMatrix();
+                }
+                return local;
             }
 
             Matrix4x4 GetWorld(int node)
             {
                 if (isReady[node])
                     return world[node];
-                var (_, parent, local, _, _) = scene.Nodes[node];
-                if (tracks.TryGetValue(node, out var track))
-                    local = new(track.Position?.Read(times[frame], false).AsVector3() ?? local.Position,
-                        track.Rotation is { } turn ? Quaternion.Normalize(GltfChannel.ToRotation(turn.Read(times[frame], true))) : local.Rotation,
-                        track.Scale?.Read(times[frame], false).AsVector3() ?? local.Scale);
+                var (parent, local) = (scene.Nodes[node].Parent, GetNode(node).ToMatrix());
                 isReady[node] = true;
-                return world[node] = parent < 0 ? local.ToMatrix() : local.ToMatrix() * GetWorld(parent);
+                return world[node] = parent < 0 ? local : local * GetWorld(parent);
+            }
+
+            GltfTransform GetNode(int node)
+            {
+                var local = scene.Nodes[node].Local;
+                return !tracks.TryGetValue(node, out var track) ? local : new(track.Position?.Read(times[frame], false).AsVector3() ?? local.Position,
+                    track.Rotation is { } turn ? Quaternion.Normalize(GltfChannel.ToRotation(turn.Read(times[frame], true))) : local.Rotation,
+                    track.Scale?.Read(times[frame], false).AsVector3() ?? local.Scale);
             }
         });
         return result;
-    }
-
-    private static Matrix4x4 ToMatrix(BoneTransform place)
-    {
-        var matrix = place.Scale * Matrix4x4.CreateFromQuaternion(place.Rotation);
-        matrix.Translation = place.Position;
-        return matrix;
     }
 
     private static int[] FindNodes(GltfScene scene, SceneConverter converter, SkeletonContent skeleton)
@@ -161,13 +187,18 @@ internal sealed class ClipImporter(GltfScene scene, SceneConverter converter, Sk
 
     private static MotionCurve CreateRotation(float[] times, BoneTransform[] places)
     {
-        var previous = Quaternion.Identity;
+        var previous = places.FirstOrDefault(place => !IsHidden(place), places[0]).Rotation;
         return CreateCurve(times, places, place =>
         {
+            // Obrotu kości, która znikła, nie da się odczytać. Zostaje poprzedni, bo inny byłoby widać w drodze do niego.
+            if (IsHidden(place))
+                return [previous.X, previous.Y, previous.Z, previous.W];
             // Gra łączy klatki liczba po liczbie, więc sąsiednie obroty muszą mieć ten sam znak.
             previous = Quaternion.Dot(previous, place.Rotation) < 0 ? -place.Rotation : place.Rotation;
             return [previous.X, previous.Y, previous.Z, previous.W];
         });
+
+        static bool IsHidden(BoneTransform place) => Math.Abs(place.Scale.M11) < SameScale / 10 || Math.Abs(place.Scale.M22) < SameScale / 10 || Math.Abs(place.Scale.M33) < SameScale / 10;
     }
 
     // Pusta krzywa to skala 1.
