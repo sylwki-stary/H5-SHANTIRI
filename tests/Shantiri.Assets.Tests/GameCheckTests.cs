@@ -154,6 +154,8 @@ public sealed class GameCheckTests : IDisposable
     private sealed class StillAnimator : IAnimator
     {
         public ModelPose GetPose(ModelContent model, AnimationContent animation, float time, float passed = 0) => new([], []);
+
+        public BoneTransform GetTransform(ClipContent clip, BoneTrack track, float time) => default;
     }
 
     private sealed class Progress(ConcurrentQueue<GameCheckProgress> values) : IProgress<GameCheckProgress>

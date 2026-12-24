@@ -309,7 +309,8 @@ internal sealed record ChosenObject(SceneObject Source, SceneObjectFacts About)
 internal sealed class ObjectModel : INotifyPropertyChanged
 {
     private readonly CoreSession _session;
-    private IResourceLibrary? _library;
+    private IResourceLibrary? _library; // Ten, z którego jest podgląd. Po zmianach w edytorze graficznym nie jest to spis gry.
+    private IResourceLibrary? _source;
     private const int MaxText = 200_000;
 
     private string? _path;
@@ -331,6 +332,9 @@ internal sealed class ObjectModel : INotifyPropertyChanged
         _session = session;
         Player = new(session);
         Sound = new(session);
+        Exchange = new(session);
+        Exchange.ShownChanged += () => Open(_path);
+        Exchange.PropertyChanged += (_, _) => PropertyChanged?.Invoke(this, new(nameof(ChosenMesh)));
         PropertyChangedEventManager.AddHandler(session, FollowLibrary, ""); // Zamknięta karta nie może zostać w pamięci.
         Open(null);
     }
@@ -343,6 +347,7 @@ internal sealed class ObjectModel : INotifyPropertyChanged
         {
             field = value;
             Player.IsVisible = value;
+            Exchange.IsActive = value;
             FollowLibrary(null, null);
         }
     }
@@ -350,7 +355,7 @@ internal sealed class ObjectModel : INotifyPropertyChanged
     private void FollowLibrary(object? sender, PropertyChangedEventArgs? e)
     {
         // Nowy spis zna dokładniejsze rodzaje plików, a po odświeżeniu gry albo wyborze wersji także inną zawartość.
-        if (IsActive && _library != _session.PreviewLibrary)
+        if (IsActive && _source != _session.PreviewLibrary)
             Open(_path);
     }
 
@@ -511,6 +516,15 @@ internal sealed class ObjectModel : INotifyPropertyChanged
     public AnimationPlayer Player { get; }
     public SoundPreview Sound { get; }
 
+    /// <summary>Wymiana modelu z edytorem grafiki.</summary>
+    public ExchangeModel Exchange { get; }
+
+    /// <summary>Siatka zaznaczona w panelu wymiany.</summary>
+    public string? ChosenMesh => Exchange.ChosenMesh;
+
+    /// <summary>Co jest w podglądzie. Ten sam obiekt po zmianach nie przestawia kamery.</summary>
+    public string? Subject => _selected is null ? null : $"{_path}|{_selected.Path}|{_selected.Label}|{_selected.Variant}|{ShowsUnderground}";
+
     /// <summary>Czy zaznaczona część jest dźwiękiem.</summary>
     public bool HasSound => Sound.HasSound && !HasText;
 
@@ -538,24 +552,33 @@ internal sealed class ObjectModel : INotifyPropertyChanged
 
     public void Open(string? path)
     {
-        if (_library != _session.PreviewLibrary)
+        var isNew = path != _path || _source != _session.PreviewLibrary;
+        if (_source != _session.PreviewLibrary)
             Lighting.Find(_session.PreviewLibrary);
         // Nowy spis otwiera ten sam obiekt ponownie. Wybrana animacja ma wtedy grać dalej.
         _wantedAnimation = path == _path ? Player.Selected : null;
+        var isSame = path == _path && Model is not null;
         if (path != _path)
             (Roots, ShowsUnderground, ShowsSource) = ([], false, false);
-        (_library, _path) = (_session.PreviewLibrary, path);
+        (_source, _path) = (_session.PreviewLibrary, path);
+        if (isNew)
+            Exchange.Open(_source, path is null ? null : _source?.GetFile(path));
+        _library = Exchange.Shown ?? _source;
         var file = path is null ? null : _library?.GetFile(path);
         EmptyText = path is null ? "Wybierz w zasobach plik, na przykład postać, model albo teksturę, i otwórz go."
             : _session.IsLibraryLoading ? "Wczytywanie spisu plików…"
             : $"Gra nie ma już pliku {path}.";
         Roots = file is null ? [] : [new(_library!, file) { IsExpanded = true, IsSelected = true }];
-        (Variants, _shownVariant) = ([], null);
-        (Details, Model, _rootModel, _rootAnimations, _hasImage) = (null, null, null, [], false);
-        (Chosen, _selected, _selectedDetails) = (null, null, null);
         _choice++;
-        Player.Show(_library, null, [], null);
-        Sound.Show(null);
+        // Ten sam obiekt zostaje na ekranie, aż będzie gotowy nowy, żeby podgląd nie mrugał po każdym zapisie w edytorze.
+        if (!isSame || file is null)
+        {
+            (Variants, _shownVariant) = ([], null);
+            (Details, Model, _rootModel, _rootAnimations, _hasImage) = (null, null, null, [], false);
+            (Chosen, _selected, _selectedDetails) = (null, null, null);
+            Player.Show(_library, null, [], null);
+            Sound.Show(null);
+        }
         PreviewNote = IsEmpty ? "Tu pojawi się model otwartego obiektu." : "Wczytywanie…";
         PropertyChanged?.Invoke(this, new(null));
         if (!IsEmpty)
@@ -564,7 +587,7 @@ internal sealed class ObjectModel : INotifyPropertyChanged
 
     public async void Select(PartNode node)
     {
-        var (underground, variant) = (ShowsUnderground, node.Variant);
+        var (underground, variant, library, subject) = (ShowsUnderground, node.Variant, _library, Subject);
         IReadOnlyList<ObjectVariant> variants = [];
         var (details, root) = await ReadDetails(node);
 
@@ -591,6 +614,8 @@ internal sealed class ObjectModel : INotifyPropertyChanged
         {
             note = $"Nie da się pokazać modelu. {e.Message}";
         }
+        if (library != _library)
+            return; // W tym czasie obiekt otworzył się jeszcze raz, z nowszych plików.
         if (Roots.Contains(node) && underground == ShowsUnderground && variant == node.Variant)
             (_rootModel, _rootAnimations) = (model, animations);
         if (!node.IsSelected || underground != ShowsUnderground || variant != node.Variant)
@@ -616,7 +641,7 @@ internal sealed class ObjectModel : INotifyPropertyChanged
             var list = model is null ? _rootAnimations : animations;
             // Efekt i jego model bez ruchu nic nie mówią, więc grają od razu.
             var plays = isAnimation || Model is { Parts.Count: 0 } || list.Any(animation => animation.Effect is not null || animation.ObjectEffect is not null);
-            Player.Show(_library, Model, list, _wantedAnimation ?? (plays && list.Count > 0 ? new(list[0]) : null));
+            Player.Show(_library, Model, list, _wantedAnimation ?? (plays && list.Count > 0 ? new(list[0]) : null), isSame: previous is not null && subject == Subject);
             _wantedAnimation = null;
         }
         if (belongsToRoot && root!.Type == "BasicSkelAnim")

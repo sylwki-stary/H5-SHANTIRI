@@ -57,7 +57,7 @@
         <RowDefinition Height="4" />
         <RowDefinition x:Name="PlayerRow" Height="150" MinHeight="90" />
       </Grid.RowDefinitions>
-      <HeaderedContentControl x:Name="Preview" Style="{DynamicResource Panel}" Background="{DynamicResource FrameBackground}">
+      <HeaderedContentControl x:Name="Preview" Style="{DynamicResource Panel}" Background="{DynamicResource FrameBackground}" AllowDrop="True" DragOver="CheckDrop" Drop="UseDropped">
         <HeaderedContentControl.Header>
           <!-- Podpowiedź jest obok tytułu, żeby nie zabierała wiersza pod podglądem. -->
           <DockPanel>
@@ -126,6 +126,12 @@
                   <ComboBox ItemsSource="{Binding Lighting.Lights}" SelectedItem="{Binding Lighting.SelectedLight}" MaxWidth="220"
                             AutomationProperties.Name="Światło" ToolTip="Ustawienia światła zapisane w grze" />
                 </StackPanel>
+                <StackPanel Visibility="{Binding Exchange.HasChanges, Converter={StaticResource ShowWhen}}">
+                  <TextBlock Text="Model" Style="{DynamicResource Secondary}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                  <RadioButton Content="Po zmianach" IsChecked="{Binding Exchange.ShowsChanged}" VerticalAlignment="Center" Margin="0,0,8,0"
+                               ToolTip="Model z pliku, który zapisał edytor" />
+                  <RadioButton Content="Przed" IsChecked="{Binding Exchange.ShowsOriginal}" VerticalAlignment="Center" ToolTip="Model sprzed zmian" />
+                </StackPanel>
                 <CheckBox Content="Podziemia" IsChecked="{Binding ShowsUnderground}" VerticalAlignment="Center" Margin="0,0,12,6"
                           Visibility="{Binding HasTwoFloors, Converter={StaticResource ShowWhen}}"
                           ToolTip="Pokazuje podziemia mapy zamiast powierzchni." />
@@ -145,9 +151,9 @@
                          Foreground="{DynamicResource WarningText}" Margin="0,8,0,0" />
             </ScrollViewer>
             <Grid>
-              <views:ModelViewport x:Name="Viewport" Model="{Binding Model}" Pose="{Binding Player.Pose}" Light="{Binding Lighting.Light}" Renderer="{Binding Renderer}"
+              <views:ModelViewport x:Name="Viewport" Subject="{Binding Subject, Mode=OneWay}" Model="{Binding Model}" Pose="{Binding Player.Pose}" Light="{Binding Lighting.Light}" Renderer="{Binding Renderer}"
                                    SharpTextures="{Binding SharpTextures, Mode=OneWay}" ShowsOutlines="{Binding ShowsOutlines, Mode=OneWay}" IsGhostTurn="{Binding IsGhostTurn, Mode=OneWay}"
-                                   Chosen="{Binding Chosen.Source, Mode=OneWay}"
+                                   Chosen="{Binding Chosen.Source, Mode=OneWay}" ChosenMesh="{Binding ChosenMesh, Mode=OneWay}"
                                    Background="{DynamicResource FrameBackground}" AutomationProperties.Name="Model"
                                    FocusVisualStyle="{DynamicResource FocusFrameInside}" />
               <TextBlock Text="{Binding Problem, ElementName=Viewport}" Style="{StaticResource OptionalText}"
@@ -252,83 +258,89 @@
       </HeaderedContentControl>
     </Grid>
     <GridSplitter x:Name="RightSplitter" Grid.Column="3" />
-    <HeaderedContentControl x:Name="DetailsPanel" Grid.Column="4" Header="Właściwości" Style="{DynamicResource Panel}">
-      <DockPanel DataContext="{Binding Details}">
-        <DockPanel.Style>
-          <Style TargetType="DockPanel">
-            <Style.Triggers>
-              <Trigger Property="DataContext" Value="{x:Null}">
-                <Setter Property="Visibility" Value="Collapsed" />
-              </Trigger>
-            </Style.Triggers>
-          </Style>
-        </DockPanel.Style>
-        <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-          <TextBlock Text="{Binding Name}" Style="{DynamicResource Strong}" TextWrapping="Wrap" />
-          <TextBlock Text="{Binding Kind}" Style="{StaticResource OptionalText}" />
-          <TextBlock Text="{Binding Type}" Style="{StaticResource OptionalText}" />
-          <TextBlock Text="{Binding Path}" Style="{StaticResource OptionalText}" />
-          <TextBlock Text="{Binding Version}" Style="{StaticResource OptionalText}" Margin="0,8,0,0" />
-          <TextBlock Text="{Binding Facts}" Style="{StaticResource OptionalText}" Margin="0,8,0,0" />
-          <TextBlock x:Name="Warning" Text="{Binding Warning}" Style="{StaticResource OptionalText}"
-                     Foreground="{DynamicResource WarningText}" Margin="0,8,0,0" />
-          <WrapPanel Margin="0,8,0,0" Visibility="{Binding CanShow, Converter={StaticResource ShowWhen}}">
-            <Button Content="Pokaż w zasobach" Margin="0,0,8,0" Click="ShowInAssets" />
-            <Button Content="Kopiuj ścieżkę" Click="CopyPath" />
-          </WrapPanel>
-          <CheckBox Content="Pokaż zapis XDB" IsChecked="{Binding DataContext.ShowsSource, ElementName=Editor}" Margin="0,8,0,0"
-                    ToolTip="Tekst pliku w miejscu podglądu 3D" Visibility="{Binding HasSource, Converter={StaticResource ShowWhen}}" />
-          <Button Content="{Binding DataContext.DesignerText, ElementName=Editor}" HorizontalAlignment="Left" Margin="0,8,0,0" Click="OpenDesigner"
-                  ToolTip="Postać i jej efekty otwierają się jako klocki, a sam efekt trafia do obiektu, który jest w projektancie"
-                  Visibility="{Binding DataContext.Player.TakesEffects, ElementName=Editor, Converter={StaticResource ShowWhen}}" />
-        </StackPanel>
-        <TextBox DockPanel.Dock="Top" Tag="Szukaj w polach" Text="{Binding DataContext.FieldFilter, ElementName=Editor, UpdateSourceTrigger=PropertyChanged, Delay=150}"
-                 Margin="0,0,0,8" ToolTip="Szuka w nazwach i wartościach pól" AutomationProperties.Name="Szukaj w polach" />
-        <!-- Tylko pola zapisane w pliku, a pod nimi zawartość plików z danymi. -->
-        <ListView x:Name="Fields" ItemsSource="{Binding DataContext.Fields, ElementName=Editor}" SelectionMode="Extended" PreviewKeyDown="HandleFieldKeys"
-                  AutomationProperties.Name="Pola">
-          <ListView.ContextMenu>
-            <ContextMenu>
-              <MenuItem Header="Kopiuj pola i wartości" InputGestureText="Ctrl+C" Click="CopyFields" />
-              <MenuItem Header="Kopiuj same wartości" Click="CopyValues" />
-            </ContextMenu>
-          </ListView.ContextMenu>
-          <ListView.View>
-            <GridView AllowsColumnReorder="False">
-              <GridViewColumn Header="Pole" Width="112">
-                <GridViewColumn.CellTemplate>
-                  <DataTemplate>
-                    <TextBlock Text="{Binding Name}" Margin="{Binding Indent}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" />
-                  </DataTemplate>
-                </GridViewColumn.CellTemplate>
-              </GridViewColumn>
-              <GridViewColumn Header="Wartość" Width="158">
-                <GridViewColumn.CellTemplate>
-                  <DataTemplate>
-                    <StackPanel>
-                      <TextBlock x:Name="Value" Text="{Binding Value}" TextWrapping="Wrap" />
-                      <Button x:Name="Open" Style="{DynamicResource Link}" Click="OpenField" Visibility="Collapsed" ToolTip="Otwórz ten plik"
-                              AutomationProperties.Name="{Binding Value}">
-                        <TextBlock Text="{Binding Value}" TextWrapping="Wrap" />
-                      </Button>
-                      <TextBlock Text="{Binding Note}" Style="{StaticResource OptionalText}" />
-                    </StackPanel>
-                    <DataTemplate.Triggers>
-                      <DataTrigger Binding="{Binding IsMissing}" Value="True">
-                        <Setter TargetName="Value" Property="Foreground" Value="{DynamicResource WarningText}" />
-                      </DataTrigger>
-                      <DataTrigger Binding="{Binding HasTarget}" Value="True">
-                        <Setter TargetName="Value" Property="Visibility" Value="Collapsed" />
-                        <Setter TargetName="Open" Property="Visibility" Value="Visible" />
-                      </DataTrigger>
-                    </DataTemplate.Triggers>
-                  </DataTemplate>
-                </GridViewColumn.CellTemplate>
-              </GridViewColumn>
-            </GridView>
-          </ListView.View>
-        </ListView>
-      </DockPanel>
-    </HeaderedContentControl>
+    <TabControl x:Name="DetailsPanel" Grid.Column="4" Background="{DynamicResource PanelBackground}" Padding="12">
+      <TabItem Header="Właściwości">
+        <DockPanel DataContext="{Binding Details}">
+          <DockPanel.Style>
+            <Style TargetType="DockPanel">
+              <Style.Triggers>
+                <Trigger Property="DataContext" Value="{x:Null}">
+                  <Setter Property="Visibility" Value="Collapsed" />
+                </Trigger>
+              </Style.Triggers>
+            </Style>
+          </DockPanel.Style>
+          <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+            <TextBlock Text="{Binding Name}" Style="{DynamicResource Strong}" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding Kind}" Style="{StaticResource OptionalText}" />
+            <TextBlock Text="{Binding Type}" Style="{StaticResource OptionalText}" />
+            <TextBlock Text="{Binding Path}" Style="{StaticResource OptionalText}" />
+            <TextBlock Text="{Binding Version}" Style="{StaticResource OptionalText}" Margin="0,8,0,0" />
+            <TextBlock Text="{Binding Facts}" Style="{StaticResource OptionalText}" Margin="0,8,0,0" />
+            <TextBlock x:Name="Warning" Text="{Binding Warning}" Style="{StaticResource OptionalText}"
+                       Foreground="{DynamicResource WarningText}" Margin="0,8,0,0" />
+            <WrapPanel Margin="0,8,0,0" Visibility="{Binding CanShow, Converter={StaticResource ShowWhen}}">
+              <Button Content="Pokaż w zasobach" Margin="0,0,8,0" Click="ShowInAssets" />
+              <Button Content="Kopiuj ścieżkę" Click="CopyPath" />
+            </WrapPanel>
+            <CheckBox Content="Pokaż zapis XDB" IsChecked="{Binding DataContext.ShowsSource, ElementName=Editor}" Margin="0,8,0,0"
+                      ToolTip="Tekst pliku w miejscu podglądu 3D" Visibility="{Binding HasSource, Converter={StaticResource ShowWhen}}" />
+            <Button Content="{Binding DataContext.DesignerText, ElementName=Editor}" HorizontalAlignment="Left" Margin="0,8,0,0" Click="OpenDesigner"
+                    ToolTip="Postać i jej efekty otwierają się jako klocki, a sam efekt trafia do obiektu, który jest w projektancie"
+                    Visibility="{Binding DataContext.Player.TakesEffects, ElementName=Editor, Converter={StaticResource ShowWhen}}" />
+          </StackPanel>
+          <TextBox DockPanel.Dock="Top" Tag="Szukaj w polach" Text="{Binding DataContext.FieldFilter, ElementName=Editor, UpdateSourceTrigger=PropertyChanged, Delay=150}"
+                   Margin="0,0,0,8" ToolTip="Szuka w nazwach i wartościach pól" AutomationProperties.Name="Szukaj w polach" />
+          <!-- Tylko pola zapisane w pliku, a pod nimi zawartość plików z danymi. -->
+          <ListView x:Name="Fields" ItemsSource="{Binding DataContext.Fields, ElementName=Editor}" SelectionMode="Extended" PreviewKeyDown="HandleFieldKeys"
+                    AutomationProperties.Name="Pola">
+            <ListView.ContextMenu>
+              <ContextMenu>
+                <MenuItem Header="Kopiuj pola i wartości" InputGestureText="Ctrl+C" Click="CopyFields" />
+                <MenuItem Header="Kopiuj same wartości" Click="CopyValues" />
+              </ContextMenu>
+            </ListView.ContextMenu>
+            <ListView.View>
+              <GridView AllowsColumnReorder="False">
+                <GridViewColumn Header="Pole" Width="112">
+                  <GridViewColumn.CellTemplate>
+                    <DataTemplate>
+                      <TextBlock Text="{Binding Name}" Margin="{Binding Indent}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" />
+                    </DataTemplate>
+                  </GridViewColumn.CellTemplate>
+                </GridViewColumn>
+                <GridViewColumn Header="Wartość" Width="158">
+                  <GridViewColumn.CellTemplate>
+                    <DataTemplate>
+                      <StackPanel>
+                        <TextBlock x:Name="Value" Text="{Binding Value}" TextWrapping="Wrap" />
+                        <Button x:Name="Open" Style="{DynamicResource Link}" Click="OpenField" Visibility="Collapsed" ToolTip="Otwórz ten plik"
+                                AutomationProperties.Name="{Binding Value}">
+                          <TextBlock Text="{Binding Value}" TextWrapping="Wrap" />
+                        </Button>
+                        <TextBlock Text="{Binding Note}" Style="{StaticResource OptionalText}" />
+                      </StackPanel>
+                      <DataTemplate.Triggers>
+                        <DataTrigger Binding="{Binding IsMissing}" Value="True">
+                          <Setter TargetName="Value" Property="Foreground" Value="{DynamicResource WarningText}" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding HasTarget}" Value="True">
+                          <Setter TargetName="Value" Property="Visibility" Value="Collapsed" />
+                          <Setter TargetName="Open" Property="Visibility" Value="Visible" />
+                        </DataTrigger>
+                      </DataTemplate.Triggers>
+                    </DataTemplate>
+                  </GridViewColumn.CellTemplate>
+                </GridViewColumn>
+              </GridView>
+            </ListView.View>
+          </ListView>
+        </DockPanel>
+      </TabItem>
+      <TabItem x:Name="ExchangeTab" Header="Wymiana" Visibility="{Binding Exchange.IsAvailable, Converter={StaticResource ShowWhen}}"
+               ToolTip="Zmiana modelu w Blenderze albo innym edytorze">
+        <views:ExchangePanel DataContext="{Binding Exchange}" />
+      </TabItem>
+    </TabControl>
   </Grid>
 </UserControl>

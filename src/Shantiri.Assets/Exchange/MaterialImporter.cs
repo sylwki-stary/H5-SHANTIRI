@@ -1,0 +1,292 @@
+using System.Numerics;
+using System.Text;
+using Shantiri.Assets.Content;
+using Shantiri.Assets.Mods;
+using Shantiri.Core;
+
+namespace Shantiri.Assets.Exchange;
+
+/// <summary>Przenosi tekstury i materiały z edytora. Połysk, odbicia i wszystko, czego glTF nie zna, zostaje z materiału gry.</summary>
+/// <param name="decode">Czyta obrazy inne niż PNG albo null, gdy nie ma czym.</param>
+internal sealed class MaterialImporter(ExchangeSource source, GltfScene scene, ModelEdits edits, Func<byte[], TextureImage>? decode)
+{
+    // Edytor, który zapisuje obraz na nowo, może zmienić pojedyncze jednostki koloru.
+    private const int SameColor = 2;
+    private const int PlainSize = 16; // Mniejszy obraz DXT nie ma poziomu, którego używa gra.
+
+    private readonly Dictionary<int, TextureImage?> _images = [];
+    private readonly Dictionary<int, string> _materials = [];
+    private readonly SortedDictionary<int, string> _items = [];
+    private readonly UniqueNames _names = new();
+    private readonly List<ModelChange> _changes = [];
+    private readonly List<ImportNote> _notes = [];
+
+    public IReadOnlyList<ModelChange> Changes => _changes;
+    public IReadOnlyList<ImportNote> Notes => _notes;
+
+    /// <summary>Tekstury i materiały części, które są też w grze.</summary>
+    /// <param name="pairs">Części z gry i numery materiałów, które mają w pliku.</param>
+    public void Import(IReadOnlyList<(SourcePart Part, int Material)> pairs)
+    {
+        var known = new List<(SourceMaterial Old, int New, string Mesh, int[] Numbers)>();
+        foreach (var group in pairs.GroupBy(pair => (pair.Part.Material, pair.Material)))
+        {
+            var (old, mesh) = (source.Materials[group.Key.Item1], group.First().Part.Name);
+            int[] numbers = [.. group.Select(pair => pair.Part.Number)];
+            if (group.Key.Item2 < 0)
+                _changes.Add(new(ModelChangeKind.Texture, old.Name, ModelChangeState.Missing, "część nie ma w pliku materiału, więc zostaje ten z gry", mesh));
+            else if (IsNameOf(scene.Materials[group.Key.Item2].Name, old.Name) && (old.Number >= 0 || scene.Materials[group.Key.Item2].Image < 0))
+                known.Add((old, group.Key.Item2, mesh, numbers));
+            else if (source.Materials.FirstOrDefault(material => material.Number >= 0 && IsNameOf(scene.Materials[group.Key.Item2].Name, material.Name)) is { } other)
+            {
+                SetItems(numbers, CopyItem(other.Number));
+                _changes.Add(new(ModelChangeKind.Texture, old.Name, ModelChangeState.Changed, $"teraz jest to {other.Name}", mesh));
+            }
+            else
+                SetItems(numbers, AddMaterial(group.Key.Item2, mesh));
+        }
+
+        // Jednego pliku DDS może używać kilka materiałów. Gdy zmieniły się tak samo, wystarczy podmienić plik.
+        foreach (var group in known.GroupBy(item => item.Old.Texture))
+        {
+            (SourceMaterial Old, int New, string Mesh, int[] Numbers, TextureImage? Image)[] items = [.. group.Select(item => (item.Old, item.New, item.Mesh, item.Numbers, FindChange(item.Old, item.New)))];
+            var isShared = items.Select(item => scene.Materials[item.New]).DistinctBy(material => (material.Image, material.Color)).Count() == 1
+                && source.Materials.Where(material => material.Texture == group.Key).All(material => items.Any(item => item.Old == material));
+            foreach (var (index, item) in items.Index())
+                if (item.Image is null)
+                    _changes.Add(new(ModelChangeKind.Texture, item.Old.Name, ModelChangeState.Same, "", item.Mesh));
+                else if (group.Key is { } file && isShared)
+                {
+                    if (index == 0)
+                        ReplaceTexture(file, item.Old, item.Image);
+                    _changes.Add(new(ModelChangeKind.Texture, item.Old.Name, ModelChangeState.Changed, Describe(item.Old, item.Image), item.Mesh));
+                }
+                else
+                {
+                    SetItems(item.Numbers, CopyWithTexture(item.Old, AddTexture(item.Old.Name, item.Image, scene.Materials[item.New])));
+                    _changes.Add(new(ModelChangeKind.Texture, item.Old.Name, ModelChangeState.Changed, Describe(item.Old, item.Image), item.Mesh));
+                }
+        }
+    }
+
+    /// <summary>Materiał dla części, której w grze nie ma.</summary>
+    /// <param name="number">Miejsce na liście materiałów modelu.</param>
+    public void ImportNew(int number, int material, string mesh) => SetItems([number],
+        material >= 0 && source.Materials.FirstOrDefault(known => known.Number >= 0 && IsNameOf(scene.Materials[material].Name, known.Name)) is { } old ? CopyItem(old.Number) : AddMaterial(material, mesh));
+
+    /// <summary>Zapisuje listę materiałów, jeśli się zmieniła.</summary>
+    public void Finish()
+    {
+        if (_items.Count == 0)
+            return;
+        var model = edits.Find(source.Model);
+        var items = model.CopyItems("Materials").ToList();
+        // Gra przy zbyt krótkiej liście bierze dla dalszych części ostatni materiał. H5-Render: docs/engine/08-parts.md, VA 00B78C90
+        var last = items.Count > 0 ? items[^1] : CreateMaterial(null, null);
+        foreach (var (number, item) in _items)
+        {
+            while (items.Count <= number)
+                items.Add(Renumber(last, items.Count));
+            items[number] = Renumber(item, number);
+        }
+        model.SetItems("Materials", items);
+    }
+
+    public static bool IsNameOf(string imported, string name) => imported == name || SceneConverter.RemoveNumber(imported) == name;
+
+    private void SetItems(int[] numbers, string item)
+    {
+        foreach (var number in numbers)
+            _items[number] = item;
+    }
+
+    private string CopyItem(int number)
+    {
+        var text = edits.Find(source.Model).CopyItems("Materials");
+        return text[number];
+    }
+
+    // Dwa obiekty w jednym pliku nie mogą mieć tego samego identyfikatora.
+    private string Renumber(string item, int number)
+    {
+        const string start = " id=\"";
+        var at = item.IndexOf(start, StringComparison.Ordinal) + start.Length;
+        var close = item.IndexOf('>');
+        return at < start.Length || at > close ? item : $"{item[..at]}item_{ModelEdits.CreateId($"{source.File.Path}|material|{number}").ToLowerInvariant()}{item[item.IndexOf('"', at)..]}";
+    }
+
+    /// <summary>Nowy obraz materiału albo null, gdy jest taki sam jak w grze.</summary>
+    private TextureImage? FindChange(SourceMaterial old, int number)
+    {
+        var material = scene.Materials[number];
+        if (material.Image < 0 && old.Look.Texture is null || material.Image < 0 && material.Color == Vector4.One)
+            return null;
+        if (CreateImage(material) is not { } image)
+            return null;
+        if (old.Look.Texture?.Levels[0] is not { } known || known.Width != image.Width || known.Height != image.Height)
+            return image;
+        for (var i = 0; i < image.Pixels.Length; i++)
+            // Koloru pod pełną przezroczystością nie widać, a edytory go gubią.
+            if (Math.Abs(image.Pixels[i] - known.Pixels[i]) > SameColor && (i % 4 == 3 || known.Pixels[i | 3] > SameColor))
+                return image;
+        return null;
+    }
+
+    private TextureImage? CreateImage(GltfMaterial material)
+    {
+        if (material.Image >= 0 && ReadImage(material.Image) is not { })
+            return null;
+        var image = material.Image >= 0 ? ReadImage(material.Image)! : new(PlainSize, PlainSize, [.. Enumerable.Repeat<byte>(255, PlainSize * PlainSize * 4)]);
+        var color = material.Color;
+        if (color == Vector4.One)
+            return image;
+        // Gra nie ma osobnego koloru materiału, więc trafia on do tekstury. W glTF jest liniowy, a tekstura w sRGB.
+        float[] scale = [ToTexture(color.Z), ToTexture(color.Y), ToTexture(color.X), Math.Clamp(color.W, 0, 1)];
+        return image with { Pixels = [.. image.Pixels.Select((value, i) => (byte)MathF.Round(value * scale[i % 4]))] };
+
+        static float ToTexture(float value) => Math.Clamp(value <= 0.0031308f ? value * 12.92f : 1.055f * MathF.Pow(value, 1 / 2.4f) - 0.055f, 0, 1);
+    }
+
+    private TextureImage? ReadImage(int number)
+    {
+        if (_images.TryGetValue(number, out var known))
+            return known;
+        var (name, file) = scene.Images[number];
+        TextureImage? image = null;
+        try
+        {
+            image = PngFile.IsPng(file) ? PngFile.Read(file) : decode?.Invoke(file);
+        }
+        catch (InvalidDataException)
+        {
+            // Zgłasza to wiersz niżej.
+        }
+        if (image is null)
+            _notes.Add(new($"Nie odczytano obrazu {name}. Zapisz go w edytorze jako PNG.", true));
+        else if (DdsWriter.FitSize(image) is var fitted && fitted != image)
+        {
+            _notes.Add(new($"Obraz {name} miał {image.Width}×{image.Height}. Boki tekstury w grze to potęgi dwójki, więc ma teraz {fitted.Width}×{fitted.Height}.", false));
+            image = fitted;
+        }
+        _images.Add(number, image);
+        return image;
+    }
+
+    private static string Describe(SourceMaterial old, TextureImage image) => old.Look.Texture?.Levels[0] is { } known && (known.Width, known.Height) != (image.Width, image.Height)
+        ? $"{image.Width}×{image.Height} zamiast {known.Width}×{known.Height}" : "nowy obraz";
+
+    private void ReplaceTexture(ResourceFile file, SourceMaterial old, TextureImage image)
+    {
+        var format = DdsWriter.FindFormat(source.Library.Read(file, bytes => bytes));
+        // Formaty bez półprzezroczystości zgubiłyby ją po cichu.
+        if (format is DdsFormat.Dxt1 or DdsFormat.Rgb565 or DdsFormat.Argb1555 && HasSoftAlpha(image))
+            format = DdsFormat.Dxt5;
+        edits.SetFile(file, DdsWriter.Write(image, format));
+        if (old.Look.Texture!.Levels[0] is { } known && (known.Width, known.Height) == (image.Width, image.Height))
+            return;
+        var texture = edits.Find(source.Library.ReadObject(source.MaterialFields[old.Number])!.Find("Texture")!);
+        texture.SetValue("Width", $"{image.Width}");
+        texture.SetValue("Height", $"{image.Height}");
+    }
+
+    private static bool HasSoftAlpha(TextureImage image)
+    {
+        for (var i = 3; i < image.Pixels.Length; i += 4)
+            if (image.Pixels[i] is > 8 and < 247)
+                return true;
+        return false;
+    }
+
+    private string AddMaterial(int number, string mesh)
+    {
+        if (number < 0)
+            return CreateMaterial(null, null);
+        if (_materials.TryGetValue(number, out var known))
+            return known;
+        var material = scene.Materials[number];
+        var texture = CreateImage(material) is { } image ? AddTexture(material.Name, image, material) : null;
+        _changes.Add(new(ModelChangeKind.Texture, material.Name, ModelChangeState.New, material.Image < 0 ? "jednolity kolor" : "", mesh));
+        return _materials[number] = CreateMaterial(texture, material);
+    }
+
+    /// <returns>Ścieżka obiektu Texture.</returns>
+    private string AddTexture(string name, TextureImage image, GltfMaterial material)
+    {
+        name = _names.Add(ModelEdits.Clean(name));
+        var format = DdsWriter.ChooseFormat(image);
+        edits.AddFile($"{name}.dds", DdsWriter.Write(image, format));
+        var wrap = (material.WrapX, material.WrapY) switch { (true, true) => "WRAP", (true, false) => "WRAP_X", (false, true) => "WRAP_Y", _ => "CLAMP" };
+        // Pola i ich kolejność jak w teksturach z gry.
+        return edits.AddFile($"{name}.(Texture).xdb", Encoding.UTF8.GetBytes($"""
+            <?xml version="1.0" encoding="UTF-8"?>
+            <Texture>
+            	<SrcName href=""/>
+            	<DestName href="{name}.dds"/>
+            	<Type>REGULAR</Type>
+            	<ConversionType>CONVERT_ORDINARY</ConversionType>
+            	<AddrType>{wrap}</AddrType>
+            	<Format>{(format == DdsFormat.Dxt1 ? "TF_DXT1" : "TF_DXT5")}</Format>
+            	<Width>{image.Width}</Width>
+            	<Height>{image.Height}</Height>
+            	<MappingSize>0</MappingSize>
+            	<NMips>0</NMips>
+            	<Gain>0</Gain>
+            	<AverageColor>0</AverageColor>
+            	<InstantLoad>false</InstantLoad>
+            	<IsDXT>true</IsDXT>
+            	<FlipY>false</FlipY>
+            	<StandardExport>true</StandardExport>
+            	<UseS3TC>false</UseS3TC>
+            </Texture>
+
+            """.ReplaceLineEndings("\r\n")));
+    }
+
+    /// <summary>Materiał z gry z inną teksturą główną, zapisany w środku modelu.</summary>
+    private string CopyWithTexture(SourceMaterial old, string texture)
+    {
+        var material = edits.Find(source.MaterialFields[old.Number]);
+        var copy = new XdbText(material.Text.File, Encoding.Latin1.GetBytes(material.Text.Copy(material.Node)));
+        new ObjectText(copy, copy.Root).SetLink("Texture", texture, "Texture");
+        // Materiał może pochodzić z pliku w innym folderze, więc odwołania względne trzeba zapisać od korzenia gry.
+        return WrapMaterial(Encoding.Latin1.GetString(copy.Write(keepsFolder: false)));
+    }
+
+    private static string WrapMaterial(string material) => $"<Item href=\"#n:inline(Material)\" id=\"item_0\">{material}</Item>";
+
+    // Pola i ich kolejność jak w materiałach z gry, a wartości jak w zwykłym materiale bez połysku.
+    private string CreateMaterial(string? texture, GltfMaterial? look)
+    {
+        var alpha = look?.Alpha switch { "MASK" => "AM_ALPHA_TEST", "BLEND" => "AM_TRANSPARENT", _ => "AM_OPAQUE" };
+        var isDynamic = source.Materials.Any(material => material.Look.IsDynamic);
+        return WrapMaterial($"""
+            <Material>
+            {(texture is null ? "<Texture/>" : ObjectText.CreateLink("Texture", texture, "Texture"))}
+            <Bump/>
+            <SpecFactor>0</SpecFactor>
+            <SpecColor><x>0</x><y>0</y><z>0</z></SpecColor>
+            <Gloss/>
+            <MetalMirror>0</MetalMirror>
+            <DielMirror>0</DielMirror>
+            <Mirror/>
+            <CastShadow>true</CastShadow>
+            <ReceiveShadow>true</ReceiveShadow>
+            <Priority>0</Priority>
+            <TranslucentColor><x>0</x><y>0</y><z>0</z></TranslucentColor>
+            <FloatParam>0</FloatParam>
+            <DetailTexture/>
+            <DetailScale>5</DetailScale>
+            <ProjectOnTerrain>false</ProjectOnTerrain>
+            <LightingMode>{(look?.IsUnlit == true ? "L_SELFILLUM" : "L_NORMAL")}</LightingMode>
+            <DynamicMode>{(isDynamic ? "DM_FORCE_DYNAMIC" : "DM_DONT_CARE")}</DynamicMode>
+            <Is2Sided>{(look?.IsTwoSided == true ? "true" : "false")}</Is2Sided>
+            <Effect>M_GENERIC</Effect>
+            <AlphaMode>{alpha}</AlphaMode>
+            <AffectedByFog>true</AffectedByFog>
+            <AddPlaced>false</AddPlaced>
+            <IgnoreZBuffer>false</IgnoreZBuffer>
+            <BackFaceCastShadow>false</BackFaceCastShadow>
+            </Material>
+            """.ReplaceLineEndings("\r\n"));
+    }
+}

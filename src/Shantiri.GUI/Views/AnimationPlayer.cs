@@ -39,6 +39,7 @@ internal sealed class AnimationPlayer : INotifyPropertyChanged
     private long _lastTick;
     private bool _isTicking;
     private int _load;
+    private bool _keepsPlace;
     private ISoundVoice? _voice;
 
     public AnimationPlayer(CoreSession session)
@@ -192,8 +193,10 @@ internal sealed class AnimationPlayer : INotifyPropertyChanged
 
     /// <summary>Zmienia model i listę jego animacji.</summary>
     /// <param name="wanted">Animacja, która ma zagrać od razu, o ile jest na liście.</param>
-    public void Show(IResourceLibrary? library, ModelContent? model, IReadOnlyList<ModelAnimation> animations, AnimationChoice? wanted)
+    /// <param name="isSame">To ten sam model po zmianach, więc jego animacja idzie dalej od tego samego miejsca.</param>
+    public void Show(IResourceLibrary? library, ModelContent? model, IReadOnlyList<ModelAnimation> animations, AnimationChoice? wanted, bool isSame = false)
     {
+        _keepsPlace = isSame && _content is not null && wanted is not null && Selected is { } shown && (shown.Name, shown.Source) == (wanted.Name, wanted.Source);
         (_library, _model) = (library, model);
         Scene.Show(library, model?.Scene);
         Choices = animations.Count == 0 ? [] : 
@@ -206,6 +209,7 @@ internal sealed class AnimationPlayer : INotifyPropertyChanged
             : "Nie znaleziono animacji tego obiektu ani postaci lub efektu, które go poruszają.";
         Selected = Choices.FirstOrDefault(choice => wanted is not null && (choice.Name, choice.Source) == (wanted.Name, wanted.Source)) ?? Choices.FirstOrDefault() ?? None;
         Load(Selected);
+        _keepsPlace = false;
         // Pole wyboru, które dostało nową listę, zgubiło zaznaczenie.
         PropertyChanged?.Invoke(this, new(nameof(Selected)));
     }
@@ -243,6 +247,7 @@ internal sealed class AnimationPlayer : INotifyPropertyChanged
     private async void Load(AnimationChoice choice, bool keepsPlace = false)
     {
         var load = ++_load;
+        keepsPlace |= _keepsPlace;
         if (!keepsPlace)
         {
             (_content, _clock, Pose, Facts, Problem) = (null, new(), null, "", "");
@@ -270,8 +275,8 @@ internal sealed class AnimationPlayer : INotifyPropertyChanged
         _content = content;
         if (content is not null)
         {
-            if (!keepsPlace)
-                _clock = new() { Duration = content.Clip.Duration, IsLooped = IsLooped };
+            if (!keepsPlace || _clock.Duration != content.Clip.Duration)
+                _clock = new() { Duration = content.Clip.Duration, IsLooped = IsLooped, Time = keepsPlace ? _clock.Time : 0 };
             SetClockSpeed();
             Facts = string.Join('\n',
             [

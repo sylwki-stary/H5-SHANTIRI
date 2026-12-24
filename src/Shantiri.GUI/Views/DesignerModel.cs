@@ -66,16 +66,16 @@ internal sealed class DesignerModel : INotifyPropertyChanged
     /// <summary>Wynik ostatniego dodania klocka, gdy się nie udało.</summary>
     public string AddProblem { get; private set; } = "";
 
-    /// <summary>Nazwa moda, do którego trafi obiekt. Zostaje do zamknięcia programu, żeby kolejne obiekty trafiały do tego samego.</summary>
+    /// <summary>Nazwa moda, do którego trafi obiekt.</summary>
     public string ModName
     {
-        get;
+        get => _session.ModName;
         set
         {
-            field = value;
+            _session.ModName = value;
             ShowSaving();
         }
-    } = "SHANTIRI";
+    }
 
     public bool CanSave => SaveHint.Length == 0;
 

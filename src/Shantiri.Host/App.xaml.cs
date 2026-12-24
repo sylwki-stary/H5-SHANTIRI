@@ -3,6 +3,7 @@ using System.Windows;
 using Shantiri.Animation;
 using Shantiri.Animation.Clips;
 using Shantiri.Assets;
+using Shantiri.Assets.Exchange;
 using Shantiri.Assets.Files;
 using Shantiri.Core;
 using Shantiri.GUI;
@@ -50,5 +51,5 @@ public partial class App : Application
         new AssetsModule(),
         new AnimationModule(),
         new RenderModule(),
-    ], new SettingsStore(dataDirectory), new GameFileReader(), Renderer, new ClipAnimator(), Sounds);
+    ], new SettingsStore(dataDirectory), new GameFileReader(), Renderer, new ClipAnimator(), Sounds, new ModelExchange(new ClipAnimator(), PictureReader.Read));
 }

@@ -27,7 +27,7 @@ public sealed class ModelViewport : FrameworkElement
 
     public static readonly DependencyProperty RendererProperty = Register<IModelRenderer>(nameof(Renderer), view => view.Redraw());
     public static readonly DependencyProperty LightProperty = Register<SceneLight>(nameof(Light), view => view.Redraw());
-    public static readonly DependencyProperty ModelProperty = Register<ModelContent>(nameof(Model), view => { view.UpdateTicking(); view.ResetCamera(); view.SetCurrentValue(FollowsCameraProperty, true); });
+    public static readonly DependencyProperty ModelProperty = Register<ModelContent>(nameof(Model), view => view.ShowModel());
     public static readonly DependencyProperty PoseProperty = Register<ModelPose>(nameof(Pose), view => { view.UpdateTicking(); view.Redraw(); });
     public static readonly DependencyProperty BackgroundProperty = Register<SolidColorBrush>(nameof(Background), view => view.Redraw());
     public static readonly DependencyProperty FollowsCameraProperty = DependencyProperty.Register(nameof(FollowsCamera), typeof(bool), typeof(ModelViewport),
@@ -39,6 +39,8 @@ public sealed class ModelViewport : FrameworkElement
     public static readonly DependencyProperty IsGhostTurnProperty = DependencyProperty.Register(nameof(IsGhostTurn), typeof(bool), typeof(ModelViewport),
         new((sender, _) => ((ModelViewport)sender).Redraw()));
     public static readonly DependencyProperty ChosenProperty = Register<SceneObject>(nameof(Chosen), view => view.Redraw());
+    public static readonly DependencyProperty ChosenMeshProperty = Register<string>(nameof(ChosenMesh), view => view.Redraw());
+    public static readonly DependencyProperty SubjectProperty = Register<string>(nameof(Subject), _ => { });
     private static readonly DependencyPropertyKey ProblemKey = DependencyProperty.RegisterReadOnly(
         nameof(Problem), typeof(string), typeof(ModelViewport), new(""));
     public static readonly DependencyProperty ProblemProperty = ProblemKey.DependencyProperty;
@@ -49,6 +51,7 @@ public sealed class ModelViewport : FrameworkElement
     private Point _mouse, _pressed;
     private bool _isClick;
     private WriteableBitmap? _image;
+    private string? _shownSubject;
     private bool _isDrawing, _isOutdated, _isTicking;
     private long _start;
 
@@ -78,6 +81,15 @@ public sealed class ModelViewport : FrameworkElement
     /// <summary>Obiekt sceny z obrysem albo null.</summary>
     public SceneObject? Chosen { get => (SceneObject?)GetValue(ChosenProperty); set => SetValue(ChosenProperty, value); }
 
+    /// <summary>Nazwa siatki modelu z obrysem albo null.</summary>
+    public string? ChosenMesh { get => (string?)GetValue(ChosenMeshProperty); set => SetValue(ChosenMeshProperty, value); }
+
+    /// <summary>
+    /// Co przedstawia model. Gdy nowy model przedstawia to samo co poprzedni, na przykład po zmianie w edytorze, kamera zostaje na miejscu.
+    /// Bez tej wartości każdy nowy model ustawia kamerę od nowa. W XAML musi być przed modelem.
+    /// </summary>
+    public string? Subject { get => (string?)GetValue(SubjectProperty); set => SetValue(SubjectProperty, value); }
+
     /// <summary>Kliknięto scenę. Obiekt jest pusty, gdy w tym miejscu żadnego nie ma.</summary>
     public event Action<SceneObject?>? Picked;
 
@@ -95,6 +107,20 @@ public sealed class ModelViewport : FrameworkElement
 
     /// <summary>Czy widać narysowany model.</summary>
     public bool HasImage => _image is not null;
+
+    private void ShowModel()
+    {
+        UpdateTicking();
+        if (Model is not null && Subject is not null && Subject == _shownSubject)
+        {
+            Redraw();
+            return;
+        }
+        if (Model is not null)
+            _shownSubject = Subject;
+        ResetCamera();
+        SetCurrentValue(FollowsCameraProperty, true);
+    }
 
     public void ResetCamera()
     {
@@ -346,6 +372,7 @@ public sealed class ModelViewport : FrameworkElement
             SharpTextures = SharpTextures,
             ShowsOutlines = ShowsOutlines,
             Chosen = Chosen,
+            ChosenMesh = ChosenMesh,
             IsGhostTurn = IsGhostTurn,
         };
         try

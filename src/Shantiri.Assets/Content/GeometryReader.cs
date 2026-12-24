@@ -11,7 +11,7 @@ internal static class GeometryReader
 {
     // Kanał z kolorem wierzchołka. Badania nie znalazły modelu, który go ma.
     private const int ColorChannel = 0xD;
-    private const float TextureScale = 1 / 2048f;
+    public const float TextureScale = 1 / 2048f;
 
     public static GeometryContent Read(byte[] file)
     {
@@ -86,11 +86,13 @@ internal static class GeometryReader
         (new Vector3(packed >> 16 & 255, packed >> 8 & 255, packed & 255) - new Vector3(128)) / 127;
 
     [StructLayout(LayoutKind.Sequential, Pack = 1)]
-    private readonly record struct PackedVertex(short U1, short V1, short U2, short V2, uint Normal, uint Tangent, uint Binormal);
-
-    [StructLayout(LayoutKind.Sequential, Pack = 1)]
     private readonly record struct Triangle(ushort A, ushort B, ushort C);
-
-    [StructLayout(LayoutKind.Sequential, Pack = 1)]
-    private readonly record struct SkinRecord(Vector4 Position, uint Normal, uint Bones);
 }
+
+/// <summary>Wierzchołek dokładnie tak, jak leży w pliku.</summary>
+[StructLayout(LayoutKind.Sequential, Pack = 1)]
+internal readonly record struct PackedVertex(short U1, short V1, short U2, short V2, uint Normal, uint Tangent, uint Binormal);
+
+/// <summary>Kości i wagi jednego położenia dokładnie tak, jak leżą w pliku.</summary>
+[StructLayout(LayoutKind.Sequential, Pack = 1)]
+internal readonly record struct SkinRecord(Vector4 Position, uint Normal, uint Bones);

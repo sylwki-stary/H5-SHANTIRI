@@ -22,6 +22,7 @@ internal sealed class XdbText
         Root = XmlNode.Parse(_text);
     }
 
+    public ResourceFile File => _file;
     public XmlNode Root { get; }
     public bool IsChanged => _changes.Count > 0;
 
@@ -40,10 +41,13 @@ internal sealed class XdbText
         if (old is not null)
             _changes[old.Span.Start] = (old.Span.End, element);
         else if (node.CloseStart >= 0)
-            _changes[node.CloseStart] = (node.CloseStart, element);
+            _changes[node.CloseStart] = (node.CloseStart, _changes.TryGetValue(node.CloseStart, out var known) ? known.Text + element : element);
         else
             throw new InvalidDataException($"Obiekt {node.Name} w pliku {_file.Name} jest pusty.");
     }
+
+    /// <summary>Element w takiej postaci, w jakiej jest w pliku.</summary>
+    public string Copy(XmlNode node) => _text[node.Span.Start..node.Span.End];
 
     /// <param name="keepsFolder">Plik zostaje w swoim folderze. W innym odwołania względne trzeba zapisać od korzenia gry.</param>
     public byte[] Write(bool keepsFolder)

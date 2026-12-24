@@ -14,6 +14,9 @@ public sealed record ModelAnimation(string Name, string Source, ResourceField Fi
     /// <summary>Efekt, którego częścią jest model z tą animacją, albo null.</summary>
     public ResourceFile? Effect { get; init; }
 
+    /// <summary>Plik z zestawem animacji, w którym jest ta nazwa, albo null.</summary>
+    public ResourceFile? Set { get; init; }
+
     /// <summary>Nie jest to ruch, tylko cały przebieg efektu.</summary>
     public bool IsEffect => Field.Object is { Type: "Effect" };
 
@@ -93,4 +96,8 @@ public interface IAnimator
     /// <param name="time">Czas klipu w sekundach.</param>
     /// <param name="passed">Czas klipu, który minął we wcześniejszych powtórzeniach. Efekty bez końca liczą go dalej, a pozostałe zaczynają od nowa.</param>
     ModelPose GetPose(ModelContent model, AnimationContent animation, float time, float passed = 0);
+
+    /// <summary>Miejsce kości względem nadrzędnej w jednej chwili klipu.</summary>
+    /// <param name="track">Ścieżka tej kości z tego klipu.</param>
+    BoneTransform GetTransform(ClipContent clip, BoneTrack track, float time);
 }

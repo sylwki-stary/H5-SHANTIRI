@@ -15,6 +15,8 @@ internal sealed class ResourceLibrary : IResourceLibrary
     private readonly ConcurrentDictionary<string, string> _texts;
     private readonly Dictionary<string, string[]> _allFolders;
     private readonly Dictionary<ResourceSource, Dictionary<string, string[]>> _foldersBySource;
+    private readonly Dictionary<ResourceVersion, byte[]> _prepared = [];
+    private Action<ResourceFile>? _opened;
 
     public ResourceLibrary(IReadOnlyList<ResourceSource> sources, IReadOnlyList<string> problems, IEnumerable<ResourceFile> files)
     {
@@ -34,7 +36,7 @@ internal sealed class ResourceLibrary : IResourceLibrary
     private ResourceLibrary(ResourceLibrary other, LinkIndex links)
     {
         (Sources, Problems, _allFolders, _foldersBySource, _texts) = (other.Sources, other.Problems, other._allFolders, other._foldersBySource, other._texts);
-        _links = links;
+        (_links, _prepared) = (links, other._prepared);
         _files = [.. other._files.Select(file => links.GetObjectType(file) is { } type
             ? file with { ObjectType = type, Kind = ResourceKinds.FromType(type) }
             : file)];
@@ -46,10 +48,35 @@ internal sealed class ResourceLibrary : IResourceLibrary
     {
         (Sources, Problems, _allFolders, _foldersBySource, _texts, _links) =
             (other.Sources, other.Problems, other._allFolders, other._foldersBySource, other._texts, other._links);
+        _prepared = other._prepared;
         _files = [.. other._files.Select(file => versions.TryGetValue(file.Path, out var version) ? file with { Chosen = FindVersion(file, version) }
             : file.Chosen is null ? file : file with { Chosen = null })];
         _byPath = IndexPaths(_files);
     }
+
+    /// <summary>Te same pliki, a na wierzchu nowe, których nie ma jeszcze na dysku.</summary>
+    private ResourceLibrary(ResourceLibrary other, IReadOnlyDictionary<string, byte[]> added)
+    {
+        (Sources, Problems, _links) = (other.Sources, other.Problems, other._links);
+        _texts = new(StringComparer.OrdinalIgnoreCase);
+        var source = new ResourceSource("Zmiany z edytora", "", ResourceSourceKind.Extra);
+        var prepared = new Dictionary<ResourceVersion, byte[]>(other._prepared, ReferenceEqualityComparer.Instance);
+        var files = new Dictionary<string, ResourceFile>(other._byPath, StringComparer.OrdinalIgnoreCase);
+        foreach (var (path, content) in added)
+        {
+            var version = new ResourceVersion(source, uint.MaxValue, content.Length);
+            prepared.Add(version, content);
+            files[path] = files.TryGetValue(path, out var old) ? old with { Versions = [version, .. old.Versions], Chosen = null }
+                : new(path, ResourceKinds.FromPath(path), [version]);
+        }
+        _prepared = prepared;
+        _files = [.. files.Values.OrderBy(file => file.Path, StringComparer.OrdinalIgnoreCase)];
+        _allFolders = IndexFolders(_files.Select(file => file.Folder));
+        _foldersBySource = other._foldersBySource;
+        _byPath = IndexPaths(_files);
+    }
+
+    public static ResourceLibrary Empty { get; } = new([], [], []);
 
     public IReadOnlyList<ResourceSource> Sources { get; }
     public IReadOnlyList<ResourceFile> Files => _files;
@@ -128,9 +155,24 @@ internal sealed class ResourceLibrary : IResourceLibrary
         Parallel.ForEach(_files.Where(file => file.Extension is ".txt" or ".lua" && !_texts.ContainsKey(file.Path)), new() { CancellationToken = cancellation }, file =>
             _texts[file.Path] = SceneReader.TryRead(() => Read(file, file.Winner, TextDecoder.Read).Text) ?? "");
 
-    public Stream Open(ResourceFile file, ResourceVersion version) => version.Source.Kind == ResourceSourceKind.LooseFiles
-        ? File.OpenRead(Path.Combine(version.Source.Path, file.Path))
-        : ZipArchiveReader.Open(version.Source.Path, version.Position);
+    public Stream Open(ResourceFile file, ResourceVersion version)
+    {
+        _opened?.Invoke(file);
+        return _prepared.TryGetValue(version, out var prepared) ? new MemoryStream(prepared, writable: false)
+            : version.Source.Kind == ResourceSourceKind.LooseFiles ? File.OpenRead(Path.Combine(version.Source.Path, file.Path))
+            : ZipArchiveReader.Open(version.Source.Path, version.Position);
+    }
+
+    /// <summary>Ten sam spis, w którym te pliki wygrywają z wersjami z gry. Zawartość zostaje w pamięci.</summary>
+    public ResourceLibrary WithFiles(IReadOnlyDictionary<string, byte[]> files) => new(this, files);
+
+    /// <summary>Ten sam spis, który zgłasza każdy otwarty plik.</summary>
+    public ResourceLibrary WithObserver(Action<ResourceFile> opened)
+    {
+        var result = (ResourceLibrary)MemberwiseClone();
+        result._opened = opened;
+        return result;
+    }
 
     public ResourceFile? GetFile(string path) => _byPath.GetValueOrDefault(path);
 

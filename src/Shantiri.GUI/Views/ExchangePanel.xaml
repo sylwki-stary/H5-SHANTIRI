@@ -1,0 +1,151 @@
+<!-- Wymiana modelu z edytorem grafiki, w kolejności pracy: plik, zmiany, uwagi i pytania, zapis do moda. -->
+<UserControl x:Class="Shantiri.GUI.Views.ExchangePanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             AllowDrop="True" DragOver="CheckDrop" Drop="UseDropped">
+  <UserControl.Resources>
+    <ResourceDictionary Source="Shared.xaml" />
+  </UserControl.Resources>
+
+  <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+    <StackPanel>
+      <TextBlock Text="{Binding FileName}" ToolTip="{Binding FilePath}" TextTrimming="CharacterEllipsis">
+        <TextBlock.Style>
+          <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Style.Triggers>
+              <Trigger Property="Text" Value="">
+                <Setter Property="Visibility" Value="Collapsed" />
+              </Trigger>
+            </Style.Triggers>
+          </Style>
+        </TextBlock.Style>
+      </TextBlock>
+      <TextBlock Text="{Binding Status}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite">
+        <TextBlock.Style>
+          <Style TargetType="TextBlock" BasedOn="{StaticResource OptionalText}">
+            <Style.Triggers>
+              <DataTrigger Binding="{Binding IsProblem}" Value="True">
+                <Setter Property="Foreground" Value="{DynamicResource WarningText}" />
+              </DataTrigger>
+              <DataTrigger Binding="{Binding IsReady}" Value="True">
+                <Setter Property="Foreground" Value="{DynamicResource SuccessText}" />
+              </DataTrigger>
+            </Style.Triggers>
+          </Style>
+        </TextBlock.Style>
+      </TextBlock>
+      <ProgressBar IsIndeterminate="True" Margin="0,8,0,0" Visibility="{Binding IsWorking, Converter={StaticResource ShowWhen}}" AutomationProperties.Name="Trwa praca" />
+      <WrapPanel Margin="0,8,0,0">
+        <Button Click="Export" IsEnabled="{Binding CanExport}" Content="{Binding ExportText}" Margin="0,0,8,8"
+                ToolTip="Zapisuje model w folderze Dokumenty\SHANTIRI\Modele i otwiera ten folder. Poprzedni plik ze zmianami zostaje pod inną nazwą.">
+          <Button.Style>
+            <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}" />
+          </Button.Style>
+        </Button>
+        <Button Click="OpenFolder" Content="Otwórz folder" Margin="0,0,8,8" ToolTip="{Binding FilePath}" Visibility="{Binding HasFile, Converter={StaticResource ShowWhen}}" />
+        <Button Click="ChooseFile" Content="Wczytaj inny plik…" Margin="0,0,0,8" ToolTip="Gotowy model .glb, na przykład z internetu. Można go też przeciągnąć na podgląd." />
+      </WrapPanel>
+
+      <StackPanel Visibility="{Binding HasChanges, Converter={StaticResource ShowWhen}}">
+        <TextBlock Text="Zmiany" Style="{DynamicResource SectionHeading}" Margin="0,8,0,4" />
+        <ListBox x:Name="Changes" ItemsSource="{Binding Changes}" SelectedItem="{Binding SelectedChange}" MaxHeight="240"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Zmiany">
+          <ListBox.ItemTemplate>
+            <DataTemplate>
+              <DockPanel>
+                <ContentPresenter ContentTemplate="{StaticResource ItemIcon}" Content="{Binding}" Margin="0,2,8,0" VerticalAlignment="Top" />
+                <StackPanel>
+                  <TextBlock Text="{Binding Name}" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding Details}" Style="{DynamicResource Caption}" TextWrapping="Wrap" />
+                </StackPanel>
+              </DockPanel>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </StackPanel>
+      <TextBlock Text="{Binding SameText}" Style="{StaticResource OptionalText}" TextWrapping="Wrap" Margin="0,4,0,0" />
+
+      <ItemsControl ItemsSource="{Binding Questions}" Focusable="False">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <Border Style="{DynamicResource Card}" Margin="0,12,0,0" Padding="12,8">
+              <StackPanel>
+                <TextBlock Text="{Binding Text}" TextWrapping="Wrap">
+                  <TextBlock.Style>
+                    <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                      <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsOpen}" Value="True">
+                          <Setter Property="Foreground" Value="{DynamicResource WarningText}" />
+                        </DataTrigger>
+                      </Style.Triggers>
+                    </Style>
+                  </TextBlock.Style>
+                </TextBlock>
+                <ItemsControl ItemsSource="{Binding Answers}" Focusable="False">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <RadioButton GroupName="{Binding Group}" IsChecked="{Binding IsChosen}" Margin="0,6,0,0">
+                        <TextBlock Text="{Binding Text}" TextWrapping="Wrap" />
+                      </RadioButton>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+
+      <StackPanel Visibility="{Binding HasNotes, Converter={StaticResource ShowWhen}}">
+        <TextBlock Text="Uwagi" Style="{DynamicResource SectionHeading}" Margin="0,12,0,4" />
+        <ListBox ItemsSource="{Binding Notes}" SelectedItem="{Binding SelectedChange}" MaxHeight="240"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Uwagi">
+          <ListBox.ItemTemplate>
+            <DataTemplate>
+              <TextBlock x:Name="Text" Text="{Binding Name}" TextWrapping="Wrap" />
+              <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsProblem}" Value="True">
+                  <Setter TargetName="Text" Property="Foreground" Value="{DynamicResource WarningText}" />
+                </DataTrigger>
+              </DataTemplate.Triggers>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </StackPanel>
+
+      <StackPanel Visibility="{Binding HasChanges, Converter={StaticResource ShowWhen}}">
+        <TextBlock Text="Zapis" Style="{DynamicResource SectionHeading}" Margin="0,12,0,4" />
+        <TextBlock Text="{Binding UsersText}" Style="{StaticResource OptionalText}" TextWrapping="Wrap" Margin="0,0,0,8" />
+        <ItemsControl ItemsSource="{Binding Targets}" Focusable="False">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <RadioButton GroupName="Target" IsChecked="{Binding IsChosen}" Margin="0,0,0,6">
+                <TextBlock Text="{Binding Text}" TextWrapping="Wrap" />
+              </RadioButton>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <DockPanel Margin="0,0,0,8" Visibility="{Binding IsNewObject, Converter={StaticResource ShowWhen}}">
+          <TextBlock Text="Nazwa obiektu" Style="{DynamicResource Secondary}" VerticalAlignment="Center" Margin="0,0,8,0" Width="96" />
+          <TextBox Text="{Binding NewName, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Nazwa nowego obiektu" />
+        </DockPanel>
+      </StackPanel>
+      <DockPanel Margin="0,4,0,0" Visibility="{Binding HasFile, Converter={StaticResource ShowWhen}}">
+        <TextBlock Text="Nazwa moda" Style="{DynamicResource Secondary}" VerticalAlignment="Center" Margin="0,0,8,0" Width="96" />
+        <TextBox Text="{Binding ModName, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Nazwa moda"
+                 ToolTip="Plik w katalogu UserMODs gry. Nowe zmiany dołączają do tych, które już w nim są." />
+      </DockPanel>
+      <WrapPanel Margin="0,12,0,0" Visibility="{Binding HasFile, Converter={StaticResource ShowWhen}}">
+        <Button Click="Save" Content="Zapisz w modzie" Style="{DynamicResource PrimaryButton}" IsEnabled="{Binding CanSave}" Margin="0,0,8,8"
+                ToolTip="{Binding SaveHint}" ToolTipService.ShowOnDisabled="True" />
+        <Button Click="Restore" Content="Przywróć oryginał" IsEnabled="{Binding CanRestore}" Margin="0,0,0,8" ToolTipService.ShowOnDisabled="True"
+                ToolTip="Usuwa z moda zmiany tego modelu. Pozostałe zmiany w modzie i plik z edytora zostają." />
+      </WrapPanel>
+      <TextBlock Text="{Binding ShownHint}" Style="{StaticResource OptionalText}" TextWrapping="Wrap" />
+      <TextBlock Text="{Binding Result}" Style="{StaticResource OptionalText}" TextWrapping="Wrap" Margin="0,8,0,0" />
+      <Button Click="OpenNewObject" Content="Otwórz nowy obiekt" HorizontalAlignment="Left" Margin="0,8,0,0"
+              Visibility="{Binding HasNewObject, Converter={StaticResource ShowWhen}}" />
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

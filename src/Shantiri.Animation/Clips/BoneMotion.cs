@@ -40,7 +40,7 @@ internal sealed class BoneMotion(SkeletonContent skeleton, ClipContent clip, flo
 
     // Pusta krzywa daje wartość neutralną, a nie pozę spoczynkową kości.
     // H5-Render: docs/pseudocode/granny-sampling.md §3 i §4 (granny2.dll 5003CE40, 50028B90). Jeden klip ma pełną wagę, więc nic nie jest mieszane.
-    private static BoneTransform Sample(BoneTrack track, float time, int frame)
+    internal static BoneTransform Sample(BoneTrack track, float time, int frame)
     {
         Span<float> position = [0, 0, 0], rotation = [0, 0, 0, 1], scale = [1, 0, 0, 0, 1, 0, 0, 0, 1];
         CurveSampler.TryRead(track.Position, time, frame, position);

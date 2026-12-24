@@ -26,6 +26,9 @@ public sealed class ClipAnimator : IAnimator
         return model.Scene is { } scene ? SceneAnimator.AddActors(pose, scene, effect.Seconds, this) : pose;
     }
 
+    public BoneTransform GetTransform(ClipContent clip, BoneTrack track, float time) =>
+        BoneMotion.Sample(track, Math.Clamp(time, 0, clip.Duration), FindFrame(clip, time));
+
     /// <summary>Poza samego modelu, bez efektu.</summary>
     internal static ModelPose GetPose(ModelContent model, ClipContent clip, BoneMotion? motion, float time)
     {
