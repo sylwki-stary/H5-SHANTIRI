@@ -469,6 +469,31 @@ public sealed class ModelRendererTests
         Assert.Null(ShadowProjection.CreateForView(light, new(-900, -900, -9), new(900, -800, 9), view));
     }
 
+    [Fact]
+    public void Picture_of_the_ground_keeps_its_stripes_with_sharp_textures()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Direct3D 9 jest tylko w Windows.");
+        // Paski biegną od kamery w głąb. Z bliska do poziomu gruntu zwykły filtr zlewa je w jednolity kolor.
+        const int side = 64;
+        var levels = Enumerable.Range(0, 7).Select(level => side >> level).Select(size => new TextureImage(size, size,
+            [.. Enumerable.Range(0, size * size).SelectMany(at => Enumerable.Repeat((byte)(size < 16 ? 128 : at % size / (size / 16) % 2 * 255), 4))]));
+        var material = new ModelMaterial { Texture = new([.. levels], true, true), IsSelfLit = true, CastsShadow = false };
+        var ground = new ModelContent("ground", [new(new([.. new Vector2[] { new(-20, -20), new(20, -20), new(20, 80), new(-20, 80) }
+            .Select(corner => new MeshVertex(new(corner, 0), Vector3.UnitZ, corner / 4, default, uint.MaxValue))], [0, 1, 2, 0, 2, 3], []), material)], new(-20, -20, 0), new(20, 80, 0), []);
+        using var renderer = new ModelRenderer();
+
+        var (plain, sharp) = (FindContrast(false), FindContrast(true));
+
+        Assert.True(sharp > plain * 2 && sharp > 40, $"zwykły filtr: {plain}, ostrzejszy: {sharp}");
+
+        int FindContrast(bool isSharp)
+        {
+            var image = renderer.Draw(ground, new(SceneLight.Default, Camera with { Pitch = -6 }, 256, 128, default) { SharpTextures = isSharp });
+            var row = Enumerable.Range(64, 128).Select(x => image.Pixels[(64 * 256 + x) * 4]).ToArray();
+            return row.Max() - row.Min();
+        }
+    }
+
     // Rysowanie wymaga Windows. Poza nim test jest pominięty, a nie zaliczony.
     [Fact]
     public void Picture_shows_light_texture_and_background()

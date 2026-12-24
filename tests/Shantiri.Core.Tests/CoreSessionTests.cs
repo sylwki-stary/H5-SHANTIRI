@@ -57,6 +57,21 @@ public sealed class CoreSessionTests : IDisposable
     }
 
     [Fact]
+    public void Sharp_textures_are_remembered_next_to_the_game_folder()
+    {
+        var game = _folder.CreateGame();
+        var session = CreateSession();
+        Assert.False(session.SharpTextures);
+        session.SharpTextures = true;
+        session.SetGameFolder(game);
+
+        var next = CreateSession();
+        Assert.True(next.SharpTextures);
+        next.SharpTextures = false;
+        Assert.Equal((false, game), (CreateSession().SharpTextures, CreateSession().GameFolder?.Path));
+    }
+
+    [Fact]
     public void Refresh_notices_a_change_in_the_game_folder()
     {
         var game = _folder.CreateGame();
@@ -179,6 +194,7 @@ public sealed class CoreSessionTests : IDisposable
         public ResourceFile? GetFile(string path) => null;
         public ResourceObject ReadObject(ResourceFile file, string? id) => throw new NotSupportedException();
         public ResourceObject? ReadObject(ResourceField? field) => null;
+        public IReadOnlyList<ObjectVariant> FindVariants(ResourceObject source) => [];
         public ModelContent? ReadModel(ResourceFile file, ResourceObject source, bool underground) => null;
         public IReadOnlyList<ModelAnimation> FindAnimations(ResourceFile file, ResourceObject source) => [];
         public AnimationContent ReadAnimation(ModelAnimation animation, IReadOnlyList<EffectPart>? parts) => throw new NotSupportedException();

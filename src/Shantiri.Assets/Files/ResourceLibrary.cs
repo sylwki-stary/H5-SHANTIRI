@@ -149,6 +149,8 @@ internal sealed class ResourceLibrary : IResourceLibrary
         return null;
     }
 
+    public IReadOnlyList<ObjectVariant> FindVariants(ResourceObject source) => LookVariants.Find(this, source);
+
     public IReadOnlyList<ModelAnimation> FindAnimations(ResourceFile file, ResourceObject source) => new AnimationReader(this).Find(file, source);
 
     public AnimationContent ReadAnimation(ModelAnimation animation, IReadOnlyList<EffectPart>? parts) => new AnimationReader(this).Read(animation, parts);

@@ -60,6 +60,12 @@ public interface IResourceLibrary
     ModelContent? ReadModel(ResourceFile file, ResourceObject source, bool underground = false);
 
     /// <summary>
+    /// Wyglądy, które obiekt miewa w grze, na przykład w kolorach graczy albo po rozbudowie miasta. Pierwszy to ten, który widać bez wybierania.
+    /// Pusta lista, gdy obiekt ma tylko jeden wygląd. Czyta pliki, więc wołaj poza wątkiem okna.
+    /// </summary>
+    IReadOnlyList<ObjectVariant> FindVariants(ResourceObject source);
+
+    /// <summary>
     /// Animacje obiektu, od jego własnych zestawów. Model, który sam żadnych nie ma, dostaje animacje postaci i efektów, które go używają,
     /// o ile spis zna powiązania. Efekt, cząsteczki i światło mają jedną: cały swój przebieg.
     /// </summary>
@@ -116,6 +122,13 @@ public interface IResourceLibrary
 
     /// <summary>Ścieżki, do których plik się odwołuje, choć gra ich nie ma.</summary>
     IReadOnlyList<string> GetMissing(ResourceFile file);
+}
+
+/// <param name="Source">Ten sam obiekt w tym wyglądzie. Służy tylko do czytania modelu i animacji, bo takiego obiektu nie ma w żadnym pliku.</param>
+public sealed record ObjectVariant(string Name, ResourceObject Source)
+{
+    /// <summary>Tekst na liście wyboru.</summary>
+    public override string ToString() => Name;
 }
 
 /// <summary>Co trafiło do moda.</summary>

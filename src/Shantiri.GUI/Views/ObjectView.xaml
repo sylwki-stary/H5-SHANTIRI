@@ -91,20 +91,29 @@
                         MaxWidth="280" HorizontalAlignment="Left" AutomationProperties.Name="Światło"
                         ToolTip="Ustawienia światła zapisane w grze" />
             </DockPanel>
+            <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0" Visibility="{Binding HasVariants, Converter={StaticResource ShowWhen}}">
+              <TextBlock Text="Wygląd" Style="{DynamicResource Secondary}" VerticalAlignment="Center" Margin="0,0,8,0" />
+              <ComboBox ItemsSource="{Binding Variants}" SelectedItem="{Binding SelectedVariant}" MaxWidth="360" HorizontalAlignment="Left"
+                        AutomationProperties.Name="Wygląd" ToolTip="Wyglądy, które ten obiekt ma w grze" />
+            </DockPanel>
             <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
               <ToggleButton x:Name="Enlarger" DockPanel.Dock="Right" Content="Duży podgląd" Margin="8,0,0,0" Checked="ResizePreview" Unchecked="ResizePreview"
                             ToolTip="Podgląd zajmuje miejsce pozostałych paneli. Tak samo działa klawisz F11, a Esc wraca do paneli." />
-              <TextBlock Text="Lewy przycisk obraca, prawy przesuwa, kółko zbliża." TextWrapping="Wrap" VerticalAlignment="Center"
-                         Style="{DynamicResource Caption}" />
+              <CheckBox DockPanel.Dock="Right" Content="Ostrzejsze tekstury" IsChecked="{Binding SharpTextures}" VerticalAlignment="Center" Margin="12,0"
+                        ToolTip="Tekstury widziane pod kątem, na przykład grunt w oddali, się nie rozmywają. Gra ma to domyślnie wyłączone." />
+              <!-- W niskim oknie każdy wiersz pod podglądem odbiera mu miejsce, więc podpowiedź się nie łamie. -->
+              <TextBlock Text="Lewy przycisk obraca, prawy przesuwa, kółko zbliża." TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                         Style="{DynamicResource Caption}" ToolTip="Lewy przycisk obraca, prawy przesuwa, kółko zbliża." />
             </DockPanel>
             <TextBlock DockPanel.Dock="Bottom" Text="{Binding Lighting.Problem}" Style="{StaticResource OptionalText}"
                        Foreground="{DynamicResource WarningText}" Margin="0,8,0,0" />
-            <ScrollViewer DockPanel.Dock="Bottom" MaxHeight="88" VerticalScrollBarVisibility="Auto">
+            <ScrollViewer DockPanel.Dock="Bottom" MaxHeight="52" VerticalScrollBarVisibility="Auto">
               <TextBlock Text="{Binding ModelProblems}" Style="{StaticResource OptionalText}"
                          Foreground="{DynamicResource WarningText}" Margin="0,8,0,0" />
             </ScrollViewer>
             <Grid>
               <views:ModelViewport x:Name="Viewport" Model="{Binding Model}" Pose="{Binding Player.Pose}" Light="{Binding Lighting.Light}" Renderer="{Binding Renderer}"
+                                   SharpTextures="{Binding SharpTextures, Mode=OneWay}"
                                    Background="{DynamicResource FrameBackground}" AutomationProperties.Name="Model"
                                    FocusVisualStyle="{DynamicResource FocusFrameInside}" />
               <TextBlock Text="{Binding Problem, ElementName=Viewport}" Style="{StaticResource OptionalText}"

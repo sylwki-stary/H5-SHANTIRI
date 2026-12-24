@@ -32,6 +32,8 @@ public sealed class ModelViewport : FrameworkElement
     public static readonly DependencyProperty BackgroundProperty = Register<SolidColorBrush>(nameof(Background), view => view.Redraw());
     public static readonly DependencyProperty FollowsCameraProperty = DependencyProperty.Register(nameof(FollowsCamera), typeof(bool), typeof(ModelViewport),
         new FrameworkPropertyMetadata(true, FrameworkPropertyMetadataOptions.BindsTwoWayByDefault, (sender, _) => ((ModelViewport)sender).Redraw()));
+    public static readonly DependencyProperty SharpTexturesProperty = DependencyProperty.Register(nameof(SharpTextures), typeof(bool), typeof(ModelViewport),
+        new((sender, _) => ((ModelViewport)sender).Redraw()));
     private static readonly DependencyPropertyKey ProblemKey = DependencyProperty.RegisterReadOnly(
         nameof(Problem), typeof(string), typeof(ModelViewport), new(""));
     public static readonly DependencyProperty ProblemProperty = ProblemKey.DependencyProperty;
@@ -60,6 +62,9 @@ public sealed class ModelViewport : FrameworkElement
     public ModelContent? Model { get => (ModelContent?)GetValue(ModelProperty); set => SetValue(ModelProperty, value); }
     public ModelPose? Pose { get => (ModelPose?)GetValue(PoseProperty); set => SetValue(PoseProperty, value); }
     public SolidColorBrush? Background { get => (SolidColorBrush?)GetValue(BackgroundProperty); set => SetValue(BackgroundProperty, value); }
+
+    /// <summary>Czy tekstury widziane pod kątem mają być ostrzejsze niż w grze.</summary>
+    public bool SharpTextures { get => (bool)GetValue(SharpTexturesProperty); set => SetValue(SharpTexturesProperty, value); }
 
     /// <summary>Czy obraz idzie za kamerą nagraną w grze. Bez przejazdu kamery nic nie zmienia.</summary>
     public bool FollowsCamera { get => (bool)GetValue(FollowsCameraProperty); set => SetValue(FollowsCameraProperty, value); }
@@ -295,7 +300,10 @@ public sealed class ModelViewport : FrameworkElement
             (int)Math.Ceiling(ActualWidth * scale.DpiScaleX), (int)Math.Ceiling(ActualHeight * scale.DpiScaleY), new Vector3(color.R, color.G, color.B) / 255,
             // Przy zmianie modelu nowa poza przychodzi chwilę później niż sam model.
             Pose is { } pose && pose.Opacity.Length == model.Parts.Count ? pose : null,
-            Pose?.Seconds ?? (_isTicking ? (float)Stopwatch.GetElapsedTime(_start).TotalSeconds : 0));
+            Pose?.Seconds ?? (_isTicking ? (float)Stopwatch.GetElapsedTime(_start).TotalSeconds : 0))
+        {
+            SharpTextures = SharpTextures,
+        };
         try
         {
             Show(await Task.Run(() => renderer.Draw(model, view)), "");

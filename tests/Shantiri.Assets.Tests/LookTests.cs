@@ -66,6 +66,66 @@ public sealed class LookTests : IDisposable
     }
 
     [Fact]
+    public void Character_and_hero_have_a_look_for_every_player()
+    {
+        AddText("blue.xdb", "<Model><Geometry href=\"/geometry.xdb#xpointer(/Geometry)\"/></Model>");
+        AddText("hero.xdb", "<AdvMapHeroShared><HeroCharacterAdventure href=\"/knight.xdb#xpointer(/Character)\"/></AdvMapHeroShared>");
+        AddText("knight.xdb", $"<Character>{Model("unit")}<ColourModels><Item href=\"/peasant.xdb#xpointer(/Model)\"/><Item href=\"/red.xdb#xpointer(/Model)\"/><Item/><Item href=\"/blue.xdb#xpointer(/Model)\"/></ColourModels>"
+            + "<ArenaAnimSet href=\"/set.xdb#xpointer(/AnimSet)\"/></Character>");
+
+        Assert.Equal([("Bez gracza: peasant", "peasant.xdb"), ("Gracz 1: red", "red.xdb"), ("Gracz 3: blue", "blue.xdb")], ReadVariants("hero.xdb"));
+        Assert.Equal([("Bez koloru gracza", "unit.xdb"), ("Gracz 1: red", "red.xdb"), ("Gracz 3: blue", "blue.xdb")], ReadVariants("knight.xdb"));
+        var library = _game.Load();
+        var file = library.GetFile("hero.xdb")!;
+        Assert.All(library.FindVariants(library.ReadObject(file)), look => Assert.Equal("idle00", Assert.Single(library.FindAnimations(file, look.Source)).Name));
+    }
+
+    [Fact]
+    public void Town_and_stand_have_a_look_for_every_stage()
+    {
+        AddText("town.xdb", "<AdvMapTownShared><Exterior href=\"/exterior.xdb#xpointer(/TownExterior)\"/></AdvMapTownShared>");
+        AddText("exterior.xdb", $"<TownExterior><upgrades><Item>{Model("unit")}</Item><Item/><Item/><Item/><Item>{Model("red")}</Item><Item/><Item/><Item/><Item/><Item>{Model("empty")}{Effect}</Item></upgrades></TownExterior>");
+        AddText("stand.xdb", $"<AdvMapStandShared><States><Item>{Model("red")}</Item><Item>{Model("unit")}</Item></States></AdvMapStandShared>");
+        AddText("mono.xdb", $"<AdvMapStandShared><States><Item>{Model("red")}</Item></States></AdvMapStandShared>");
+
+        Assert.Equal([("Miasto bez murów", "unit.xdb"), ("Gildia magów, fort albo cytadela", "red.xdb"), ("Ratusz poziomu 4", "town.xdb")], ReadVariants("town.xdb"));
+        Assert.Equal([("Stan 1: red", "red.xdb"), ("Stan 2: unit", "unit.xdb")], ReadVariants("stand.xdb"));
+        Assert.Empty(ReadVariants("mono.xdb"));
+    }
+
+    [Fact]
+    public void Map_object_may_have_an_owner()
+    {
+        AddText("mine.xdb", $"<AdvMapMineShared>{Model("unit")}<Effect/><EffectWhenOwned href=\"/effect.xdb#xpointer(/Effect)\"/></AdvMapMineShared>");
+        AddText("same.xdb", $"<AdvMapMineShared>{Model("unit")}{Effect}<EffectWhenOwned href=\"/effect.xdb#xpointer(/Effect)\"/></AdvMapMineShared>");
+        var library = _game.Load();
+        var file = library.GetFile("mine.xdb")!;
+
+        var looks = library.FindVariants(library.ReadObject(file));
+
+        Assert.Equal(["Bez właściciela", "Z właścicielem"], looks.Select(look => look.Name));
+        Assert.Equal([0, 1], looks.Select(look => library.FindAnimations(file, look.Source).Count));
+        Assert.Empty(ReadVariants("same.xdb"));
+    }
+
+    [Fact]
+    public void Town_scene_shows_its_buildings_at_any_level()
+    {
+        static string Building(string name, int level, params string[] levels) => $"<ArenaModObject><Name>{name}</Name><DefUpgLevel>{level}</DefUpgLevel><upgrades>"
+            + string.Concat(levels.Select(model => $"<Item><ruins><Item>{(model.Length > 0 ? Model(model) : "<Model/>")}</Item></ruins></Item>")) + "</upgrades></ArenaModObject>";
+        AddText("hall.xdb", Building("hall", 1, "", "unit", "red"));
+        AddText("wall.xdb", Building("wall", 0, "", "peasant"));
+        AddText("grid.xdb", Building("grid", 0, "", "red", "red", "red"));
+        AddText("scene.xdb", "<ArenaDesc><objects><Item href=\"/hall.xdb#xpointer(/ArenaModObject)\"/><Item href=\"/wall.xdb#xpointer(/ArenaModObject)\"/><Item href=\"/grid.xdb#xpointer(/ArenaModObject)\"/></objects></ArenaDesc>");
+        var library = _game.Load();
+        var file = library.GetFile("scene.xdb")!;
+
+        var looks = library.FindVariants(library.ReadObject(file)).Select(look => (look.Name, string.Join(' ', library.ReadModel(file, look.Source)!.Scene!.Actors.Select(actor => actor.Model.Name))));
+
+        Assert.Equal([("Budynki jak w pliku", "unit.xdb"), ("Budynki do poziomu 0", ""), ("Budynki do poziomu 1", "unit.xdb peasant.xdb"), ("Budynki najwyższego poziomu", "red.xdb peasant.xdb")], looks);
+    }
+
+    [Fact]
     public void Map_object_plays_its_effect_with_every_motion()
     {
         AddText("object.xdb", $"<AdvMapStaticShared>{Model("unit")}<AnimSet href=\"/set.xdb#xpointer(/AnimSet)\"/>{Effect}</AdvMapStaticShared>");
@@ -142,6 +202,13 @@ public sealed class LookTests : IDisposable
     private const string Effect = "<Effect href=\"/effect.xdb#xpointer(/Effect)\"/>";
 
     private static string Model(string name) => $"<Model href=\"/{name}.xdb#xpointer(/Model)\"/>";
+
+    private IEnumerable<(string, string)> ReadVariants(string path)
+    {
+        var library = _game.Load();
+        var file = library.GetFile(path)!;
+        return library.FindVariants(library.ReadObject(file)).Select(look => (look.Name, library.ReadModel(file, look.Source)!.Name));
+    }
 
     private (ModelContent? Model, IReadOnlyList<ModelAnimation> Animations, IResourceLibrary Library) Open(string path, IResourceLibrary? library = null)
     {

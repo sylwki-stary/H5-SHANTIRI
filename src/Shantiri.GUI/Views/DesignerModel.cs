@@ -29,6 +29,7 @@ internal sealed class DesignerModel : INotifyPropertyChanged
         Player = new(session.Animator) { FindParts = animation => Design.GetParts(animation.Key) };
         session.PropertyChanged += (_, _) =>
         {
+            PropertyChanged?.Invoke(this, new(nameof(SharpTextures)));
             if (_library != _session.Library)
                 Open(_path);
         };
@@ -41,6 +42,9 @@ internal sealed class DesignerModel : INotifyPropertyChanged
     public AnimationPlayer Player { get; }
     public SceneLighting Lighting { get; } = new();
     public IModelRenderer? Renderer => _session.Renderer;
+
+    /// <summary>Ustawienie z widoku Obiekt.</summary>
+    public bool SharpTextures => _session.SharpTextures;
     public ModelContent? Model { get; private set; }
 
     public string Title => _path is null ? "Nie wybrano obiektu" : _path[(_path.LastIndexOf('/') + 1)..];

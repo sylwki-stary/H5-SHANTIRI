@@ -225,7 +225,7 @@
               <TextBlock Text="{Binding Player.Problem}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="0,8,0,0" />
             </ScrollViewer>
             <Grid>
-              <views:ModelViewport x:Name="Viewport" Model="{Binding Model}" Pose="{Binding Player.Pose}" Light="{Binding Lighting.Light}"
+              <views:ModelViewport x:Name="Viewport" Model="{Binding Model}" Pose="{Binding Player.Pose}" Light="{Binding Lighting.Light}" SharpTextures="{Binding SharpTextures, Mode=OneWay}"
                                    Renderer="{Binding Renderer}" Background="{DynamicResource FrameBackground}" AutomationProperties.Name="Składany obiekt"
                                    FocusVisualStyle="{DynamicResource FocusFrameInside}" />
               <TextBlock Text="{Binding Problem, ElementName=Viewport}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" />

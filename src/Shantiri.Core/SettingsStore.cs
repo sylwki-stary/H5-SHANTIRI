@@ -5,6 +5,7 @@ namespace Shantiri.Core;
 public sealed record AppSettings
 {
     public string? GameFolder { get; init; }
+    public bool SharpTextures { get; init; }
 }
 
 /// <summary>Zapisuje ustawienia w pliku settings.json w katalogu danych programu.</summary>

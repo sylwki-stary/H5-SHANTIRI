@@ -53,14 +53,32 @@ public sealed class CoreSession : INotifyPropertyChanged
     /// <summary>Trwający albo zakończony odczyt spisu i powiązań. Nie zgłasza wyjątków: problemy trafiają do <see cref="Messages"/>.</summary>
     public Task LibraryLoading { get; private set; } = Task.CompletedTask;
 
+    /// <summary>Podgląd ma ostrzejsze tekstury niż gra ze zwykłymi ustawieniami.</summary>
+    public bool SharpTextures
+    {
+        get => _settings.SharpTextures;
+        set
+        {
+            if (value == _settings.SharpTextures)
+                return;
+            SaveSettings(_settings with { SharpTextures = value });
+            PropertyChanged?.Invoke(this, new(nameof(SharpTextures)));
+        }
+    }
+
     public void SetGameFolder(string? path)
     {
-        _settings = _settings with { GameFolder = path };
+        SaveSettings(_settings with { GameFolder = path });
+        ApplyGameFolder();
+    }
+
+    private void SaveSettings(AppSettings settings)
+    {
+        _settings = settings;
         if (_store.Save(_settings) is { } error)
             ReportSettings($"Nie zapisano ustawień. {error}");
         else
             Messages.Report("settings");
-        ApplyGameFolder();
     }
 
     /// <summary>Sprawdza folder jeszcze raz, na przykład po dodaniu moda do gry.</summary>

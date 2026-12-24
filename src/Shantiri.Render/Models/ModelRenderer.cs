@@ -85,7 +85,8 @@ public sealed class ModelRenderer : IModelRenderer
         private readonly ComObject _lightmapped, _lightmappedDetail, _lightmappedGloss;
         private readonly SpriteRenderer _sprites;
         private readonly ShadowMap _shadowMap;
-        private readonly int _samples;
+        private readonly int _samples, _maxAnisotropy;
+        private int _anisotropy = 1; // Dla bieżącego obrazu. Jeden oznacza zwykły filtr.
 
         private ModelContent? _root;
         private readonly Dictionary<ModelContent, List<LoadedModel>> _models = new(ReferenceEqualityComparer.Instance);
@@ -103,6 +104,7 @@ public sealed class ModelRenderer : IModelRenderer
                 stream.ReadExactly(source);
 
                 _samples = _device.FindSamples();
+                _maxAnisotropy = _device.FindMaxAnisotropy();
                 _white = Share(_device.CreateTexture([new(1, 1, [255, 255, 255, 255])]));
                 _black = Share(_device.CreateTexture([new(1, 1, [0, 0, 0, 255])]));
                 _clear = Share(_device.CreateTexture([new(1, 1, [0, 0, 0, 0])]));
@@ -164,6 +166,7 @@ public sealed class ModelRenderer : IModelRenderer
 
         public TextureImage Draw(ModelContent model, ModelView view, int width, int height)
         {
+            _anisotropy = view.SharpTextures ? _maxAnisotropy : 1;
             var still = new ModelPose([], [.. model.Parts.Select(_ => 1f)]);
             // Mgła, kopuła nieba, odblaski, chmury i deszcz należą do sceny. Pojedynczy model byłby za nimi gorzej widoczny.
             if (model.Scene is null)
@@ -465,11 +468,17 @@ public sealed class ModelRenderer : IModelRenderer
             return true;
         }
 
+        // Filtr anizotropowy gra włącza dopiero przy gfx_anisotropic_filter większym od 1, a domyślnie jest 1.
+        // Powiększanie zostaje liniowe, bo nie każda karta umie tu więcej, a obraz jest taki sam.
+        // H5-Render: docs/pseudocode/shaders.md §2, VA 009ADFC0
         private void SetFilters(int sampler, bool linearMip)
         {
-            const int point = 1, linear = 2;
+            const int point = 1, linear = 2, anisotropic = 3;
+            var isSharp = linearMip && _anisotropy > 1;
             _device.Set(sampler, SamplerState.Magnify, linear);
-            _device.Set(sampler, SamplerState.Minify, linear);
+            _device.Set(sampler, SamplerState.Minify, isSharp ? anisotropic : linear);
+            if (isSharp)
+                _device.Set(sampler, SamplerState.MaxAnisotropy, _anisotropy);
             _device.Set(sampler, SamplerState.Mip, linearMip ? linear : point);
         }
 

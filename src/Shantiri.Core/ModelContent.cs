@@ -230,7 +230,11 @@ public sealed record SceneCamera(Vector3 Target, float Distance, float Yaw, floa
 /// <param name="Background">Kolor tła, każda składowa od 0 do 1.</param>
 /// <param name="Pose">Poza modelu albo null, gdy ma stać tak, jak zapisano go w siatce.</param>
 /// <param name="Seconds">Zegar ruchu tekstur, wody i wiatru.</param>
-public sealed record ModelView(SceneLight Light, SceneCamera Camera, int Width, int Height, Vector3 Background, ModelPose? Pose = null, float Seconds = 0);
+public sealed record ModelView(SceneLight Light, SceneCamera Camera, int Width, int Height, Vector3 Background, ModelPose? Pose = null, float Seconds = 0)
+{
+    /// <summary>Tekstury widziane pod kątem, na przykład grunt w oddali, zostają ostre.</summary>
+    public bool SharpTextures { get; init; }
+}
 
 /// <summary>Rysuje modele. Implementuje go moduł Render. Można go wołać z dowolnego wątku.</summary>
 public interface IModelRenderer : IDisposable
