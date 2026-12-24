@@ -13,6 +13,7 @@
   <Geometry x:Key="IconUp">M12,20 V5 M5,11 l7,-7 l7,7</Geometry>
   <Geometry x:Key="IconDown">M12,4 V19 M5,13 l7,7 l7,-7</Geometry>
   <Geometry x:Key="IconRefresh">M20,12 a8,8 0 1 1 -2.5,-5.8 M20,3 v5 h-5</Geometry>
+  <Geometry x:Key="IconClose">M6,6 L18,18 M18,6 L6,18</Geometry>
   <Geometry x:Key="IconSearch">M4,10 a6,6 0 1 0 12,0 a6,6 0 1 0 -12,0 M14.5,14.5 L20,20</Geometry>
 
   <!-- Rodzaje zasobów -->

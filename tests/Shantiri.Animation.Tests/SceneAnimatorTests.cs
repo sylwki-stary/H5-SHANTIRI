@@ -44,7 +44,7 @@ public sealed class SceneAnimatorTests
         var place = Matrix4x4.CreateScale(2) * Matrix4x4.CreateTranslation(10, 0, 0);
         var spark = new ParticleSprite(null!, new(1, 0, 0), new(1, 1), default, 0, 0, 0, 0, 0);
         var lamp = new PointLight(new(0, 1, 0), 3, Vector3.One);
-        SceneActor[] actors = [new(actor, walk), new(actor, walk) { Place = place, Outline = OutlineColors.Object }, new(actor with { Parts = [] }, walk) { Place = place }];
+        SceneActor[] actors = [new(actor, walk), new(actor, walk) { Place = place, Outline = OutlineColors.Object, Source = new(1, new("Item", "", [])) }, new(actor with { Parts = [] }, walk) { Place = place }];
         var scene = new SceneContent(actors, [], new(default, 10, 0, 0, 40), null);
         var animator = new FixedAnimator(new([], [1]) { Sprites = [spark], Lights = [lamp] });
 
@@ -53,6 +53,7 @@ public sealed class SceneAnimatorTests
         Assert.Equal(2, animator.Calls); // drugi model ma tę samą pozę co pierwszy, a trzeci jest inny
         Assert.Equal([Matrix4x4.Identity, place], pose.Models.Select(model => model.Place)); // model bez części to sam efekt
         Assert.Equal([null, OutlineColors.Object], pose.Models.Select(model => model.Outline));
+        Assert.Equal([null, actors[1].Source], pose.Models.Select(model => model.Source));
         Assert.Same(pose.Models[0].Pose, pose.Models[1].Pose);
         Assert.Equal([new(1, 0, 0), new(12, 0, 0), new(12, 0, 0)], pose.Sprites.Select(sprite => sprite.Position));
         Assert.Equal(new(2, 2), pose.Sprites[1].Size);

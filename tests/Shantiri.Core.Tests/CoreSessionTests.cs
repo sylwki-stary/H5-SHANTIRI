@@ -205,6 +205,7 @@ public sealed class CoreSessionTests : IDisposable
         public ResourceContent? ReadContent(ResourceFile file, int textureSize) => null;
         public GameSound? ReadSound(ResourceFile file, ResourceObject? source) => null;
         public SceneSounds ReadSceneSounds(SceneContent scene) => new([], [], [], []);
+        public SceneObjectFacts ReadSceneObject(SceneObject source) => throw new NotSupportedException();
         public ResourceFile? FindTexture(ResourceObject source) => null;
         public ModSummary SaveMod(string path, ResourceFile file, IReadOnlyList<ClipEffect> effects) => throw new NotSupportedException();
         public Func<IResourceLibrary>? CreateLinks { get; init; }

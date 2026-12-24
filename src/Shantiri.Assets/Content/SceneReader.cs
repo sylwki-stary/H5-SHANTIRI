@@ -32,7 +32,7 @@ internal sealed class SceneReader(ResourceLibrary library)
         var models = new ModelReader(library);
         IReadOnlyList<string> modelProblems = [];
         var actors = new List<SceneActor>();
-        foreach (var (field, animations) in FindModels(source))
+        foreach (var (field, animations, item) in FindModels(source))
         {
             if (TryRead(() => library.ReadObject(field) is { } found ? models.Read(FileOf(field), found, allowsEmpty: true) : null) is not { } model)
             {
@@ -42,7 +42,7 @@ internal sealed class SceneReader(ResourceLibrary library)
             if (model.Parts.Count == 0)
                 continue;
             modelProblems = model.Problems; // Czytnik zbiera problemy wszystkich swoich modeli.
-            actors.Add(new(model with { Parts = [.. model.Parts.Select(part => AddLightmap(part, lightmaps))], Problems = [] }, ReadIdle(animations)));
+            actors.Add(new(model with { Parts = [.. model.Parts.Select(part => AddLightmap(part, lightmaps))], Problems = [] }, ReadIdle(animations)) { Source = item });
         }
 
         var (min, max) = (new Vector3(float.MaxValue), new Vector3(float.MinValue));
@@ -67,16 +67,16 @@ internal sealed class SceneReader(ResourceLibrary library)
     }
 
     // Pola placement modeli gra nie czyta: leżą od razu we współrzędnych sceny.
-    private IEnumerable<(ResourceField Model, ResourceField? Animations)> FindModels(ResourceObject source)
+    private IEnumerable<(ResourceField Model, ResourceField? Animations, SceneObject Source)> FindModels(ResourceObject source)
     {
         var chosen = source.Find(LookVariants.BuildingLevel);
-        foreach (var item in ReadObjects(source))
+        foreach (var (item, place) in ReadNumberedObjects(source))
         {
             if (item.Type == "ArenaEnvObject" && item.Find("Model") is { } model && IsSet(model))
-                yield return (model, item.Find("AnimSet"));
+                yield return (model, item.Find("AnimSet"), place);
             // Budynki miasta stoją w grze zawsze nieruchomo. H5-Render: docs/pseudocode/town-scene.md §3
             if (item.Type == "ArenaModObject" && FindLook(item, chosen)?.FirstOrDefault(field => field.Name == "Model") is { } look && IsSet(look))
-                yield return (look, null);
+                yield return (look, null, place);
         }
     }
 
@@ -145,11 +145,13 @@ internal sealed class SceneReader(ResourceLibrary library)
         return (source.Find("AmbientSound"), source.Find("Music"));
     }
 
-    private IEnumerable<ResourceObject> ReadObjects(ResourceObject source)
+    private IEnumerable<ResourceObject> ReadObjects(ResourceObject source) => ReadNumberedObjects(source).Select(item => item.Object);
+
+    private IEnumerable<(ResourceObject Object, SceneObject Source)> ReadNumberedObjects(ResourceObject source)
     {
-        foreach (var field in source.Items("objects").Where(IsSet))
+        foreach (var (index, field) in source.Items("objects").Index().Where(item => IsSet(item.Item)))
             if (TryRead(() => library.ReadObject(field)) is { } item)
-                yield return item;
+                yield return (item, new(index + 1, field));
             else
                 _problems.Add($"Nie odczytano obiektu sceny: {FileOf(field)}.");
     }

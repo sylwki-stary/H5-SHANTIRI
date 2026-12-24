@@ -144,6 +144,8 @@ public sealed class GameCheckTests : IDisposable
             return new(view.Width, view.Height, pixels);
         }
 
+        public SceneObject? Find(SceneContent scene, SceneCamera camera, ModelPose? pose, System.Numerics.Vector2 point, float aspect) => null;
+
         public void Dispose()
         {
         }

@@ -54,6 +54,9 @@ public interface IResourceLibrary
     /// <summary>Czyta dźwięki sceny, razem z dźwiękami animacji jej modeli. Czego nie da się odczytać, trafia do problemów. Wołaj poza wątkiem okna.</summary>
     SceneSounds ReadSceneSounds(SceneContent scene);
 
+    /// <summary>Nazwa, plik i miejsce obiektu sceny. Czyta pliki, więc wołaj poza wątkiem okna.</summary>
+    SceneObjectFacts ReadSceneObject(SceneObject source);
+
     /// <summary>Plik DDS, który widać na obiekcie: na teksturze albo na czymś z polem Texture, na przykład na materiale.</summary>
     ResourceFile? FindTexture(ResourceObject source);
 

@@ -115,8 +115,8 @@
                 </Button.ContextMenu>
               </Button>
               <!-- W niskim oknie każdy wiersz pod podglądem odbiera mu miejsce, więc podpowiedź się nie łamie. -->
-              <TextBlock Text="Lewy przycisk obraca, prawy przesuwa, kółko zbliża." TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
-                         Style="{DynamicResource Caption}" ToolTip="Lewy przycisk obraca, prawy przesuwa, kółko zbliża." />
+              <TextBlock Text="{Binding ViewHint}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                         Style="{DynamicResource Caption}" ToolTip="{Binding ViewHint}" />
             </DockPanel>
             <TextBlock DockPanel.Dock="Bottom" Text="{Binding Lighting.Problem}" Style="{StaticResource OptionalText}"
                        Foreground="{DynamicResource WarningText}" Margin="0,8,0,0" />
@@ -127,10 +127,28 @@
             <Grid>
               <views:ModelViewport x:Name="Viewport" Model="{Binding Model}" Pose="{Binding Player.Pose}" Light="{Binding Lighting.Light}" Renderer="{Binding Renderer}"
                                    SharpTextures="{Binding SharpTextures, Mode=OneWay}" ShowsOutlines="{Binding ShowsOutlines, Mode=OneWay}" IsGhostTurn="{Binding IsGhostTurn, Mode=OneWay}"
+                                   Chosen="{Binding Chosen.Source, Mode=OneWay}"
                                    Background="{DynamicResource FrameBackground}" AutomationProperties.Name="Model"
                                    FocusVisualStyle="{DynamicResource FocusFrameInside}" />
               <TextBlock Text="{Binding Problem, ElementName=Viewport}" Style="{StaticResource OptionalText}"
                          Foreground="{DynamicResource WarningText}" />
+              <!-- Leży na podglądzie, więc obraz nie zmienia wielkości przy każdym wskazaniu i widać go także w dużym podglądzie. -->
+              <Border x:Name="ChosenCard" VerticalAlignment="Bottom" HorizontalAlignment="Left" Margin="8" Padding="12,8" MaxWidth="560"
+                      Style="{DynamicResource Card}" Visibility="{Binding HasChosen, Converter={StaticResource ShowWhen}}">
+                <StackPanel DataContext="{Binding Chosen}">
+                  <DockPanel>
+                    <Button DockPanel.Dock="Right" Style="{DynamicResource IconButton}" Tag="{DynamicResource IconClose}" VerticalAlignment="Top" Margin="12,0,0,0"
+                            Click="CloseChosen" ToolTip="Zamyka opis i zdejmuje obrys" AutomationProperties.Name="Zamknij opis obiektu" />
+                    <TextBlock Text="{Binding Name}" Style="{DynamicResource Strong}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                  </DockPanel>
+                  <TextBlock Text="{Binding Facts}" Style="{StaticResource OptionalText}" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding Path}" Style="{StaticResource OptionalText}" TextWrapping="Wrap" />
+                  <StackPanel Orientation="Horizontal" Margin="0,8,0,0" Visibility="{Binding HasFile, Converter={StaticResource ShowWhen}}">
+                    <Button Content="Otwórz obiekt" Click="OpenChosen" ToolTip="Pokazuje sam obiekt zamiast całej sceny" />
+                    <Button Content="Pokaż w zasobach" Click="ShowChosenInAssets" Margin="8,0,0,0" />
+                  </StackPanel>
+                </StackPanel>
+              </Border>
             </Grid>
           </DockPanel>
           <DockPanel Visibility="{Binding HasText, Converter={StaticResource ShowWhen}}">

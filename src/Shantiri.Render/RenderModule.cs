@@ -17,5 +17,6 @@ public sealed class RenderModule : IShantiriModule
         new("Efekty w podglądzie", "4c", IsReady: true),
         new("Cienie, lustra, woda i niebo", "4d", IsReady: true),
         new("Dźwięki", "8", IsReady: true),
+        new("Wskazywanie obiektów sceny", "9", IsReady: true),
     ];
 }

@@ -127,6 +127,7 @@ Mniejsze tematy są folderami w module, na przykład `Render/Lighting`, a nie os
 - **Mgła i kopuła nieba** działają tylko w scenie. Pojedynczy model ze światłem, które je ma, wygląda jak dotąd.
 - **Gotowe światło** (lightmapa) zastępuje w części zwykłe tło i nieruchome światła sceny. Światła efektów dalej na nią padają.
 - **Mapa cienia** obejmuje w scenie to, co widzi kamera, najdalej 200 jednostek. Na oddalonej mapie sięga dalej.
+- **Wskazywanie obiektów.** Każdy model sceny zna swój `SceneObject`, czyli element listy obiektów pliku. `ObjectFinder` z `Render` szuka najbliższego trójkąta, który widać pod kursorem, a `ReadSceneObject` z `Assets` podaje nazwę i plik. Obiekt bez własnego modelu ma w scenie `SceneMark`.
 
 ## Mapy
 

@@ -222,6 +222,8 @@ internal sealed class ResourceLibrary : IResourceLibrary
 
     public SceneSounds ReadSceneSounds(SceneContent scene) => new SceneSoundReader(this).Read(scene);
 
+    public SceneObjectFacts ReadSceneObject(SceneObject source) => new SceneObjectReader(this).Read(source);
+
     public ResourceFile? FindTexture(ResourceObject source)
     {
         // Materiał wskazuje teksturę, a ona plik DDS. Granica chroni przed odwołaniami w kółko.

@@ -63,11 +63,11 @@ internal sealed class MapReader(ResourceLibrary library)
         foreach (var item in objects)
         {
             if (item.Look.Model is { } model && item.Look.Motion is null)
-                props.Add(new(model, item.Place) { Outline = item.Outline });
+                props.Add(new(model, item.Place) { Outline = item.Outline, Source = item.Source });
             else if (item.Look.Model is { } moving)
-                actors.Add(new(moving, item.Look.Motion) { Place = item.Place, Outline = item.Outline });
+                actors.Add(new(moving, item.Look.Motion) { Place = item.Place, Outline = item.Outline, Source = item.Source });
             if (item.Look.Effect is { } effect)
-                actors.Add(effect with { Place = item.Place });
+                actors.Add(effect with { Place = item.Place, Source = item.Source });
         }
 
         actors.AddRange(new MapLife(library, looks, terrain).Create(source, surf.Shores));
@@ -90,6 +90,7 @@ internal sealed class MapReader(ResourceLibrary library)
             Props = props,
             IsMap = true,
             HasTwoFloors = hasTwoFloors,
+            Marks = [.. objects.Where(item => item.Look.Model is null || item.Look.Ground.Count > 0).Select(item => new SceneMark(item.Source!, item.Place.Translation, [.. TurnGround(item)]))],
             Sounds = MapSounds.Find(terrain, tiles, [.. objects.Where(item => item.Sound is not null).Select(item => new PlacedSoundLink(item.Sound!, item.Place.Translation, IsAlwaysPlaced: true))]),
         };
         if (_missingObjects.Count > 0)
@@ -104,6 +105,7 @@ internal sealed class MapReader(ResourceLibrary library)
     {
         public Vector4? Outline { get; init; }
         public ResourceField? Sound { get; init; }
+        public SceneObject? Source { get; init; }
     }
 
     // Kolejne wiersze tabeli to gracz neutralny, a po nim gracze od pierwszego. Założenie: obrys mają wszystkie obiekty poza ozdobami,
@@ -127,7 +129,7 @@ internal sealed class MapReader(ResourceLibrary library)
         var result = new List<MapObject>();
         var outside = 0;
         var known = new Dictionary<string, (ResourceObject? Shared, ResourceField? Sound)>(StringComparer.OrdinalIgnoreCase);
-        foreach (var field in source.Items("objects").Where(SceneReader.IsSet))
+        foreach (var (index, field) in source.Items("objects").Index().Where(item => SceneReader.IsSet(item.Item)))
         {
             if (SceneReader.TryRead(() => library.ReadObject(field)) is not { } item)
             {
@@ -149,7 +151,7 @@ internal sealed class MapReader(ResourceLibrary library)
             else if (Place(item, shared, look, terrain) is var placed && IsFarOutside(placed.Place.Translation, terrain))
                 outside++;
             else
-                result.Add(placed with { Outline = FindOutline(item, shared), Sound = sound });
+                result.Add(placed with { Outline = FindOutline(item, shared), Sound = sound, Source = new(index + 1, field) });
         }
         if (outside > 0)
             _problems.Add($"Podgląd pomija obiekty, które stoją daleko poza mapą: {outside}.");
@@ -217,20 +219,31 @@ internal sealed class MapReader(ResourceLibrary library)
     // Wysokość obiektu się tu nie liczy: siatka leży na gruncie. H5-Render: docs/engine/14a-terrain-functions.md §7, VA 008C6480
     private static void AddToGround(GroundMesher mesher, MapObject item)
     {
-        var (sin, cos) = SnapTurn(item.Turn);
-        foreach (var part in item.Look.Ground)
+        foreach (var part in TurnGround(item))
         {
-            var vertices = Array.ConvertAll(part.Mesh.Vertices, vertex => vertex with
-            {
-                Position = Turn(vertex.Position) + item.Place.Translation with { Z = 0 },
-                Normal = Turn(vertex.Normal),
-            });
             var indices = Array.ConvertAll(part.Mesh.Indices, index => (int)index);
             if (part.Material.IsGround)
-                mesher.AddGround(vertices, indices, GroundSource.Object);
+                mesher.AddGround(part.Mesh.Vertices, indices, GroundSource.Object);
             else
-                mesher.AddDraped(vertices, indices, part.Material, isCrag: false);
+                mesher.AddDraped(part.Mesh.Vertices, indices, part.Material, isCrag: false);
         }
+    }
+
+    /// <summary>Części, które leżą na gruncie, na swoim miejscu mapy. Wysokość jest jeszcze ta z modelu.</summary>
+    private static IEnumerable<ModelPart> TurnGround(MapObject item)
+    {
+        var (sin, cos) = SnapTurn(item.Turn);
+        return item.Look.Ground.Select(part => part with
+        {
+            Mesh = part.Mesh with
+            {
+                Vertices = Array.ConvertAll(part.Mesh.Vertices, vertex => vertex with
+                {
+                    Position = Turn(vertex.Position) + item.Place.Translation with { Z = 0 },
+                    Normal = Turn(vertex.Normal),
+                }),
+            },
+        });
 
         Vector3 Turn(Vector3 value) => new(value.X * cos - value.Y * sin, value.X * sin + value.Y * cos, value.Z);
     }

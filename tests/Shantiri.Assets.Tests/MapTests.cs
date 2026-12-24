@@ -148,6 +148,36 @@ public sealed class MapTests : IDisposable
     }
 
     [Fact]
+    public void Every_object_knows_its_place_on_the_list_and_its_name()
+    {
+        AddMaterials();
+        ModelTests.AddTriangle(_game);
+        foreach (var (name, material) in new[] { ("model", "<Material/>"), ("carpet", "<Material><ProjectOnTerrain>true</ProjectOnTerrain></Material>") })
+            AddText($"{name}.xdb", $"<Model><Materials><Item href=\"#n:inline(Material)\" id=\"m\">{material}</Item></Materials><Geometry href=\"/geometry.xdb#xpointer(/Geometry)\"/></Model>");
+        AddText("mill.xdb", "<AdvMapBuildingShared><Model href=\"/model.xdb#xpointer(/Model)\"/><messagesFileRef><Item href=\"mill.txt\"/><Item href=\"about.txt\"/></messagesFileRef></AdvMapBuildingShared>");
+        AddText("mill.txt", "Młyn wodny\r\n");
+        AddText("about.txt", "Opis");
+        AddText("knight.xdb", "<AdvMapHeroShared><Model href=\"/model.xdb#xpointer(/Model)\"/><Editable><NameFileRef href=\"mill.txt\"/></Editable></AdvMapHeroShared>");
+        AddText("road.xdb", "<AdvMapStaticShared><Model href=\"/carpet.xdb#xpointer(/Model)\"/></AdvMapStaticShared>");
+        AddText("event.xdb", "<AdvMapStaticShared><Model/><Effect/></AdvMapStaticShared>");
+        AddMap(Fill((_, _) => 16), Object(1, "brak", "<x>0</x><y>0</y><z>0</z>") + Object(2, "mill", "<x>1</x><y>2</y><z>0</z>", "<PlayerID>PLAYER_2</PlayerID>")
+            + Object(3, "event", "<x>0</x><y>1</y><z>0</z>") + Object(4, "road", "<x>2</x><y>1</y><z>0</z>") + Object(5, "knight", "<x>3</x><y>3</y><z>0</z>", "<PlayerID>PLAYER_NONE</PlayerID>"));
+
+        var scene = Read().Scene!;
+
+        Assert.Equal([0, 2, 5], scene.Props.Select(prop => prop.Source?.Number ?? 0)); // pierwszy jest teren
+        Assert.Equal([(3, new Vector3(1, 3, 2), 0), (4, new Vector3(5, 3, 2), 1)], scene.Marks.Select(mark => (mark.Source.Number, mark.Place, mark.Ground.Count)));
+        Assert.Contains(scene.Marks[1].Ground[0].Mesh.Vertices, vertex => new Vector2(vertex.Position.X, vertex.Position.Y) == new Vector2(5, 3));
+
+        var library = _game.Load();
+        Assert.Equal([("Młyn wodny", "AdvMapStatic, numer 2 na liście, pole 1, 2, gracz 2", "mill.xdb"), ("Młyn wodny", "AdvMapStatic, numer 5 na liście, pole 3, 3", "knight.xdb")],
+            scene.Props.Skip(1).Select(prop => library.ReadSceneObject(prop.Source!)).Select(facts => (facts.Name, facts.Facts, facts.File!.Path)));
+        Assert.Equal("event.xdb", library.ReadSceneObject(scene.Marks[0].Source).Name);
+        Assert.Equal(new("brak.xdb", "Nieodczytany obiekt, numer 7 na liście", null),
+            library.ReadSceneObject(new(7, new("Item", "", []) { Link = new("brak.xdb", null, null, IsMissing: true) })));
+    }
+
+    [Fact]
     public void Outline_has_the_color_of_the_player_and_skips_decorations()
     {
         AddMaterials();
