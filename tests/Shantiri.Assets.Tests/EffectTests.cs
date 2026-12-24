@@ -212,6 +212,22 @@ public sealed class EffectTests : IDisposable
         Assert.Same(effect.Models[0].Model, effect.Models[1].Model);
     }
 
+    [Theory]
+    [InlineData("", ParticleShadow.None)]
+    [InlineData("<DoesCastShadow>true</DoesCastShadow>", ParticleShadow.Shape)]
+    [InlineData("<DoesCastShadow>true</DoesCastShadow><Static>P_DYNAMIC</Static>", ParticleShadow.Square)]
+    public void Particles_say_whether_they_cast_a_shadow(string fields, ParticleShadow shadow)
+    {
+        _game.AddLoose(ParticleFile, CreateParticles());
+        AddText("effect.xdb", $"""
+            <Effect><Instances><Item href="#n:inline(ParticleInstance)" id="a"><ParticleInstance>
+              <Particle href="particle.xdb#xpointer(/Particle)"/>{fields}
+            </ParticleInstance></Item></Instances></Effect>
+            """);
+
+        Assert.Equal(shadow, Assert.Single(Read("effect.xdb").Effect!.Emitters).Shadow);
+    }
+
     private (EffectContent? Effect, IReadOnlyList<string> Problems) Read(string path)
     {
         AddText("particle.xdb", "<Particle><uid>00000000-0000-0000-0000-000000000003</uid></Particle>");

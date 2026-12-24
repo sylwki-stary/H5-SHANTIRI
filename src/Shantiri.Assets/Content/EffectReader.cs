@@ -107,6 +107,14 @@ internal sealed class EffectReader(ResourceLibrary library)
         return parts is null ? null : new(name, parts, [.. _problems]);
     }
 
+    /// <summary>Obrazki kropel. Zostają w swoich kolorach bez względu na światło.</summary>
+    // H5-Render: docs/pseudocode/rain.md §1 i §2, VA 00B77810 i 004748C0
+    public IReadOnlyList<EffectPicture?> ReadRain(ResourceObject source)
+    {
+        const int count = 4;
+        return [.. source.Items("Textures").Take(count).Select(ReadPicture).Select(picture => picture is null ? null : picture with { TakesLightColor = false })];
+    }
+
     private EffectContent Compose(IReadOnlyList<EffectPart> parts)
     {
         return new([.. parts.Where(part => part.Kind == EffectPartKind.Particles).Select(ReadEmitter).OfType<ParticleEmitter>()],
@@ -153,7 +161,12 @@ internal sealed class EffectReader(ResourceLibrary library)
             return null;
         }
         return new(part.Place, ReadTiming(part), recording, [.. source.Items("Textures").Select(ReadPicture)], source.Pair("Pivot"),
-            source.Flag("LeaveParticlesWhereStarted"), source.Number("Priority")) { WrapSize = particle.Pair("WrapSize") };
+            source.Flag("LeaveParticlesWhereStarted"), source.Number("Priority"))
+        {
+            WrapSize = particle.Pair("WrapSize"),
+            // H5-Render: docs/pseudocode/shadows.md §6, VA 00B72880 i 00B76A23
+            Shadow = !source.Flag("DoesCastShadow") ? ParticleShadow.None : source.Text("Static") is "" or "P_STATIC" ? ParticleShadow.Shape : ParticleShadow.Square,
+        };
     }
 
     private EffectLight? ReadLight(EffectPart part)
@@ -176,7 +189,7 @@ internal sealed class EffectReader(ResourceLibrary library)
         var key = field?.Link is { } link ? $"{link.Path}#{link.ObjectId}|{animation?.Link?.Path}#{animation?.Link?.ObjectId ?? animation?.Object?.Id}" : "";
         if (key.Length == 0 || !_models.TryGetValue(key, out var found))
         {
-            found = (TryRead(() => new ModelReader(library).Read(FileOf(field), source)), null, 1);
+            found = (TryRead(() => new ModelReader(library).Read(FileOf(field), source, allowsEmpty: true)), null, 1);
             if (found.Model is not { } model)
                 _problems.Add($"Nie odczytano modelu efektu: {FileOf(field)}.");
             else

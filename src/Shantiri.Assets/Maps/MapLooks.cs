@@ -19,8 +19,9 @@ internal sealed class MapLooks(ResourceLibrary library, ModelReader models)
     private readonly Dictionary<string, MapLook?> _looks = new(StringComparer.OrdinalIgnoreCase);
     private readonly EffectReader _effects = new(library);
     private readonly SceneReader _scenes = new(library);
+    private readonly HashSet<string> _problems = [];
 
-    public IEnumerable<string> Problems => _effects.Problems.Concat(_scenes.Problems);
+    public IEnumerable<string> Problems => _problems.Concat(_effects.Problems).Concat(_scenes.Problems);
 
     /// <param name="source">Obiekt z listy mapy.</param>
     /// <param name="shared">Jego wspólny opis.</param>
@@ -48,15 +49,35 @@ internal sealed class MapLooks(ResourceLibrary library, ModelReader models)
             // Obiekt z właścicielem ma inny efekt niż wolny. H5-Render: docs/pseudocode/adventure-scene.md §2, VA 00452930
             _ => (shared.Find("Model"), shared.Find("AnimSet"), owner > 0 ? shared.Find("EffectWhenOwned") : shared.Find("Effect")),
         };
-        var content = SceneReader.IsSet(model) && library.ReadObject(model) is { } found ? models.Read(SceneReader.FileOf(model), found) : null;
+        // Obiekt, którego całym wyglądem jest efekt, wskazuje model bez siatek.
+        var content = SceneReader.IsSet(model) ? SceneReader.TryRead(() => library.ReadObject(model) is { } found ? models.Read(SceneReader.FileOf(model), found, allowsEmpty: true) : null) : null;
+        var isEmpty = content is { Parts.Count: 0 };
+        if (isEmpty)
+            content = null;
         var motion = content?.Skeleton is null || content.Parts.All(part => part.Mesh.Skin.Length == 0) ? null : _scenes.ReadIdle(animations);
         ModelPart[] ground = [.. (content?.Parts ?? []).Where(part => part.Material.IsGround || part.Material.LiesOnGround)];
         if (ground.Length > 0)
             content = ground.Length == content!.Parts.Count ? null : content with { Parts = [.. content.Parts.Except(ground)] };
         var effects = _effects.Read(effect);
-        return content is null && ground.Length == 0 && effects is null ? null
-            : new(ground, content is null ? null : content with { Problems = [] }, motion, effects is null ? null : new(Empty, MapReader.Animation with { Effect = effects }));
+        if (content is null && !isEmpty && ground.Length == 0 && effects is not null && SceneReader.IsSet(model))
+            _problems.Add($"Obiekt pokazuje sam efekt, bo nie odczytano modelu: {SceneReader.FileOf(model)}.");
+        return content is null && !isEmpty && ground.Length == 0 && effects is null ? null
+            : new(ground, content is null ? null : content with { Problems = [] }, motion, effects is null ? null : CreateActor(effects));
     }
+
+    /// <summary>Sam efekt, na przykład pogoda albo rozbryzg fali. Null, gdy gra nie ma takiego pliku.</summary>
+    public SceneActor? ReadEffect(ResourceField? field) => _effects.Read(field) is { } effect ? CreateActor(effect) : null;
+
+    /// <summary>Ptaki nad mapą: model i klipy, z których gra losuje jeden dla każdego ptaka.</summary>
+    // H5-Render: docs/pseudocode/part-classes.md §6, VA 00A9AF90
+    public (ModelContent Model, IReadOnlyList<AnimationContent> Motions)? ReadBirds(ResourceObject source)
+    {
+        var field = source.Find("Model");
+        return SceneReader.TryRead(() => library.ReadObject(field) is { } found ? models.Read(SceneReader.FileOf(field), found) : null) is { } model
+            ? (model with { Problems = [] }, _scenes.ReadMotions(source.Find("AnimSet"))) : null;
+    }
+
+    private static SceneActor CreateActor(EffectContent effect) => new(Empty, MapReader.Animation with { Effect = effect });
 
     private static ModelContent Empty { get; } = new("", [], default, default, []);
 

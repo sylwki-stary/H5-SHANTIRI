@@ -31,6 +31,11 @@ internal static class LightReader
             Environment = environment,
             Fog = ReadFog(library, source.Find("DistanceFog")),
             SkyDome = ReadSkyDome(library, source.Find("SkyDome")),
+            SunFlares = ReadSunFlares(library, source),
+            // CloudSize, CloudDir i CloudSpeed nie zmieniają obrazu: gra bierze wtedy wielkość i ruch chmur ze stałych.
+            // H5-Render: index/historical_reports/SHANTIRI_NATIVE_DEEP_04_2026-12-11.md §8, VA 00C46180
+            Clouds = source.Find("CloudTex") is { } clouds && SceneReader.IsSet(clouds) ? ModelReader.ReadTexture(library, clouds) : null,
+            Rain = ReadRain(library, source.Find("Rain")),
             Problem = problem,
         };
 
@@ -57,6 +62,29 @@ internal static class LightReader
             return null;
         }
     }
+
+    // H5-Render: docs/pseudocode/glow-flares.md §4, VA 00B78574
+    private static SunFlares? ReadSunFlares(ResourceLibrary library, ResourceObject light)
+    {
+        if (TryRead(library, light.Find("SunFlares")) is not { } source)
+            return null;
+        return new(light.Number("SunFlarePitch"), light.Number("SunFlareYaw"),
+        [
+            .. from item in source.Items("Flares")
+               let flare = new ResourceObject("Flare", default, null, item.Fields)
+               let texture = ReadTexture(flare, "Texture")
+               where texture is not null
+               select new SunFlare(texture, flare.Number("Distance"), flare.Number("Scale"), flare.Flag("Fade")),
+        ], ReadTexture(source, "OverBright"));
+
+        ModelTexture? ReadTexture(ResourceObject owner, string name) =>
+            owner.Find(name) is { } field && SceneReader.IsSet(field) ? ModelReader.ReadTexture(library, field) : null;
+    }
+
+    // Ze wskazanych cząsteczek deszcz bierze tylko cztery obrazki, ale bez pliku nagrania nie pada.
+    // H5-Render: docs/pseudocode/rain.md §1, VA 00B77810
+    private static IReadOnlyList<EffectPicture?> ReadRain(ResourceLibrary library, ResourceField? field) =>
+        TryRead(library, field) is { } rain && SceneReader.IsSet(rain.Find("Particle")) ? new EffectReader(library).ReadRain(rain) : [];
 
     private static ResourceObject? TryRead(ResourceLibrary library, ResourceField? field)
     {

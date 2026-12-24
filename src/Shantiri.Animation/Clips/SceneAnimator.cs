@@ -11,13 +11,13 @@ internal static class SceneAnimator
     /// <param name="seconds">Sekundy od początku odtwarzania.</param>
     public static ModelPose AddActors(ModelPose pose, SceneContent scene, float seconds, IAnimator animator)
     {
-        // Na mapie wiele obiektów ma ten sam model i ruch. Grają wtedy równo, więc wystarczy policzyć pozę raz.
-        var poses = new Dictionary<(ModelContent, AnimationContent?), ModelPose>(ByReference.Instance);
+        // Na mapie wiele obiektów ma ten sam model i ruch. Gdy zaczynają go razem, wystarczy policzyć pozę raz.
+        var poses = new Dictionary<(ModelContent, AnimationContent?, float), ModelPose>(ByReference.Instance);
         PosedModel[] actors = [.. scene.Actors.Select(actor =>
         {
-            if (!poses.TryGetValue((actor.Model, actor.Animation), out var found))
-                poses.Add((actor.Model, actor.Animation), found = GetPose(actor, seconds, animator));
-            return new PosedModel(actor.Model, actor.Place, found);
+            if (!poses.TryGetValue((actor.Model, actor.Animation, actor.Delay), out var found))
+                poses.Add((actor.Model, actor.Animation, actor.Delay), found = GetPose(actor, seconds - actor.Delay, animator));
+            return new PosedModel(actor.Model, actor.Route is { } route ? actor.Place * Matrix4x4.CreateTranslation(route.Find(seconds)) : actor.Place, found);
         })];
         return pose with
         {
@@ -61,27 +61,27 @@ internal static class SceneAnimator
     // Każdy model powtarza swój klip we własnym rytmie, a nie razem ze sceną.
     private static ModelPose GetPose(SceneActor actor, float seconds, IAnimator animator)
     {
-        if (actor.Animation is not { Clip.Duration: > 0 and var duration } animation)
+        if (seconds < 0 && actor.Delay > 0 || actor.Animation is not { Clip.Duration: > 0 and var duration } animation)
             return new([], [.. actor.Model.Parts.Select(_ => 1f)]);
         var time = Math.Max(0, seconds * animation.SpeedFactor);
         return animator.GetPose(actor.Model, animation, time % duration, time - time % duration);
     }
 
     /// <summary>Rekordy porównują zawartość, a tu chodzi o ten sam obiekt.</summary>
-    private sealed class ByReference : IEqualityComparer<(ModelContent Model, AnimationContent? Animation)>
+    private sealed class ByReference : IEqualityComparer<(ModelContent Model, AnimationContent? Animation, float Delay)>
     {
         public static ByReference Instance { get; } = new();
 
-        public bool Equals((ModelContent Model, AnimationContent? Animation) x, (ModelContent Model, AnimationContent? Animation) y) =>
-            ReferenceEquals(x.Model, y.Model) && ReferenceEquals(x.Animation, y.Animation);
+        public bool Equals((ModelContent Model, AnimationContent? Animation, float Delay) x, (ModelContent Model, AnimationContent? Animation, float Delay) y) =>
+            ReferenceEquals(x.Model, y.Model) && ReferenceEquals(x.Animation, y.Animation) && x.Delay == y.Delay;
 
-        public int GetHashCode((ModelContent Model, AnimationContent? Animation) item) =>
-            HashCode.Combine(RuntimeHelpers.GetHashCode(item.Model), item.Animation is null ? 0 : RuntimeHelpers.GetHashCode(item.Animation));
+        public int GetHashCode((ModelContent Model, AnimationContent? Animation, float Delay) item) =>
+            HashCode.Combine(RuntimeHelpers.GetHashCode(item.Model), item.Animation is null ? 0 : RuntimeHelpers.GetHashCode(item.Animation), item.Delay);
     }
 
     /// <summary>Miejsce kamery w przejeździe.</summary>
     // H5-Render: docs/engine/16-camera.md §7, VA 007D2460: kąt widzenia zostaje z kamery sceny.
-    // Kamera patrzy wzdłuż osi +Y kości, a Z jest nad nią: docs/pseudocode/camera.md §5. Przechyłu na bok podgląd nie pokazuje.
+    // Kamera patrzy wzdłuż osi +Y kości, a Z jest nad nią: docs/pseudocode/camera.md §5.
     public static SceneCamera GetCamera(CameraFlight flight, float seconds)
     {
         var length = flight.Clip.Duration - flight.Start;
@@ -89,11 +89,15 @@ internal static class SceneAnimator
         var bone = new BoneMotion(flight.Skeleton, flight.Clip, speed: 0).Find("camera", time);
         var forward = Vector3.Normalize(Vector3.TransformNormal(Vector3.UnitY, bone));
         var (yaw, pitch) = (MathF.Atan2(-forward.X, forward.Y), MathF.Asin(Math.Clamp(forward.Z, -1, 1)));
+        // Przechył to kąt między prawą stroną kości a poziomem. Kamera ma go odliczać od swojej prawej strony i od góry.
+        var side = Vector3.TransformNormal(Vector3.UnitX, bone);
+        var level = new Vector3(MathF.Cos(yaw), MathF.Sin(yaw), 0);
         return flight.View with
         {
             Target = bone.Translation + forward * flight.View.Distance,
             Yaw = yaw * 180 / MathF.PI,
             Pitch = pitch * 180 / MathF.PI,
+            Roll = MathF.Atan2(-Vector3.Dot(side, Vector3.Cross(level, forward)), Vector3.Dot(side, level)) * 180 / MathF.PI,
         };
     }
 }

@@ -47,7 +47,11 @@ internal sealed class EffectAnimator(AnimationContent animation, float time, flo
 
                 var from = emitter.KeepsPlace && recording.FrameRate > 0 ? GetPlaceAtBirth(emitter, age - particle.Birth / recording.FrameRate) : place;
                 yield return new(image, Vector3.Transform(KeySampler.Read(particle.Position, frame), from), KeySampler.Read(particle.Size, frame) * scale,
-                    emitter.Pivot, KeySampler.Read(particle.Rotation, frame), color, i, number, emitter.Priority) { Area = area is null ? null : area with { Place = from } };
+                    emitter.Pivot, KeySampler.Read(particle.Rotation, frame), color, i, number, emitter.Priority)
+                {
+                    Area = area is null ? null : area with { Place = from },
+                    Shadow = emitter.Shadow,
+                };
             }
         }
     }

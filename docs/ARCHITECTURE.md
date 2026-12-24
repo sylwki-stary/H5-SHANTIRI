@@ -97,7 +97,8 @@ Mniejsze tematy są folderami w module, na przykład `Render/Lighting`, a nie os
 - **Animacja modelu z efektu** jest zapisana w efekcie, a nie w modelu. Dlatego `AnimationReader` szuka jej w plikach, które używają modelu.
 - **Ruch tekstury i kołysanie** na wietrze i wodzie liczy `Render/Models/TextureMotion.cs`, niezależnie od animacji. Zmiany siatki, które nie zależą od czasu, robi raz `MaterialShape.cs`.
 - **Smugi za bronią** liczy `TrailAnimator` z `Animation` jako gotową siatkę. Gra dokłada do nich próbkę w każdej klatce, a program odtwarza je co 1/60 sekundy wstecz.
-- **Deszcz i śnieg** powtarzają się wokół kamery. Miejsce wybiera `SpriteQuads`, bo dopiero `Render` zna kamerę.
+- **Deszcz i śnieg** powtarzają się wokół kamery. Miejsce wybiera `SpriteQuads`, bo dopiero `Render` zna kamerę. Deszcz zapisany w świetle sceny to osobny wzór i liczy go `RainDrop`.
+- **Słońce i chmury** należą do światła sceny (`SceneLight`). Odblaski liczy `SunGlare` na gotowym obrazie, a chmury mnożą kolor mapy cienia.
 - **Światła efektu** dodają się do światła sceny w programie wierzchołków, najwyżej 16 na jedną część. Gdy sięga jej więcej, zostają najbliższe.
 
 ## Sceny
@@ -112,6 +113,7 @@ Mniejsze tematy są folderami w module, na przykład `Render/Lighting`, a nie os
 
 - **Mapa to też scena.** `MapReader` z `Assets/Maps` składa piętro mapy (`AdvMapDesc`) w `SceneContent`. Nieruchome modele są w `Props`, a ruszające się w `Actors`. Jeden model stoi w wielu miejscach.
 - **Teren** czyta `Terrain`. `TerrainTiles` układa z niego grunt i morze, `Crags` stawia skały, `Surf` fale przy brzegu, a `GroundMesher` kładzie wszystko na wysokości terenu i miesza tekstury. Wynik to zwykły model, więc `Render` nie wie, że to teren.
+- **Ruch na mapie** (pogoda, rozbryzgi, piana i ptaki) dokłada `MapLife` jako zwykłe modele sceny z opóźnieniem albo drogą. Porusza nimi `SceneAnimator`.
 - **Wygląd obiektów** (bohater, miasto, kopalnia, potwór) wybiera `MapLooks`. Obiekt, którego wyglądu nie ma, trafia do ostrzeżeń, a reszta mapy się pokazuje.
 - **Szybkość.** Dane modelu są na karcie raz, a miejsce dostaje dopiero program karty (`PlacedPart`). Potwory z tym samym modelem i ruchem mają wspólną pozę. Części poza obrazem i mniejsze niż punkt nie są rysowane.
 - **Podziemia** to osobne odczytanie tej samej mapy. Piętro wybiera przełącznik nad podglądem.

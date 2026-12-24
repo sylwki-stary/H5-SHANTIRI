@@ -207,6 +207,39 @@ public sealed class ModelTests : IDisposable
     }
 
     [Fact]
+    public void Light_brings_sun_flares_clouds_and_rain()
+    {
+        AddTexture("a", 3);
+        const string texture = "href=\"/a.xdb#xpointer(/Texture)\"";
+        AddText("flares.xdb", $"""
+            <SunFlares><Flares>
+              <Item><Texture {texture}/><Distance>-0.5</Distance><Scale>2</Scale><Fade>true</Fade></Item>
+              <Item><Texture href="/brak.xdb#xpointer(/Texture)"/><Distance>1</Distance></Item>
+            </Flares><OverBright {texture}/></SunFlares>
+            """);
+        const string pictures = $"<Textures><Item {texture}/><Item/></Textures>";
+        AddText("rain.xdb", $"<ParticleInstance><Particle href=\"/p.xdb#xpointer(/Particle)\"/>{pictures}</ParticleInstance>");
+        AddText("empty.xdb", $"<ParticleInstance>{pictures}</ParticleInstance>");
+        AddText("day.xdb", $"""
+            <AmbientLight><SunFlarePitch>40</SunFlarePitch><SunFlareYaw>70</SunFlareYaw><SunFlares href="/flares.xdb#xpointer(/SunFlares)"/>
+            <CloudTex {texture}/><Rain href="/rain.xdb#xpointer(/ParticleInstance)"/></AmbientLight>
+            """);
+        AddText("dry.xdb", "<AmbientLight><Rain href=\"/empty.xdb#xpointer(/ParticleInstance)\"/></AmbientLight>");
+        var library = _game.Load();
+
+        var (day, dry) = (library.ReadLight(library.GetFile("day.xdb")!), library.ReadLight(library.GetFile("dry.xdb")!));
+
+        Assert.Equal((40, 70), (day.SunFlares!.Pitch, day.SunFlares.Yaw));
+        var flare = Assert.Single(day.SunFlares.Flares);
+        Assert.Equal((-0.5f, 2f, true), (flare.Distance, flare.Scale, flare.Fades));
+        Assert.NotNull(day.SunFlares.OverBright);
+        Assert.NotNull(day.Clouds);
+        Assert.Equal([true, false], day.Rain.Select(picture => picture is not null));
+        Assert.False(day.Rain[0]!.TakesLightColor);
+        Assert.Equal((null, null, 0), (dry.SunFlares, dry.Clouds, dry.Rain.Count)); // bez pliku cząsteczek nie pada
+    }
+
+    [Fact]
     public void Black_particle_and_lamp_colors_become_neutral()
     {
         AddText("plain.xdb", "<AmbientLight><LightColor><x>1</x><y>1</y><z>1</z></LightColor><Whitening>false</Whitening></AmbientLight>");

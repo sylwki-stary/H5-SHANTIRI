@@ -18,19 +18,24 @@ internal sealed record SpriteQuads(EffectPicture[] Pictures, float[] Depths, Spr
     /// <summary>Zasięg cząsteczki od jej środka, w każdą stronę.</summary>
     public static float GetRadius(ParticleSprite sprite) => (sprite.Size.Length() + Vector2.Abs(sprite.Size * sprite.Pivot).Length()) / 2 + GetJitterSize(sprite) * 0.12f;
 
-    public static SpriteQuads Create(IReadOnlyList<ParticleSprite> sprites, ViewTransform view)
+    public static SpriteQuads Create(IReadOnlyList<ParticleSprite> sprites, ViewTransform view, IReadOnlyList<RainDrop>? drops = null)
     {
+        drops ??= [];
         sprites = [.. sprites.Select(sprite => sprite.Area is null ? sprite : sprite with { Position = MoveToCamera(sprite.Position, sprite.Area, view) })];
-        var (depths, order) = (new float[sprites.Count], new int[sprites.Count]);
+        var (depths, order) = (new float[sprites.Count + drops.Count], new int[sprites.Count + drops.Count]);
         for (var i = 0; i < order.Length; i++)
-            (depths[i], order[i]) = (Vector3.Dot(sprites[i].Position, view.Forward) - sprites[i].Priority * 0.01f, i);
+            (depths[i], order[i]) = (i < sprites.Count ? Vector3.Dot(sprites[i].Position, view.Forward) - sprites[i].Priority * 0.01f
+                : Vector3.Dot(drops[i - sprites.Count].Position, view.Forward), i);
         // Przy równej odległości zostaje kolejność z efektu, żeby obraz nie migał.
         Array.Sort(order, (a, b) => depths[b].CompareTo(depths[a]) is var result && result != 0 ? result : a.CompareTo(b));
 
-        var vertices = new SpriteVertex[sprites.Count * 4];
+        var vertices = new SpriteVertex[order.Length * 4];
         for (var i = 0; i < order.Length; i++)
-            WriteCorners(sprites[order[i]], view, vertices.AsSpan(i * 4, 4));
-        return new(Array.ConvertAll(order, index => sprites[index].Picture), Array.ConvertAll(order, index => depths[index]), vertices);
+            if (order[i] < sprites.Count)
+                WriteCorners(sprites[order[i]], view, vertices.AsSpan(i * 4, 4));
+            else
+                drops[order[i] - sprites.Count].WriteCorners(vertices.AsSpan(i * 4, 4));
+        return new(Array.ConvertAll(order, index => index < sprites.Count ? sprites[index].Picture : drops[index - sprites.Count].Picture), Array.ConvertAll(order, index => depths[index]), vertices);
     }
 
     /// <summary>Deszcz i śnieg są nagrane w jednej komórce. Cząsteczka przenosi się do jej kopii najbliższej miejscu, na które patrzy kamera.</summary>

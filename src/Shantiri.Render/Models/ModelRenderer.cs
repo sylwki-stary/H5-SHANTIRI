@@ -92,6 +92,7 @@ public sealed class ModelRenderer : IModelRenderer
         private PlacedPart[] _props = [];
         private Vector3 _propsMin, _propsMax;
         private Canvas? _canvas;
+        private SunGlare _glare = new();
 
         public Session()
         {
@@ -164,9 +165,9 @@ public sealed class ModelRenderer : IModelRenderer
         public TextureImage Draw(ModelContent model, ModelView view, int width, int height)
         {
             var still = new ModelPose([], [.. model.Parts.Select(_ => 1f)]);
-            // Mgła i kopuła nieba należą do sceny. Pojedynczy model byłby za nimi gorzej widoczny.
+            // Mgła, kopuła nieba, odblaski, chmury i deszcz należą do sceny. Pojedynczy model byłby za nimi gorzej widoczny.
             if (model.Scene is null)
-                view = view with { Light = view.Light with { Fog = null, SkyDome = null } };
+                view = view with { Light = view.Light with { Fog = null, SkyDome = null, SunFlares = null, Clouds = null, Rain = [] } };
             else if (view.Light.Fog is { } fog)
                 view = view with { Background = fog.Color };
             if (model.Scene is { IsMap: true, Camera: var start } && view.Camera.Distance - start.Distance is var farther and > 0 && view.Light.Fog is { } thick)
@@ -222,6 +223,7 @@ public sealed class ModelRenderer : IModelRenderer
             // Na karcie nie może być naraz tekstury i rysowania na niej.
             SetPlainTexture(2, _noShadow);
             SetPlainTexture(3, _black);
+            SetClouds(shadow is null ? null : view.Light.Clouds, shadow, view.Seconds);
             _device.Set(RenderState.Lighting, 0);
             _device.Set(RenderState.DepthTest, 1);
             _device.SetVertexDeclaration(_declaration);
@@ -235,11 +237,18 @@ public sealed class ModelRenderer : IModelRenderer
                     SetMotion(material, view.Seconds);
                     SetPlace(part, view.Seconds);
                     part.Buffers.Draw();
+                }, kind =>
+                {
+                    var sprites = (view.Pose?.Sprites ?? []).Where(sprite => sprite.Shadow == kind && sprite.Area is null
+                        && shadow.Covers(sprite.Position, new(SpriteQuads.GetRadius(sprite)))).ToArray();
+                    _sprites.DrawShadows(sprites, ViewTransform.Create(view.Camera, model.Min, 1, 1));
+                    _device.SetVertexDeclaration(_declaration);
                 });
                 SetPlainTexture(2, _shadowMap.Texture);
             }
 
             var (center, size) = ((min + max) / 2, Vector3.Distance(min, max) / 2 * 1.05f); // Zapas na kołysanie.
+            var drops = RainDrop.Create(view.Light.Rain, ViewTransform.FindEye(view.Camera), view.Seconds);
             if (FindWaterLevel(parts) is { } level)
             {
                 // Obraz odbicia nie zawiera samej tafli i tego, co jest pod nią. H5-Render: docs/pseudocode/lighting.md §7, VA 00C45680
@@ -247,14 +256,17 @@ public sealed class ModelRenderer : IModelRenderer
                 var mirrored = ViewTransform.CreateMirrored(view.Camera, center, size, (float)canvas.Width / canvas.Height, level);
                 _device.Begin(_reflectionSurface, _reflectionDepth, new(view.Background, 1));
                 _device.SetClipPlane(mirrored.FindClipPlane(new(0, 0, 1, margin - level)));
-                DrawScene(parts, view, mirrored, isReflection: true);
+                DrawScene(parts, drops, view, mirrored, isReflection: true);
                 _device.SetClipPlane(null);
                 _device.End();
                 SetPlainTexture(3, _reflection);
             }
 
             _device.Begin(canvas.Target, canvas.Depth, new(view.Background, 1));
-            DrawScene(parts, view, ViewTransform.Create(view.Camera, center, size, (float)canvas.Width / canvas.Height), isReflection: false);
+            var straight = ViewTransform.Create(view.Camera, center, size, (float)canvas.Width / canvas.Height);
+            DrawScene(parts, drops, view, straight, isReflection: false);
+            if (view.Light.SunFlares is { } flares && _glare.Update(flares, straight, parts, view.Seconds) is { } quads)
+                _sprites.DrawFlares(quads);
             _device.End();
         }
 
@@ -269,10 +281,10 @@ public sealed class ModelRenderer : IModelRenderer
         // Tafla z zerową siłą odbicia byłaby niewidoczna. Podgląd pokazuje ją wtedy bez odbicia, jak gra z wyłączonym odbiciem wody.
         private static bool IsReflecting(ModelMaterial material) => material is { Kind: MaterialKind.ReflectingWater, DielMirror: > 0 };
 
-        private void DrawScene(PlacedPart[] all, ModelView view, ViewTransform transform, bool isReflection)
+        private void DrawScene(PlacedPart[] all, IReadOnlyList<RainDrop> drops, ModelView view, ViewTransform transform, bool isReflection)
         {
             var light = LightConstants.Create(view.Light);
-            _sprites.Prepare(FindVisible(view.Pose?.Sprites ?? [], transform), transform, view.Light.Particles);
+            _sprites.Prepare(FindVisible(view.Pose?.Sprites ?? [], transform), drops, transform, view.Light.Particles);
             _device.SetVertexConstants(0,
             [
                 .. transform.Rows, new(transform.Eye, 1), new(light.ToSun, 0), new(light.Ambient, 0), new(light.Light, 0),
@@ -433,6 +445,15 @@ public sealed class ModelRenderer : IModelRenderer
             SetFilters(sampler, linearMip: false);
         }
 
+        // Obraz chmur powtarza się co 50 jednostek i płynie wzdłuż osi mapy cienia. Po 100 sekundach ruch zaczyna się od nowa.
+        // H5-Render: index/historical_reports/SHANTIRI_NATIVE_DEEP_04_2026-12-11.md §8, VA 00C463BA
+        private void SetClouds(ModelTexture? clouds, ShadowProjection? shadow, float seconds)
+        {
+            SetTexture(6, clouds, _white);
+            if (clouds is not null && shadow is not null)
+                _device.SetPixelConstants(10, shadow.FindCloudPlace(seconds));
+        }
+
         // H5-Render: docs/pseudocode/shaders.md §5, VA 00898C70
         /// <returns>Fałsz, gdy światło nie ma obrazu otoczenia, więc lustra nie mają czego odbijać.</returns>
         private bool SetEnvironment(SceneLight light)
@@ -533,6 +554,7 @@ public sealed class ModelRenderer : IModelRenderer
             _modelObjects.Clear();
             _textures.Clear();
             _models.Clear();
+            _glare = new();
             (_root, _props, _propsMin, _propsMax) = (null, [], new(float.MaxValue), new(float.MinValue));
         }
     }

@@ -22,16 +22,23 @@ internal sealed class ModelReader(ResourceLibrary library, bool isOnMap = false)
     public IReadOnlyList<string> Problems => DescribeProblems();
 
     /// <param name="name">Nazwa pliku, w którym jest obiekt.</param>
-    public ModelContent? Read(string name, ResourceObject source)
+    /// <param name="allowsEmpty">Przyjmuje też model bez żadnej siatki. Gra trzyma takie po to, żeby obiekt miał sam efekt.</param>
+    public ModelContent? Read(string name, ResourceObject source, bool allowsEmpty = false)
     {
         for (var step = 0; step < MaxDepth; step++)
         {
+            var geometry = source.Type switch
+            {
+                "Geometry" => source,
+                "Model" => library.ReadObject(source.Find("Geometry")) ?? throw new InvalidDataException("Model nie ma siatki."),
+                _ => null,
+            };
+            if (allowsEmpty && geometry?.Find("NumMeshes") is { Text: "0" })
+                return new(name, [], default, default, []);
             if (source.Type == "Geometry")
                 return Read(name, source, [], null);
-            if (source.Type == "Model")
-                return library.ReadObject(source.Find("Geometry")) is { } geometry
-                    ? Read(name, geometry, source.Items("Materials"), ReadSkeleton(source))
-                    : throw new InvalidDataException("Model nie ma siatki.");
+            if (geometry is not null)
+                return Read(name, geometry, source.Items("Materials"), ReadSkeleton(source));
             if (source.Find("Model") is not { } field || library.ReadObject(field) is not { } next)
                 return null;
             (name, source) = (field.Link?.File?.Name ?? name, next);

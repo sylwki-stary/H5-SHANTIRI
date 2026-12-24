@@ -161,6 +161,7 @@ sampler2D Shadows : register(s2);
 sampler2D Reflection : register(s3);  // scena odbita w wodzie
 samplerCUBE Environment : register(s4);
 sampler2D Lightmap : register(s5);    // gotowe światło sceny
+sampler2D CloudShadows : register(s6);
 float4 GlossWeights : register(c0);
 float3 GlossColor : register(c1);
 float DetailScale : register(c2);
@@ -171,6 +172,7 @@ float2 MirrorStrength : register(c6); // DielMirror i MetalMirror
 float4 FogColor : register(c7);       // w = 1: część znika we mgle
 float3 PartColor : register(c8);      // to samo co MaterialColor i Ambient, dla gotowego światła
 float3 PartAmbient : register(c9);
+float4 CloudPlace : register(c10);    // powiększenie i przesunięcie chmur na mapie cienia
 
 float2 Move(float2 uv)
 {
@@ -190,6 +192,12 @@ float4 ReadShadow(float2 place)
     return lerp(float4(1, 1, 1, 0), tex2Dlod(Shadows, float4(place, 0, 0)), all(abs(place - 0.5) < 0.5) ? 1 : 0);
 }
 
+// Chmury mnożą kolor mapy cienia, a jej wysokości nie zmieniają. H5-Render: docs/engine/10b-device-code.md, VA 00A46910 (PS36, VS7)
+float3 ReadTransparency(float2 place)
+{
+    return ReadShadow(place).rgb * tex2D(CloudShadows, place * CloudPlace.xy + CloudPlace.zw).rgb;
+}
+
 float FindBlocked(Pixel p)
 {
     float sum = 0;
@@ -200,7 +208,7 @@ float FindBlocked(Pixel p)
 
 float3 Pick(Pixel p, float3 shade, float3 lit)
 {
-    return lerp(lerp(shade, lit, ReadShadow(p.shadow.xy).rgb), shade, FindBlocked(p));
+    return lerp(lerp(shade, lit, ReadTransparency(p.shadow.xy)), shade, FindBlocked(p));
 }
 
 float4 Shine(Pixel p, float4 t)
@@ -231,7 +239,7 @@ float4 FindGloss(Pixel p)
     float3 shade = saturate(4 * p.shade.rgb * t.rgb);
     float3 lit = saturate(4 * p.lit * t.rgb) + k * tex2D(Extra, Move(p.uv)).rgb * GlossColor;
     // Cień i słońce są tu zamienione miejscami względem Pick. Tak liczą oba programy z gry.
-    float3 color = lerp(lit, lerp(lit, shade, ReadShadow(p.shadow.xy).rgb), FindBlocked(p));
+    float3 color = lerp(lit, lerp(lit, shade, ReadTransparency(p.shadow.xy)), FindBlocked(p));
     return float4(color * saturate(4 * (p.shade.r + p.shade.g + p.shade.b)), t.a * p.shade.a * Opacity);
 }
 
@@ -338,16 +346,25 @@ struct ShadowCorner
     float height : TEXCOORD1;
 };
 
-ShadowCorner ShadowVertex(Input v)
+ShadowCorner FindShadowCorner(float3 position, float2 uv)
 {
     ShadowCorner o;
-    float3 position = FindPlace(v);
     float3 place = FindShadowPlace(position);
     // Pół punktu przesunięcia, bo w Direct3D 9 środek punktu obrazu leży na jego rogu.
     o.position = float4(place.x * 2 - 1 - 1.0 / 1024, 1 - place.y * 2 + 1.0 / 1024, saturate(0.5 - 0.1 * position.z * ShadowHeightScale), 1);
-    o.uv = v.uv;
+    o.uv = uv;
     o.height = place.z;
     return o;
+}
+
+ShadowCorner ShadowVertex(Input v)
+{
+    return FindShadowCorner(FindPlace(v), v.uv);
+}
+
+ShadowCorner SpriteShadowVertex(float3 position : POSITION, float2 uv : TEXCOORD0)
+{
+    return FindShadowCorner(position, uv);
 }
 
 float4 ShadowHeight(ShadowCorner p) : COLOR0

@@ -16,7 +16,7 @@ internal sealed class SpriteRenderer : IDisposable
     private const int MaxPictures = 128;
 
     private readonly GraphicsDevice _device;
-    private readonly ComObject _vertexShader, _pixelShader, _declaration, _indices;
+    private readonly ComObject _vertexShader, _shadowVertexShader, _pixelShader, _declaration, _indices;
     private readonly Dictionary<ModelTexture, ComObject> _textures = new(ReferenceEqualityComparer.Instance);
     private readonly List<ComObject> _shared = [];
     private ComObject? _vertices;
@@ -31,6 +31,7 @@ internal sealed class SpriteRenderer : IDisposable
         try
         {
             _vertexShader = Share(device.CreateVertexShader(shaders, "SpriteVertex"));
+            _shadowVertexShader = Share(device.CreateVertexShader(shaders, "SpriteShadowVertex"));
             _pixelShader = Share(device.CreatePixelShader(shaders, "Sprite"));
             _declaration = Share(device.CreateVertexDeclaration(
             [
@@ -67,12 +68,18 @@ internal sealed class SpriteRenderer : IDisposable
     }
 
     /// <summary>Wysyła cząsteczki na kartę. Rysują je dopiero dwie następne metody.</summary>
+    /// <param name="drops">Krople deszczu.</param>
     /// <param name="lightColor">Kolor dymu w świetle sceny.</param>
-    public void Prepare(IReadOnlyList<ParticleSprite> sprites, ViewTransform view, Vector3 lightColor)
+    public void Prepare(IReadOnlyList<ParticleSprite> sprites, IReadOnlyList<RainDrop> drops, ViewTransform view, Vector3 lightColor)
     {
-        (_quads, _lightColor, _next) = (SpriteQuads.Create(sprites, view), lightColor, 0);
-        if (sprites.Count == 0)
+        (_quads, _lightColor, _next) = (SpriteQuads.Create(sprites, view, drops), lightColor, 0);
+        if (_quads.Depths.Length == 0)
             return;
+        Send();
+    }
+
+    private void Send()
+    {
         if (_textures.Count > MaxPictures)
             ReleaseTextures();
         foreach (var picture in _quads.Pictures)
@@ -99,11 +106,47 @@ internal sealed class SpriteRenderer : IDisposable
             return false;
 
         SetStates();
-        while (start < _next)
+        DrawQuads(start, _next);
+        return true;
+    }
+
+    public void DrawRest() => DrawFartherThan(float.NegativeInfinity);
+
+    /// <summary>Rysuje cząsteczki na mapie cienia, która ma już ustawiony program punktów i mieszanie. Rogi są te same co na obrazie.</summary>
+    // H5-Render: docs/pseudocode/shadows.md §6, VA 004C4FF0
+    public void DrawShadows(IReadOnlyList<ParticleSprite> sprites, ViewTransform view)
+    {
+        if (sprites.Count == 0)
+            return;
+        Prepare(sprites, [], view, Vector3.One);
+        _device.SetVertexDeclaration(_declaration);
+        _device.SetVertexShader(_shadowVertexShader);
+        _device.SetPixelConstants(4, new Vector4(1, 0, 0, 0)); // obrazek się nie przesuwa
+        SetSampler();
+        DrawQuads(0, _quads.Depths.Length);
+    }
+
+    /// <summary>Rysuje odblaski słońca na gotowym obrazie. Miejsca rogów są już w układzie ekranu.</summary>
+    // H5-Render: docs/pseudocode/glow-flares.md §6, VA 00A8E720 (mieszanie ONE i INVSRCALPHA, bez mgły i głębi)
+    public void DrawFlares(SpriteQuads quads)
+    {
+        const int always = 8;
+        (_quads, _next) = (quads, 0);
+        Send();
+        SetStates();
+        _device.Set(RenderState.DepthCompare, always);
+        _device.SetVertexConstants(0, Vector4.UnitX, Vector4.UnitY, default, Vector4.UnitW);
+        _device.SetVertexConstants(50, LightConstants.CreateFog(null));
+        DrawQuads(0, quads.Depths.Length);
+    }
+
+    private void DrawQuads(int start, int stop)
+    {
+        while (start < stop)
         {
             var picture = _quads.Pictures[start];
             var end = start + 1;
-            while (end < _next && end - start < MaxBatch && _quads.Pictures[end] == picture)
+            while (end < stop && end - start < MaxBatch && _quads.Pictures[end] == picture)
                 end++;
             _device.SetTexture(0, _textures[picture.Texture]);
             // Gra mnoży cały obrazek przed użyciem, a tu mnożony jest już wygładzony kolor.
@@ -112,15 +155,12 @@ internal sealed class SpriteRenderer : IDisposable
             _device.Draw(_vertices!, Unsafe.SizeOf<SpriteVertex>(), (end - start) * 4, _indices, (end - start) * 2, firstVertex: start * 4);
             start = end;
         }
-        return true;
     }
-
-    public void DrawRest() => DrawFartherThan(float.NegativeInfinity);
 
     // H5-Render: docs/pseudocode/particle-shading.md (mieszanie ONE i INVSRCALPHA), docs/engine/13a-effect-functions.md §5, VA 0087E7E0 (głębia)
     private void SetStates()
     {
-        const int noCull = 1, one = 2, inverseSourceAlpha = 6, lessOrEqual = 4, clamp = 3, linear = 2;
+        const int noCull = 1, one = 2, inverseSourceAlpha = 6, lessOrEqual = 4;
         _device.SetVertexDeclaration(_declaration);
         _device.SetVertexShader(_vertexShader);
         _device.SetPixelShader(_pixelShader);
@@ -132,6 +172,12 @@ internal sealed class SpriteRenderer : IDisposable
         _device.Set(RenderState.Blend, 1);
         _device.Set(RenderState.SourceBlend, one);
         _device.Set(RenderState.TargetBlend, inverseSourceAlpha);
+        SetSampler();
+    }
+
+    private void SetSampler()
+    {
+        const int clamp = 3, linear = 2;
         _device.Set(0, SamplerState.AddressU, clamp);
         _device.Set(0, SamplerState.AddressV, clamp);
         foreach (var filter in new[] { SamplerState.Magnify, SamplerState.Minify, SamplerState.Mip })

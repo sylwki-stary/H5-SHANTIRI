@@ -34,6 +34,17 @@ public sealed class ModelRendererTests
     }
 
     [Fact]
+    public void Camera_may_lean_to_the_right()
+    {
+        var view = ViewTransform.Create(Camera with { Roll = 30 }, Vector3.Zero, 2, 1);
+
+        // Prawa strona kamery jest niżej, więc to, co na jej poziomie, idzie na obrazie w górę.
+        var side = Project(view, Vector3.UnitX);
+        Assert.Equal(MathF.Tan(MathF.PI / 6), side.Y / side.X, 0.001f);
+        Assert.InRange(Vector3.Distance(Vector3.UnitY, view.Forward), 0, 0.001f);
+    }
+
+    [Fact]
     public void Transparent_parts_are_last_and_go_from_the_farthest()
     {
         ModelMaterial[] materials =
@@ -265,6 +276,97 @@ public sealed class ModelRendererTests
     }
 
     [Fact]
+    public void Clouds_slide_over_the_ground_and_repeat()
+    {
+        var shadow = ShadowProjection.Create(SceneLight.Default with { ShadowDirection = (60, 10) }, new(-10, -10, 0), new(30, 40, 5))!;
+        // Dwa punkty odległe o 50 jednostek wzdłuż osi mapy cienia mają w tej osi ten sam obraz. Osie nie są do siebie prostopadłe.
+        var (axisU, axisV) = (Vector3.Normalize(new(shadow.RowU.X, shadow.RowU.Y, shadow.RowU.Z)), Vector3.Normalize(new(shadow.RowV.X, shadow.RowV.Y, shadow.RowV.Z)));
+
+        Assert.Equal(Find(default, 0).X + 1, Find(axisU * 50, 0).X, 0.001f);
+        Assert.Equal(Find(default, 0).Y + 1, Find(axisV * 50, 0).Y, 0.001f);
+        Assert.InRange(Vector2.Distance(Find(default, 0) + new Vector2(0.4f, 0.2f), Find(default, 10)), 0, 0.001f);
+        Assert.InRange(Vector2.Distance(Vector2.Zero, Find(default, 0)), 0, 0.001f);
+
+        Vector2 Find(Vector3 point, float seconds)
+        {
+            var place = shadow.FindCloudPlace(seconds);
+            return new Vector2(Vector4.Dot(shadow.RowU, new(point, 1)), Vector4.Dot(shadow.RowV, new(point, 1))) * new Vector2(place.X, place.Y) + new Vector2(place.Z, place.W);
+        }
+    }
+
+    [Fact]
+    public void Rain_falls_from_the_second_second_around_the_camera()
+    {
+        var picture = CreatePicture([255, 255, 255, 255]);
+        var eye = new Vector3(100, 60, 40);
+
+        Assert.Empty(RainDrop.Create([picture], eye, 1));
+        Assert.Empty(RainDrop.Create([], eye, 5));
+        var drops = RainDrop.Create([picture, picture, null, picture], eye, 5);
+        var later = RainDrop.Create([picture, picture, null, picture], eye, 5.01f);
+
+        // Pusty obrazek nie rysuje swojej czwartej części z 81 na 81 pól.
+        Assert.InRange(drops.Count, 81 * 81 * 0.6f, 81 * 81 * 0.9f);
+        Assert.All(drops, drop => Assert.InRange(Vector2.Distance(new(eye.X, eye.Y), new(drop.Position.X, drop.Position.Y)), 0, 60));
+        Assert.All(drops, drop => Assert.InRange(MathF.Abs(drop.Position.Z - eye.Z), 0, 45));
+        // Kropla spada pół jednostki na każdy krok czasu, a w sekundzie jest ich niecałe sto.
+        Assert.Equal(-0.488f, later[0].Position.Z - drops[0].Position.Z, 0.01f);
+
+        var corners = new SpriteVertex[4];
+        drops[0].WriteCorners(corners);
+        Assert.Equal(0.033f, Vector3.Distance(corners[0].Position, corners[1].Position), 0.001f);
+        Assert.Equal(1.75f, corners[3].Position.Z - corners[0].Position.Z, 0.001f);
+    }
+
+    [Fact]
+    public void Sun_flares_lie_on_a_line_through_the_middle()
+    {
+        var image = new ModelTexture([new(64, 32, new byte[64 * 32 * 4])], false, false);
+        var flares = new SunFlares(90, 0, [new(image, 1, 0, false), new(image, -1, 0, true)], image);
+        var sun = new Vector2(0.5f, 0); // połowa drogi od środka do prawego brzegu, czyli 256 z 640 jednostek
+
+        var quads = SunGlare.CreateQuads(flares, sun, 1);
+
+        Assert.Equal(3, quads.Pictures.Length);
+        Assert.Equal([new(0.5f, 0), new(-0.5f, 0), Vector2.Zero], Enumerable.Range(0, 3).Select(Middle));
+        Assert.Equal(64f / 512, quads.Vertices[1].Position.X - quads.Vertices[0].Position.X, 0.001f);
+        Assert.All(quads.Vertices[..4], vertex => Assert.Equal(uint.MaxValue, vertex.Color));
+        Assert.All(quads.Vertices[4..8], vertex => Assert.InRange((float)(vertex.Color >> 24), 255 * 0.54f, 255 * 0.66f));
+        Assert.All(quads.Vertices[8..], vertex => Assert.Equal((153u, 0.6f), (vertex.Color >> 24, MathF.Round(MathF.Abs(vertex.Position.X), 3))));
+
+        Vector2 Middle(int quad)
+        {
+            var sum = Vector3.Zero;
+            foreach (var vertex in quads.Vertices.AsSpan(quad * 4, 4))
+                sum += vertex.Position;
+            return new(MathF.Round(sum.X / 4, 3), MathF.Round(sum.Y / 4, 3));
+        }
+    }
+
+    [Fact]
+    public void Sun_flares_fade_when_something_hides_the_sun()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Direct3D 9 jest tylko w Windows.");
+        using var device = new GraphicsDevice();
+        // Promienie lecą naprzeciw kamery, a ściana stoi do słońca przodem albo tyłem.
+        var view = ViewTransform.Create(Camera, Vector3.Zero, 2, 1);
+        var flares = new SunFlares(90, 270, [new(new([new(1, 1, [255, 255, 255, 255])], false, false), 1, 0, false)], null);
+        Assert.InRange(Vector3.Distance(Vector3.UnitY, -LightConstants.FindDirection(90, 270)), 0, 0.001f);
+        MeshVertex[] corners = [.. new Vector2[] { new(-1, -1), new(1, -1), new(0, 1) }.Select(corner => new MeshVertex(new(corner.X, 0, corner.Y), default, default, default, 0))];
+        var (front, back) = (new ModelPart(new(corners, [0, 2, 1], []), new()), new ModelPart(new(corners, [0, 1, 2], []), new()));
+        using var frontBuffers = new PartBuffers(device, front);
+        using var backBuffers = new PartBuffers(device, back);
+        PlacedPart wall = new(front, frontBuffers, Matrix4x4.Identity, 1), away = new(back, backBuffers, Matrix4x4.Identity, 1);
+        var glare = new SunGlare();
+
+        Assert.NotNull(glare.Update(flares, view, [away, new(front, frontBuffers, Matrix4x4.CreateTranslation(9, 0, 0), 1)], 0));
+        Assert.Equal(204u, glare.Update(flares, view, [wall], 0.1f)!.Vertices[0].Color >> 24, 1u); // pełne gaśnięcie trwa pół sekundy
+        Assert.Null(glare.Update(flares, view, [wall], 1));
+        Assert.Null(new SunGlare().Update(flares, view, [wall], 0));
+        Assert.Null(glare.Update(flares, ViewTransform.Create(Camera with { Yaw = 90 }, Vector3.Zero, 2, 1), [], 9)); // słońce poza ekranem
+    }
+
+    [Fact]
     public void Rain_stays_around_the_camera()
     {
         // Kamera patrzy pod kątem 45 stopni z punktu nad ziemią, więc środkiem ekranu jest cel na poziomie zero.
@@ -462,6 +564,15 @@ public sealed class ModelRendererTests
         Assert.Equal((100, 0, 0), Draw([Wall(wall, 0, 0), Wall(new() { Texture = Flat(9, 9, 9, 0), Alpha = MaterialAlpha.Test }, -2, 2)]));
         Assert.Equal((29, 0, 0), Draw([Wall(wall, 0, 0), Wall(new() { Texture = Flat(9, 9, 9, 200), Alpha = MaterialAlpha.Test }, -2, 2)]));
         Assert.Equal((29, 0, 0), Draw([Wall(wall, 0, 0), Wall(new() { Texture = Flat(9, 9, 9, 0), Alpha = MaterialAlpha.Test, IsDynamic = true }, -2, 2)]));
+        // Cząsteczka rzuca cień swojego kształtu albo pełnego kwadratu. Czarna chmura zasłania całe światło, ale tylko w scenie.
+        Assert.Equal((100, 0, 0), Draw([Wall(wall, 0, 0)], Leaf(ParticleShadow.None, 200)));
+        Assert.Equal((29, 0, 0), Draw([Wall(wall, 0, 0)], Leaf(ParticleShadow.Shape, 200)));
+        Assert.Equal((100, 0, 0), Draw([Wall(wall, 0, 0)], Leaf(ParticleShadow.Shape, 60)));
+        Assert.Equal((29, 0, 0), Draw([Wall(wall, 0, 0)], Leaf(ParticleShadow.Square, 60)));
+        var cloudy = light with { Clouds = Flat(0, 0, 0) };
+        Assert.Equal((29, 0, 0), Draw([Wall(wall, 0, 0)], light: cloudy, isScene: true));
+        Assert.Equal((100, 0, 0), Draw([Wall(wall, 0, 0)], light: cloudy with { Clouds = Flat(255, 255, 255) }, isScene: true));
+        Assert.Equal((100, 0, 0), Draw([Wall(wall, 0, 0)], light: cloudy));
         // Połysk w cieniu znika, a wzór tego materiału jeszcze raz przyciemnia ciemne miejsca: 29 · 4 · 3 · 0,0366.
         Assert.Equal((13, 0, 0), Draw([Wall(wall with { Gloss = Flat(255, 255, 255) }, 0, 0), Wall(new(), -2, 2)]));
 
@@ -488,14 +599,18 @@ public sealed class ModelRendererTests
         var trail = wall with { IsSelfLit = true, CastsShadow = false };
         Assert.Equal((200, 0, 0), Draw([Wall(sky, 0, 0)], new([], [1]) { Trails = [Wall(trail, -1, 0)] }));
 
-        (int Blue, int Green, int Red) Draw(ModelPart[] parts, ModelPose? pose = null, SceneLight? light = null, SceneCamera? camera = null)
+        (int Blue, int Green, int Red) Draw(ModelPart[] parts, ModelPose? pose = null, SceneLight? light = null, SceneCamera? camera = null, bool isScene = false)
         {
-            var image = renderer.Draw(new("test", parts, new(-1, 0, -1), new(1, 0, 1), []), new(light ?? DefaultLight(), camera ?? Camera, 64, 32, new(0.2f), pose));
+            var model = new ModelContent("test", parts, new(-1, 0, -1), new(1, 0, 1), []) { Scene = isScene ? new([], [], Camera, null) : null };
+            var image = renderer.Draw(model, new(light ?? DefaultLight(), camera ?? Camera, 64, 32, new(0.2f), pose));
             var middle = (16 * 64 + 32) * 4;
             return (image.Pixels[middle], image.Pixels[middle + 1], image.Pixels[middle + 2]);
         }
 
         SceneLight DefaultLight() => light;
+
+        static ModelPose Leaf(ParticleShadow shadow, byte cover) =>
+            new([], [1]) { Sprites = [new ParticleSprite(CreatePicture([9, 9, 9, cover]), new(0, -2, 2), new(2, 2), default, 0, uint.MaxValue, 0, 0, 0) { Shadow = shadow }] };
 
         static ModelPart Wall(ModelMaterial material, float y, float z) => new(CreateQuad(corner => new(corner.X, y, z + corner.Y), -Vector3.UnitY), material);
 
@@ -533,6 +648,12 @@ public sealed class ModelRendererTests
         light = light with { SkyDome = new("sky", [new(CreateQuad(5), sky)], new(-9), new(9), []) };
         Assert.Equal((0, 200, 0), Draw([], isScene: true));
         Assert.Equal((200, 0, 0), Draw([Wall(wall)], isScene: true));
+
+        // Odblask ze środka ekranu zakrywa ścianę, ale nie w podglądzie samego modelu.
+        light = light with { SkyDome = null, SunFlares = new(90, 270, [new(new([new(64, 64, [.. Enumerable.Repeat<byte[]>([0, 0, 200, 255], 64 * 64).SelectMany(bytes => bytes)])], false, false), 1, 9, false)], null) };
+        Assert.Equal((0, 0, 200), Draw([], isScene: true));
+        Assert.Equal((200, 0, 0), Draw([Wall(wall) with { Mesh = CreateQuad(0) with { Indices = [0, 2, 1, 0, 3, 2, 0, 1, 2, 0, 2, 3] } }], isScene: true));
+        Assert.Equal((0, 0, 0), Draw([], isScene: false));
 
         (int Blue, int Green, int Red) Draw(ModelPart[] parts, bool isScene, ModelPose? pose = null)
         {

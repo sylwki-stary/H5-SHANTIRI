@@ -67,6 +67,16 @@ internal sealed record ShadowProjection(Vector4 RowU, Vector4 RowV, float Height
         }
     }
 
+    /// <summary>Powiększenie i przesunięcie, które zamienia miejsce na mapie cienia na miejsce w obrazie chmur.</summary>
+    // H5-Render: index/historical_reports/SHANTIRI_NATIVE_DEEP_04_2026-12-11.md §8, VA 00C463BA
+    public Vector4 FindCloudPlace(float seconds)
+    {
+        const float density = 0.02f, speedU = 2, speedV = 1, period = 100;
+        var time = seconds % period;
+        var (sizeU, sizeV) = (1 / new Vector3(RowU.X, RowU.Y, RowU.Z).Length(), 1 / new Vector3(RowV.X, RowV.Y, RowV.Z).Length());
+        return new(sizeU * density, sizeV * density, (time * speedU - RowU.W * sizeU) * density, (time * speedV - RowV.W * sizeV) * density);
+    }
+
     // H5-Render: docs/pseudocode/shadows.md §3, VA 00471F60. Dla jednego modelu mapa obejmuje jego pudełko.
     /// <returns>Null, gdy światło nie rzuca cieni.</returns>
     public static ShadowProjection? Create(SceneLight light, Vector3 min, Vector3 max)
@@ -135,14 +145,15 @@ internal sealed class ShadowMap : IDisposable
 
     /// <param name="parts">Części sceny. Cień rzucają te, które mają to w materiale i są dość widoczne.</param>
     /// <param name="draw">Ustawia miejsce, teksturę i ruch części i rysuje ją.</param>
-    public void Draw(IEnumerable<PlacedPart> parts, Action<PlacedPart> draw)
+    /// <param name="drawSprites">Rysuje cząsteczki, które mają taki cień.</param>
+    public void Draw(IEnumerable<PlacedPart> parts, Action<PlacedPart> draw, Action<ParticleShadow> drawSprites)
     {
-        const int all = 15, colors = 7, height = 8;
+        const int none = 0, all = 15, colors = 7, height = 8;
         const int noCull = 1, cullCounterclockwise = 3, less = 2, greaterOrEqual = 7, one = 2, zero = 1, add = 1, larger = 5;
 
-        PlacedPart[] casters = [.. parts.Where(part => part.Content.Material.CastsShadow && part.Opacity >= MinOpacity)];
+        PlacedPart[] visible = [.. parts];
+        PlacedPart[] casters = [.. visible.Where(part => part.Content.Material.CastsShadow && part.Opacity >= MinOpacity)];
         _device.Begin(_surface, _depth, new(1, 1, 1, 0));
-        _device.SetVertexShader(_vertexShader);
         _device.Set(RenderState.DepthCompare, less);
         _device.Set(RenderState.DepthWrite, 1);
         _device.Set(RenderState.AlphaReference, AlphaReference);
@@ -150,20 +161,26 @@ internal sealed class ShadowMap : IDisposable
         _device.Set(RenderState.SourceBlend, one);
         _device.Set(RenderState.TargetBlend, zero);
 
+        // Woda mapy zapisuje samą głębię, więc to, co jest pod nią, nie rzuca cienia.
+        DrawAll(visible.Where(part => part.Content.Material.Kind == MaterialKind.AnimatedWater), _height, none, cullCounterclockwise);
         // Nieruchome: najpierw wysokość pełnych, a potem kształt tych z dziurami. Pełne odrzuca wtedy test głębi, chyba że widać tylko ich tył.
         var still = casters.Where(part => !IsMoving(part.Content));
         DrawAll(still.Where(part => !HasHoles(part.Content.Material)), _height, all, cullCounterclockwise);
         DrawAll(still, _shape, colors, noCull);
+        drawSprites(ParticleShadow.Shape);
         // Ruchome rzucają cień całej siatki, także tam, gdzie tekstura ma dziurę. Tak robi gra.
         _device.ClearDepth();
         _device.Set(RenderState.TargetBlend, one);
         _device.Set(RenderState.BlendOperation, larger);
         DrawAll(casters.Where(part => IsMoving(part.Content)), _height, height, cullCounterclockwise);
+        _device.Set(RenderState.Cull, noCull);
+        drawSprites(ParticleShadow.Square);
         _device.Set(RenderState.BlendOperation, add);
         _device.End();
 
         void DrawAll(IEnumerable<PlacedPart> parts, ComObject shader, int channels, int cull)
         {
+            _device.SetVertexShader(_vertexShader);
             _device.SetPixelShader(shader);
             _device.Set(RenderState.ColorWrite, channels);
             _device.Set(RenderState.Cull, cull);

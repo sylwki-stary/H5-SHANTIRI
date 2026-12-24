@@ -27,6 +27,27 @@ public sealed record SceneActor(ModelContent Model, AnimationContent? Animation)
 {
     /// <summary>Miejsce modelu na scenie.</summary>
     public Matrix4x4 Place { get; init; } = Matrix4x4.Identity;
+
+    /// <summary>Po ilu sekundach od początku sceny rusza animacja. Wcześniej jej efektu nie widać.</summary>
+    public float Delay { get; init; }
+
+    /// <summary>Droga, po której porusza się całe miejsce, albo null.</summary>
+    public SceneRoute? Route { get; init; }
+}
+
+/// <summary>Ruch po prostej. Co pewien czas zaczyna się od nowa z następnego punktu listy.</summary>
+/// <param name="Starts">Początki kolejnych odcinków. Po ostatnim wraca pierwszy.</param>
+/// <param name="Velocity">Przesunięcie w ciągu sekundy.</param>
+/// <param name="Period">Ile sekund trwa odcinek.</param>
+/// <param name="Offset">Ile sekund ruchu minęło przed początkiem sceny.</param>
+public sealed record SceneRoute(IReadOnlyList<Vector3> Starts, Vector3 Velocity, float Period, float Offset)
+{
+    public Vector3 Find(float seconds)
+    {
+        var time = Math.Max(0, seconds + Offset);
+        var number = MathF.Floor(time / Period);
+        return Starts[(int)(number % Starts.Count)] + Velocity * (time - number * Period);
+    }
 }
 
 /// <summary>Nagrany przejazd kamery. Po dojściu do końca wraca do początku ujęcia.</summary>

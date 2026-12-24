@@ -16,7 +16,9 @@ internal sealed record ViewTransform(Vector3 Eye, Vector3 Forward, Vector3 Right
         var (yawSin, yawCos) = MathF.SinCos(camera.Yaw * MathF.PI / 180);
         var (pitchSin, pitchCos) = MathF.SinCos(camera.Pitch * MathF.PI / 180);
         var forward = new Vector3(-yawSin * pitchCos, yawCos * pitchCos, pitchSin);
-        var right = new Vector3(yawCos, yawSin, 0);
+        var level = new Vector3(yawCos, yawSin, 0);
+        var (rollSin, rollCos) = MathF.SinCos(camera.Roll * MathF.PI / 180);
+        var right = level * rollCos - Vector3.Cross(level, forward) * rollSin;
         var up = Vector3.Cross(right, forward);
         var eye = FindEye(camera);
 
