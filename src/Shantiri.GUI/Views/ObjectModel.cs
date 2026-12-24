@@ -238,6 +238,9 @@ internal sealed record PartDetails(PartNode Node, ResourceObject? Object, Conten
     public string? Type => Object is null ? null : $"Typ XDB: {Object.Type}";
     public string Path => Node.Path;
     public bool CanShow => Node.File is not null;
+
+    /// <summary>Uwaga, że plik jest pokazany w innej wersji, niż wczyta gra.</summary>
+    public string? Version => Node.File is { Chosen: { } chosen, Winner: var winner } ? $"Wybrana wersja: {chosen.Source.Name}. Gra wczyta: {winner.Source.Name}." : null;
     public FieldRow[] Rows { get; } = [.. Object is null ? [] : FieldRow.Create(Object.Fields, Node.ReadText), .. Preview?.Rows ?? []];
     public string? Facts => Preview?.Facts;
 
@@ -294,8 +297,8 @@ internal sealed class ObjectModel : INotifyPropertyChanged
         Sound = new(session);
         session.PropertyChanged += (_, _) =>
         {
-            // Nowy spis zna dokładniejsze rodzaje plików, a po odświeżeniu gry także inną zawartość.
-            if (_library != _session.Library)
+            // Nowy spis zna dokładniejsze rodzaje plików, a po odświeżeniu gry albo wyborze wersji także inną zawartość.
+            if (_library != _session.PreviewLibrary)
                 Open(_path);
         };
         Open(null);
@@ -461,13 +464,13 @@ internal sealed class ObjectModel : INotifyPropertyChanged
 
     public void Open(string? path)
     {
-        if (_library != _session.Library)
-            Lighting.Find(_session.Library);
+        if (_library != _session.PreviewLibrary)
+            Lighting.Find(_session.PreviewLibrary);
         // Nowy spis otwiera ten sam obiekt ponownie. Wybrana animacja ma wtedy grać dalej.
         _wantedAnimation = path == _path ? Player.Selected : null;
         if (path != _path)
             (Roots, ShowsUnderground, ShowsSource) = ([], false, false);
-        (_library, _path) = (_session.Library, path);
+        (_library, _path) = (_session.PreviewLibrary, path);
         var file = path is null ? null : _library?.GetFile(path);
         EmptyText = path is null ? "Wybierz w zasobach plik, na przykład postać, model albo teksturę, i otwórz go."
             : _session.IsLibraryLoading ? "Wczytywanie spisu plików…"

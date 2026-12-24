@@ -32,7 +32,7 @@ public interface IResourceLibrary
     /// <summary>Plik o tej ścieżce albo null. Wielkość liter nie ma znaczenia.</summary>
     ResourceFile? GetFile(string path);
 
-    /// <summary>Czyta obiekt z wygrywającej wersji pliku XDB.</summary>
+    /// <summary>Czyta obiekt z pliku XDB. Jak wszystkie metody poniżej, bierze wersję <see cref="ResourceFile.Shown"/>.</summary>
     /// <param name="id">Obiekt zapisany w środku pliku albo null, gdy główny.</param>
     /// <exception cref="InvalidDataException">Plik nie zawiera takiego obiektu.</exception>
     ResourceObject ReadObject(ResourceFile file, string? id = null);
@@ -125,6 +125,13 @@ public interface IResourceLibrary
     /// </summary>
     IResourceLibrary WithLinks(CancellationToken cancellation);
 
+    /// <summary>
+    /// Ten sam spis, w którym wybrane pliki czyta się z podanych wersji zamiast z wygrywających, także wtedy, gdy używa ich inny plik.
+    /// Wyszukiwanie, typy i powiązania nadal opisują wersje, które wczyta gra.
+    /// </summary>
+    /// <param name="versions">Wersje według ścieżek. Wersja, której spis nie ma, jest pomijana.</param>
+    IResourceLibrary WithVersions(IReadOnlyDictionary<string, ResourceVersion> versions);
+
     /// <summary>Czy ten spis zna powiązania. Bez nich dwie następne metody zwracają puste listy.</summary>
     bool HasLinks { get; }
 
@@ -201,6 +208,12 @@ public sealed record ResourceFile(string Path, ResourceKind Kind, IReadOnlyList<
 
     /// <summary>Wersja, którą wczyta gra.</summary>
     public ResourceVersion Winner => Versions[0];
+
+    /// <summary>Wersja wybrana do podglądu zamiast wygrywającej albo null.</summary>
+    public ResourceVersion? Chosen { get; init; }
+
+    /// <summary>Wersja, którą czyta i pokazuje program.</summary>
+    public ResourceVersion Shown => Chosen ?? Winner;
 }
 
 /// <summary>Rodzaj zasobu. Spis bez powiązań rozpoznaje go po nazwie, a z powiązaniami po typie obiektu w pliku XDB.</summary>

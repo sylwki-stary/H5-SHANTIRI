@@ -41,6 +41,16 @@ internal sealed class ResourceLibrary : IResourceLibrary
         _byPath = IndexPaths(_files);
     }
 
+    /// <summary>Te same pliki i foldery, z wersjami wybranymi do podglądu.</summary>
+    private ResourceLibrary(ResourceLibrary other, IReadOnlyDictionary<string, ResourceVersion> versions)
+    {
+        (Sources, Problems, _allFolders, _foldersBySource, _texts, _links) =
+            (other.Sources, other.Problems, other._allFolders, other._foldersBySource, other._texts, other._links);
+        _files = [.. other._files.Select(file => versions.TryGetValue(file.Path, out var version) ? file with { Chosen = FindVersion(file, version) }
+            : file.Chosen is null ? file : file with { Chosen = null })];
+        _byPath = IndexPaths(_files);
+    }
+
     public IReadOnlyList<ResourceSource> Sources { get; }
     public IReadOnlyList<ResourceFile> Files => _files;
     public IReadOnlyList<string> Problems { get; }
@@ -116,7 +126,7 @@ internal sealed class ResourceLibrary : IResourceLibrary
     /// <summary>Czyta teksty i skrypty, których treści jeszcze nie zna. Zostają w pamięci, bo następne szukanie też ich potrzebuje.</summary>
     private void ReadTexts(CancellationToken cancellation) =>
         Parallel.ForEach(_files.Where(file => file.Extension is ".txt" or ".lua" && !_texts.ContainsKey(file.Path)), new() { CancellationToken = cancellation }, file =>
-            _texts[file.Path] = SceneReader.TryRead(() => Read(file, TextDecoder.Read).Text) ?? "");
+            _texts[file.Path] = SceneReader.TryRead(() => Read(file, file.Winner, TextDecoder.Read).Text) ?? "");
 
     public Stream Open(ResourceFile file, ResourceVersion version) => version.Source.Kind == ResourceSourceKind.LooseFiles
         ? File.OpenRead(Path.Combine(version.Source.Path, file.Path))
@@ -126,7 +136,7 @@ internal sealed class ResourceLibrary : IResourceLibrary
 
     public ResourceObject ReadObject(ResourceFile file, string? id = null)
     {
-        using var stream = Open(file, file.Winner);
+        using var stream = Open(file, file.Shown);
         return new ObjectReader(GetFile).Read(file, stream, id);
     }
 
@@ -198,9 +208,11 @@ internal sealed class ResourceLibrary : IResourceLibrary
     }
 
     /// <summary>Wczytuje cały plik i oddaje go czytnikowi. Każdy błąd w danych kończy się tym samym wyjątkiem.</summary>
-    public T Read<T>(ResourceFile file, Func<byte[], T> read)
+    public T Read<T>(ResourceFile file, Func<byte[], T> read) => Read(file, file.Shown, read);
+
+    private T Read<T>(ResourceFile file, ResourceVersion version, Func<byte[], T> read)
     {
-        using var stream = Open(file, file.Winner);
+        using var stream = Open(file, version);
         var bytes = new byte[stream.Length];
         stream.ReadExactly(bytes);
         return Parse(bytes, read);
@@ -239,6 +251,13 @@ internal sealed class ResourceLibrary : IResourceLibrary
     }
 
     public IResourceLibrary WithLinks(CancellationToken cancellation) => new ResourceLibrary(this, LinkIndex.Create(this, cancellation));
+
+    public IResourceLibrary WithVersions(IReadOnlyDictionary<string, ResourceVersion> versions) => new ResourceLibrary(this, versions);
+
+    // Po odświeżeniu gry plik w tym samym źródle może mieć inną datę albo położenie.
+    private static ResourceVersion? FindVersion(ResourceFile file, ResourceVersion wanted) =>
+        (file.Versions.FirstOrDefault(version => version == wanted) ?? file.Versions.FirstOrDefault(version => version.Source == wanted.Source)) is { } found
+            && found != file.Winner ? found : null;
 
     public IReadOnlyList<ResourceFile> GetUsers(ResourceFile file) =>
         _links is null ? [] : [.. _links.GetUsers(file).Select(path => _byPath[path])];

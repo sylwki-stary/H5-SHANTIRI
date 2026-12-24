@@ -253,6 +253,7 @@
           <TextBlock Text="{Binding Kind}" Style="{StaticResource OptionalText}" />
           <TextBlock Text="{Binding Type}" Style="{StaticResource OptionalText}" />
           <TextBlock Text="{Binding Path}" Style="{StaticResource OptionalText}" />
+          <TextBlock Text="{Binding Version}" Style="{StaticResource OptionalText}" Margin="0,8,0,0" />
           <TextBlock Text="{Binding Facts}" Style="{StaticResource OptionalText}" Margin="0,8,0,0" />
           <TextBlock x:Name="Warning" Text="{Binding Warning}" Style="{StaticResource OptionalText}"
                      Foreground="{DynamicResource WarningText}" Margin="0,8,0,0" />

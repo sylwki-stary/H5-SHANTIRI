@@ -75,6 +75,30 @@ public sealed class ResourceLibraryTests : IDisposable
         Assert.Equal("Units/Inferno/Imp.dds", Paths(new() { Text = "imp", Order = ResourceOrder.Size, Descending = true })[0]);
     }
 
+    [Fact]
+    public void Chosen_version_is_read_while_search_still_describes_the_game()
+    {
+        using var game = new GameFixture();
+        game.AddArchive("data/a.pak", ("a.txt", "stara", GameFixture.Old), ("b.txt", "inna", GameFixture.Old));
+        game.AddArchive("data/b.pak", ("a.txt", "nowa", GameFixture.New));
+        var library = game.Load();
+        var file = library.GetFile("a.txt")!;
+        string ReadText(IResourceLibrary from) => ((TextContent)from.ReadContent(from.GetFile("a.txt")!)!).Text;
+
+        var changed = library.WithVersions(new Dictionary<string, ResourceVersion> { ["a.txt"] = file.Versions[1] });
+
+        Assert.Equal(("nowa", "stara"), (ReadText(library), ReadText(changed)));
+        Assert.Equal("a.txt", Assert.Single(changed.Find(new() { Text = "nowa", InTexts = true }, TestContext.Current.CancellationToken).Files).Path);
+        Assert.Equal("stara", ReadText(changed.WithLinks(TestContext.Current.CancellationToken)));
+        Assert.Null(changed.WithVersions(new Dictionary<string, ResourceVersion>()).GetFile("a.txt")!.Chosen);
+
+        // Po odświeżeniu ta sama wersja może mieć inną datę, a źródła może już nie być.
+        var moved = new Dictionary<string, ResourceVersion> { ["a.txt"] = file.Versions[1] with { DosTime = 7 }, ["brak.txt"] = file.Winner };
+        Assert.Equal("stara", ReadText(library.WithVersions(moved)));
+        var gone = new Dictionary<string, ResourceVersion> { ["a.txt"] = new(new("x", "x", ResourceSourceKind.Extra), 1, 1) };
+        Assert.Equal("nowa", ReadText(library.WithVersions(gone)));
+    }
+
     [Theory]
     [InlineData("a/Obelisk.(Model).xdb", ResourceKind.Model)]
     [InlineData("a/obelisk.(model).XDB", ResourceKind.Model)]
