@@ -25,6 +25,7 @@ internal static class StartupSmoke
     private const string TestClip = "bin/animations/00000000-0000-0000-0000-000000000002";
     private const string TestSound = "Sounds/Test.(Sound).xdb";
     private const string TestWave = "bin/Sounds/00000000-0000-0000-0000-000000000004";
+    private const string TestScene = "Scenes/Test.(ArenaDesc).xdb";
     private const string TestParticles = "bin/Effects/00000000-0000-0000-0000-000000000003";
 
     public static void Run(Application app, Func<string, CoreSession> createSession, string marker)
@@ -66,6 +67,13 @@ internal static class StartupSmoke
                 </ParticleInstance>
                 """);
             Add(TestSound, "<Sound><uid>00000000-0000-0000-0000-000000000004</uid><VolumeBase>0.5</VolumeBase></Sound>");
+            Add("Scenes/Test.(ArenaEnvObject).xdb", "<ArenaEnvObject><Model href=\"/Units/Test.(Model).xdb#xpointer(/Model)\"/></ArenaEnvObject>");
+            Add(TestScene, """
+                <ArenaDesc>
+                  <objects><Item href="Test.(ArenaEnvObject).xdb#xpointer(/ArenaEnvObject)"/></objects>
+                  <AmbientSound href="#n:inline(AmbientSoundSet)" id="s"><AmbientSoundSet><Loop href="/Sounds/Test.(Sound).xdb#xpointer(/Sound)"/></AmbientSoundSet></AmbientSound>
+                </ArenaDesc>
+                """);
             AddBytes(TestWave, CreateSound());
             AddBytes(TestTexture, CreateTexture());
             AddBytes(TestGeometry, CreateGeometry());
@@ -100,7 +108,7 @@ internal static class StartupSmoke
                 await VisitAllViews(window);
                 session.SetGameFolder(game);
                 await session.LibraryLoading;
-                if (session.Library is not { Files.Count: 9, HasLinks: true } library || library.GetMissing(library.GetFile(TestObject)!).Count != 1)
+                if (session.Library is not { Files.Count: 11, HasLinks: true } library || library.GetMissing(library.GetFile(TestObject)!).Count != 1)
                     errors.WriteLine("Nie odczytano archiwum utworzonego na próbę.");
                 await VisitAllViews(window);
                 foreach (var (view, path) in new[]
@@ -116,6 +124,7 @@ internal static class StartupSmoke
                 }
                 await CheckEffect(window, errors);
                 await CheckSound(window, errors);
+                await CheckScene(window, errors);
                 await CheckDesigner(window, errors);
                 window.Shell.Navigate(ViewIds.Assets);
                 await Task.Delay(200);
@@ -194,6 +203,15 @@ internal static class StartupSmoke
         if (Find<Slider>(panel).First().Value <= 0 && !Find<TextBlock>(panel).Any(text => text.Text.StartsWith("Windows", StringComparison.Ordinal)))
             errors.WriteLine("Dźwięk się nie odtwarza.");
         play.RaiseEvent(new(ButtonBase.ClickEvent));
+    }
+
+    /// <summary>Otwiera scenę z dźwiękiem tła. Komputer bez głośników ma powiedzieć, dlaczego nic nie słychać.</summary>
+    private static async Task CheckScene(MainWindow window, StringWriter errors)
+    {
+        window.Shell.Show(ViewIds.GameObject, TestScene);
+        await Task.Delay(1500);
+        if (!Find<CheckBox>(window).Any(box => box is { Content: "Dźwięk", IsVisible: true }))
+            errors.WriteLine("Scena nie ma dźwięku tła.");
     }
 
     /// <summary>Otwiera obiekt, dodaje klocek do animacji, która ma już efekt, i łączy oba.</summary>

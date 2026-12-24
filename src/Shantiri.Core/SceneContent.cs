@@ -15,6 +15,9 @@ public sealed record SceneContent(IReadOnlyList<SceneActor> Actors, IReadOnlyLis
     /// <summary>Scena jest mapą przygody: kamera przesuwa się poziomo i może się oddalić tak, żeby było widać całość.</summary>
     public bool IsMap { get; init; }
 
+    /// <summary>Dźwięki tła, muzyka i dźwięki obiektów. Dźwięki animacji są przy modelach.</summary>
+    public SceneSoundLinks Sounds { get; init; } = new([], [], []);
+
     /// <summary>Mapa ma podziemia i powierzchnię, a tu jest jedno z nich.</summary>
     public bool HasTwoFloors { get; init; }
 }

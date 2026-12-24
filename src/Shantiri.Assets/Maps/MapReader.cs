@@ -47,7 +47,8 @@ internal sealed class MapReader(ResourceLibrary library)
                 terrain.Cover(x, y);
         terrain.MarkSolidSides();
 
-        var mesher = new GroundMesher(terrain, ReadLayers(terrain));
+        var tiles = ReadTiles(terrain);
+        var mesher = new GroundMesher(terrain, CreateLayers(tiles));
         TerrainTiles.Add(mesher, terrain, ReadWater(source.Flag("ReflectiveWater") ? MirrorMaterial : SeaMaterial, "morza"));
         var surf = Surf.Create(terrain);
         if (surf.Vertices.Length > 0 && ReadWater(SurfMaterial, "przyboju") is { } wave)
@@ -89,6 +90,7 @@ internal sealed class MapReader(ResourceLibrary library)
             Props = props,
             IsMap = true,
             HasTwoFloors = hasTwoFloors,
+            Sounds = MapSounds.Find(terrain, tiles, [.. objects.Where(item => item.Sound is not null).Select(item => new PlacedSoundLink(item.Sound!, item.Place.Translation, IsAlwaysPlaced: true))]),
         };
         if (_missingObjects.Count > 0)
             _problems.Add($"Nie odczytano wyglądu obiektów: {string.Join(", ", _missingObjects.Take(NamesShown))}"
@@ -101,6 +103,7 @@ internal sealed class MapReader(ResourceLibrary library)
     private sealed record MapObject(MapLook Look, Matrix4x4 Place, float Turn, IReadOnlyList<(int X, int Y)> Holes, IReadOnlyList<PointLight> Lights)
     {
         public Vector4? Outline { get; init; }
+        public ResourceField? Sound { get; init; }
     }
 
     // Kolejne wiersze tabeli to gracz neutralny, a po nim gracze od pierwszego. Założenie: obrys mają wszystkie obiekty poza ozdobami,
@@ -123,7 +126,7 @@ internal sealed class MapReader(ResourceLibrary library)
     {
         var result = new List<MapObject>();
         var outside = 0;
-        var known = new Dictionary<string, ResourceObject?>(StringComparer.OrdinalIgnoreCase);
+        var known = new Dictionary<string, (ResourceObject? Shared, ResourceField? Sound)>(StringComparer.OrdinalIgnoreCase);
         foreach (var field in source.Items("objects").Where(SceneReader.IsSet))
         {
             if (SceneReader.TryRead(() => library.ReadObject(field)) is not { } item)
@@ -134,15 +137,19 @@ internal sealed class MapReader(ResourceLibrary library)
             if ((int)item.Number("Floor") != floor || item.Find("Shared") is not { } sharedField || !SceneReader.IsSet(sharedField))
                 continue; // Obiekt bez wspólnego opisu nie ma wyglądu.
             var key = sharedField.Link is { } link ? $"{link.Path}#{link.ObjectId}" : $"#{item.GetHashCode()}";
-            if (!known.TryGetValue(key, out var shared))
-                known.Add(key, shared = SceneReader.TryRead(() => library.ReadObject(sharedField)));
+            if (!known.TryGetValue(key, out var description))
+            {
+                var found = SceneReader.TryRead(() => library.ReadObject(sharedField));
+                known.Add(key, description = (found, found is null ? null : MapSounds.Find(library, found)));
+            }
+            var (shared, sound) = description;
             var look = shared is null ? null : SceneReader.TryRead(() => looks.Read(item, shared, key));
             if (shared is null || look is null)
                 _missingObjects.Add(SceneReader.FileOf(sharedField));
             else if (Place(item, shared, look, terrain) is var placed && IsFarOutside(placed.Place.Translation, terrain))
                 outside++;
             else
-                result.Add(placed with { Outline = FindOutline(item, shared) });
+                result.Add(placed with { Outline = FindOutline(item, shared), Sound = sound });
         }
         if (outside > 0)
             _problems.Add($"Podgląd pomija obiekty, które stoją daleko poza mapą: {outside}.");
@@ -239,15 +246,15 @@ internal sealed class MapReader(ResourceLibrary library)
 
     /// <summary>Warstwy od najniższej. Te same rodzaje kafelków układają się między sobą według Priority.</summary>
     // H5-Render: docs/engine/14a-terrain-functions.md §2, VA 00C0F4A0; docs/pseudocode/materials.md, VA 00B710F0 (materiał kafelka)
-    private List<GroundLayer> ReadLayers(Terrain terrain)
+    private List<GroundTile> ReadTiles(Terrain terrain)
     {
-        var tiles = new List<(TerrainLayer Layer, ResourceObject Tile, int Kind)>();
+        var tiles = new List<GroundTile>();
         foreach (var layer in terrain.Layers)
         {
             // W pliku jest ścieżka od głównego folderu i nazwa typu za znakiem #.
             var path = layer.Tile.Split('#')[0].TrimStart('/');
             if (library.GetFile(path) is { } file && SceneReader.TryRead(() => library.ReadObject(file)) is { } tile)
-                tiles.Add((layer, tile, tile.Text("Type") switch
+                tiles.Add(new(layer, tile, tile.Text("Type") switch
                 {
                     "TT_DIRT_ROAD" or "TT_GRAVEL_ROAD" or "TT_COBBLESTONE_ROAD" => 1,
                     "TT_BIG_WATER" => 3,
@@ -261,10 +268,14 @@ internal sealed class MapReader(ResourceLibrary library)
             for (var j = i + 1; j < tiles.Count; j++)
                 if (tiles[i].Kind == tiles[j].Kind && tiles[j].Tile.Number("Priority") < tiles[i].Tile.Number("Priority"))
                     (tiles[i], tiles[j]) = (tiles[j], tiles[i]);
+        return tiles;
+    }
 
+    private List<GroundLayer> CreateLayers(IReadOnlyList<GroundTile> tiles)
+    {
         var result = new List<GroundLayer>();
         foreach (var (layer, tile, kind) in tiles)
-            if (kind >= 3)
+            if (kind >= GroundTile.Water)
                 result.Add(new(layer.Mask, ReadRiver(tile), IsWater: true));
             else if (tile.Text("Type") != "TT_NONE" && ReadTexture(tile, "Texture") is { } texture)
                 result.Add(new(layer.Mask, CreateGroundMaterial(texture), IsWater: false));

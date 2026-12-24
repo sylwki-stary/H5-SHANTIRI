@@ -24,6 +24,15 @@ public sealed record GameSound(string Path, SoundContent Content, bool IsLooped 
     /// <summary>Zero, gdy pętla obejmuje cały dźwięk.</summary>
     public int LoopEnd { get; init; }
 
+    /// <summary>Czy dźwięk cichnie z odległością od kamery.</summary>
+    public bool IsPlaced { get; init; }
+
+    /// <summary>Do tej odległości dźwięk ma pełną głośność.</summary>
+    public float MinDistance { get; init; }
+
+    /// <summary>Od tej odległości dźwięk już bardziej nie cichnie. Zero, gdy takiej granicy nie ma.</summary>
+    public float MaxDistance { get; init; }
+
     /// <summary>Miejsce w dźwięku, gdy animacja, do której należy, jest w podanej chwili. Null, gdy dźwięk już się skończył.</summary>
     /// <param name="seconds">Czas od początku animacji, zwykłym zegarem.</param>
     // H5-Render: docs/pseudocode/sound.md §5, VA 00D04A20: spóźnienie poniżej 50 ms się nie liczy.
@@ -43,6 +52,9 @@ public interface ISoundPlayer
     /// <param name="start">Od której sekundy.</param>
     /// <param name="isLooped">Zastępuje ustawienie z gry.</param>
     ISoundVoice Play(GameSound sound, float start, float volume, float speed, bool isLooped);
+
+    /// <summary>Przygotowuje dźwięki sceny. Słychać je dopiero po <see cref="ISceneVoice.Update"/>.</summary>
+    ISceneVoice Play(SceneSounds sounds);
 }
 
 /// <summary>Jeden grający dźwięk.</summary>
@@ -63,5 +75,30 @@ public interface ISoundVoice
     float Speed { get; set; }
     bool IsLooped { get; set; }
 
+    /// <summary>Z której strony słychać dźwięk: -1 z lewej, 0 ze środka, 1 z prawej.</summary>
+    float Pan { get; set; }
+
     void Stop();
+}
+
+/// <summary>Grające dźwięki sceny: tło, muzyka i dźwięki obiektów. Wołaj z jednego wątku.</summary>
+public interface ISceneVoice
+{
+    /// <summary>Od 0 do 1.</summary>
+    float Volume { get; set; }
+
+    /// <summary>Tempo dźwięków obiektów, takie samo jak tempo ich animacji.</summary>
+    float Speed { get; set; }
+    bool PlaysSounds { get; set; }
+    bool PlaysMusic { get; set; }
+
+    /// <summary>Dlaczego czegoś nie słychać, albo null.</summary>
+    string? Problem { get; }
+
+    /// <summary>Dopasowuje dźwięki do chwili i do miejsca kamery. Wołaj w każdej klatce, dopóki scena gra.</summary>
+    /// <param name="seconds">Sekundy od początku sceny.</param>
+    void Update(float seconds, SceneCamera camera);
+
+    /// <summary>Ucisza wszystko. Następne <see cref="Update"/> gra dalej od tego samego miejsca.</summary>
+    void Pause();
 }

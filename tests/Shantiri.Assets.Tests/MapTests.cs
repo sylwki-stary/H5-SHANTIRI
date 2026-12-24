@@ -341,9 +341,9 @@ public sealed class MapTests : IDisposable
 
     private void AddText(string path, string content) => _game.AddLoose(path, content, GameFixture.New);
 
-    private static byte[] Fill(Func<int, int, int> value) => [.. Enumerable.Range(0, Corners * Corners).Select(at => (byte)value(at % Corners, at / Corners))];
+    internal static byte[] Fill(Func<int, int, int> value) => [.. Enumerable.Range(0, Corners * Corners).Select(at => (byte)value(at % Corners, at / Corners))];
 
-    private static byte[] CreateTerrain(byte[] levels, Func<int, int, float> height, params (string Tile, Func<int, int, int> Weight)[] layers) => Envelope(Block(1,
+    internal static byte[] CreateTerrain(byte[] levels, Func<int, int, float> height, params (string Tile, Func<int, int, int> Weight)[] layers) => Envelope(Block(1,
     [
         .. Number(2, Side), .. Number(3, Side),
         .. Block(4, [.. layers.SelectMany(layer => Block(1, [.. Block(2, Block(3, Fill(layer.Weight))), .. Block(3, Block(3, Encoding.Latin1.GetBytes($"/{layer.Tile}#xpointer(/AdvMapTile)")))]))]),

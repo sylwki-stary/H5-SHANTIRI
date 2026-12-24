@@ -39,6 +39,25 @@ public class SoundMixerTests
     }
 
     [Fact]
+    public void Sound_from_the_side_is_quieter_on_the_other_one()
+    {
+        _mixer.Add(Create(1, 1000), 0, 1, 1, isLooped: false).Pan = 0.75f;
+
+        Assert.Equal([250, 1000], Mix(1));
+    }
+
+    [Fact]
+    public void New_volume_comes_gradually()
+    {
+        var voice = _mixer.Add(Create(1, [.. Enumerable.Repeat((short)1000, 100)]), 0, 1, 1, isLooped: false);
+        Assert.Equal([1000, 1000], Left(Mix(2)));
+
+        voice.Volume = 0;
+        Assert.Equal([750, 500, 250, 0], Left(Mix(4)));
+        Assert.Equal([0, 0], Left(Mix(2)));
+    }
+
+    [Fact]
     public void Loop_plays_the_beginning_once_and_repeats_its_range()
     {
         _mixer.Add(Create(1, 1, 2, 3, 4, 5) with { LoopStart = 1, LoopEnd = 3 }, 0, 1, 1, isLooped: true);

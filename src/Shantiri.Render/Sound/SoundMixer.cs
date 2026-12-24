@@ -61,8 +61,8 @@ internal sealed class SoundMixer(int rate)
         private readonly GameSound _sound;
         private readonly float _fade;
         private double _at;
-        private float _gain;
-        private volatile float _volume, _speed, _time;
+        private float _gain, _left = -1, _right = -1;
+        private volatile float _volume, _speed, _time, _pan;
         private volatile bool _isPlaying = true, _isStopped, _isLooped;
         private volatile string? _problem;
 
@@ -79,6 +79,7 @@ internal sealed class SoundMixer(int rate)
         public float Volume { get => _volume; set => _volume = Math.Clamp(value, 0, 1); }
         public float Speed { get => _speed; set => _speed = Math.Clamp(value, 0.01f, 8); }
         public bool IsLooped { get => _isLooped; set => _isLooped = value; }
+        public float Pan { get => _pan; set => _pan = Math.Clamp(value, -1, 1); }
 
         public void Stop() => _isStopped = true;
 
@@ -92,6 +93,13 @@ internal sealed class SoundMixer(int rate)
             var right = channels > 1 ? 1 : 0; // Dźwięk z jednym kanałem słychać z obu stron.
             var (from, to) = _isLooped && _sound.LoopEnd > _sound.LoopStart ? (_sound.LoopStart, _sound.LoopEnd) : (0, length);
             var target = _isStopped ? 0 : 1;
+            // Założenie: dźwięk z boku cichnie po dalszej stronie, a po bliższej zostaje bez zmian. Tego, jak robi to FMOD, badania nie opisują.
+            var pan = _pan;
+            var (leftVolume, rightVolume) = (volume * Math.Min(1, 1 - pan), volume * Math.Min(1, 1 + pan));
+            if (_left < 0)
+                (_left, _right) = (leftVolume, rightVolume);
+            // Skok głośności słychać jako trzask, więc nowa narasta przez cały bufor.
+            var (leftStep, rightStep) = ((leftVolume - _left) * 2 / sum.Length, (rightVolume - _right) * 2 / sum.Length);
             for (var i = 0; i < sum.Length; i += 2)
             {
                 if (_at >= to)
@@ -113,11 +121,13 @@ internal sealed class SoundMixer(int rate)
                 var (whole, part) = ((int)_at, (float)(_at - (int)_at));
                 var next = whole + 1 < to ? whole + 1 : _isLooped ? from : whole;
                 var (left, other) = (whole * channels, next * channels);
-                var gain = _gain * volume;
-                sum[i] += (samples[left] + (samples[other] - samples[left]) * part) * gain;
-                sum[i + 1] += (samples[left + right] + (samples[other + right] - samples[left + right]) * part) * gain;
+                _left += leftStep;
+                _right += rightStep;
+                sum[i] += (samples[left] + (samples[other] - samples[left]) * part) * _gain * _left;
+                sum[i + 1] += (samples[left + right] + (samples[other + right] - samples[left + right]) * part) * _gain * _right;
                 _at += step;
             }
+            (_left, _right) = (leftVolume, rightVolume);
             _time = (float)(_at / content.Rate);
             return true;
         }

@@ -139,9 +139,9 @@ public sealed class SoundTests : IDisposable
         _game.AddLoose("bin/Sounds/00000000-0000-0000-0000-000000000002", [1, 2, 3]);
         var library = (Files.ResourceLibrary)_game.Load();
 
-        Assert.Equal(["Gra nie ma dźwięku tej animacji: silent.(Sound).xdb"], Read("silent"));
+        Assert.Equal(["Gra nie ma dźwięku: silent.(Sound).xdb"], Read("silent"));
         Assert.Equal(["Nie odczytano dźwięku broken.(Sound).xdb. To nie jest plik dźwięku WAV ani OGG."], Read("broken"));
-        Assert.Equal(["Gra nie ma dźwięku tej animacji: none.(Sound).xdb"], Read("none"));
+        Assert.Equal(["Gra nie ma dźwięku: none.(Sound).xdb"], Read("none"));
 
         List<string> Read(string name)
         {
@@ -162,9 +162,9 @@ public sealed class SoundTests : IDisposable
 
     private void AddText(string path, string content) => _game.AddLoose(path, content, GameFixture.New);
 
-    private static byte[] Bytes(params short[] values) => [.. values.SelectMany(BitConverter.GetBytes)];
+    internal static byte[] Bytes(params short[] values) => [.. values.SelectMany(BitConverter.GetBytes)];
 
-    private static byte[] CreateWave(short kind, short channels, int rate, short blockSize, short bits, byte[] formatExtra, byte[] data, int length = 0, byte[]? extra = null)
+    internal static byte[] CreateWave(short kind, short channels, int rate, short blockSize, short bits, byte[] formatExtra, byte[] data, int length = 0, byte[]? extra = null)
     {
         byte[] format = [.. Bytes(kind, channels), .. BitConverter.GetBytes(rate), .. BitConverter.GetBytes(rate * blockSize), .. Bytes(blockSize, bits), .. formatExtra];
         byte[] body = [.. extra ?? [], .. Chunk("fmt ", format), .. length > 0 ? Chunk("fact", BitConverter.GetBytes(length)) : [], .. Chunk("data", data)];

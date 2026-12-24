@@ -82,7 +82,20 @@ public sealed class CoreSession : INotifyPropertyChanged
         }
     }
 
-    /// <summary>Czy animacje grają razem ze swoimi dźwiękami.</summary>
+    /// <summary>Czy sceny i mapy grają razem ze swoją muzyką.</summary>
+    public bool SceneMusic
+    {
+        get => _settings.SceneMusic;
+        set
+        {
+            if (value == _settings.SceneMusic)
+                return;
+            SaveSettings(_settings with { SceneMusic = value });
+            PropertyChanged?.Invoke(this, new(nameof(SceneMusic)));
+        }
+    }
+
+    /// <summary>Czy animacje i sceny grają razem ze swoimi dźwiękami.</summary>
     public bool AnimationSounds
     {
         get => _settings.AnimationSounds;

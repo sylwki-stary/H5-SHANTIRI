@@ -51,6 +51,9 @@ public interface IResourceLibrary
     /// <exception cref="InvalidDataException">Pliku dźwięku nie ma w grze, jest uszkodzony albo ma format, którego program nie zna.</exception>
     GameSound? ReadSound(ResourceFile file, ResourceObject? source);
 
+    /// <summary>Czyta dźwięki sceny, razem z dźwiękami animacji jej modeli. Czego nie da się odczytać, trafia do problemów. Wołaj poza wątkiem okna.</summary>
+    SceneSounds ReadSceneSounds(SceneContent scene);
+
     /// <summary>Plik DDS, który widać na obiekcie: na teksturze albo na czymś z polem Texture, na przykład na materiale.</summary>
     ResourceFile? FindTexture(ResourceObject source);
 

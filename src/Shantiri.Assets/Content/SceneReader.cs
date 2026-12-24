@@ -26,7 +26,7 @@ internal sealed class SceneReader(ResourceLibrary library)
     public static bool IsScene(ResourceObject source) => source.Type == "ArenaDesc";
 
     /// <summary>Modele, światła i kamera. Lista części jest pusta, bo wszystko jest w scenie.</summary>
-    public ModelContent Read(ResourceObject source, string name)
+    public ModelContent Read(ResourceObject source, ResourceFile file)
     {
         var lightmaps = ReadLightmaps(source);
         var models = new ModelReader(library);
@@ -50,8 +50,11 @@ internal sealed class SceneReader(ResourceLibrary library)
             (min, max) = (Vector3.Min(min, actor.Model.Min), Vector3.Max(max, actor.Model.Max));
         if (actors.Count == 0)
             (min, max) = (new(-1), new(1));
-        var scene = new SceneContent(actors, ReadLights(source), ReadCamera(source.Find("initialCamPos")), ReadLight(source));
-        return new(name, [], min, max, [.. _problems, .. modelProblems]) { Scene = scene };
+        var scene = new SceneContent(actors, ReadLights(source), ReadCamera(source.Find("initialCamPos")), ReadLight(source))
+        {
+            Sounds = FindSounds(source, file),
+        };
+        return new(file.Name, [], min, max, [.. _problems, .. modelProblems]) { Scene = scene };
     }
 
     /// <summary>Efekty sceny i przejazd kamery.</summary>
@@ -80,10 +83,8 @@ internal sealed class SceneReader(ResourceLibrary library)
     private IReadOnlyList<(ResourceField Effect, Matrix4x4 Place)> FindEffects(ResourceObject source)
     {
         var chosen = source.Find(LookVariants.BuildingLevel);
-        var places = new Dictionary<string, Matrix4x4>();
         ResourceObject[] objects = [.. ReadObjects(source)];
-        foreach (var item in objects.Where(item => item.Type == "ArenaLocObject"))
-            places[item.Text("Name")] = ReadPlace(item.Text("placement"));
+        var places = FindPlaces(objects);
         return
         [
             .. Find(source.Items("effects")),
@@ -97,6 +98,51 @@ internal sealed class SceneReader(ResourceLibrary library)
             where effect is not null && IsSet(effect)
             // Bez miejsca o tej nazwie efekt zostaje na początku układu sceny.
             select (effect, places.GetValueOrDefault(Part(item, "Locator")?.Text ?? "", Matrix4x4.Identity));
+    }
+
+    private static Dictionary<string, Matrix4x4> FindPlaces(IEnumerable<ResourceObject> objects)
+    {
+        var places = new Dictionary<string, Matrix4x4>();
+        foreach (var item in objects.Where(item => item.Type == "ArenaLocObject"))
+            places[item.Text("Name")] = ReadPlace(item.Text("placement"));
+        return places;
+    }
+
+    // Dźwięk bez miejsca o tej nazwie gra pomija, inaczej niż efekt. H5-Render: docs/pseudocode/town-scene.md §2, VA 00A85F20
+    private SceneSoundLinks FindSounds(ResourceObject source, ResourceFile file)
+    {
+        var (background, track) = FindBackground(source, file);
+        var sounds = source.Items("sounds");
+        var places = sounds.Count == 0 ? [] : FindPlaces(ReadObjects(source));
+        return new(IsSet(background) ? [background!] : [], IsSet(track) ? [track!] : [],
+        [
+            .. from item in sounds
+               let sound = Part(item, "SoundEffect")
+               where IsSet(sound) && places.ContainsKey(Part(item, "Locator")?.Text ?? "")
+               select new PlacedSoundLink(sound, places[Part(item, "Locator")!.Text].Translation, IsAlwaysPlaced: false),
+        ]);
+    }
+
+    /// <summary>Tło i muzyka. Miasto bierze je z tabeli ras, menu ma utwór o stałej nazwie, a arena tło ze swojego pliku.</summary>
+    // H5-Render: docs/pseudocode/sound-code.md §8, VA 0081B450 i 0081D320 (miasto), 0081B570 (arena); docs/pseudocode/menu-main-code.md, VA 006931A0
+    // Założenie: scena menu to plik MainMenu, bo gra wskazuje go w kodzie, a badania nie podają ścieżki.
+    // Muzyka areny zależy od ras obu stron, których tu nie ma, więc arena gra tylko utwór ze swojego pliku, o ile go ma.
+    private (ResourceField? Background, ResourceField? Track) FindBackground(ResourceObject source, ResourceFile file)
+    {
+        var isMenu = file.Name.StartsWith("MainMenu.", StringComparison.OrdinalIgnoreCase);
+        // Do spisu powiązań miasto jest dla programu zwykłą sceną. Potem widok otwiera się jeszcze raz.
+        var town = library.GetUsers(file).Where(user => user.ObjectType == "AdvMapTownShared")
+            .Select(user => TryRead(() => library.ReadObject(user))?.Text("Type")).FirstOrDefault(type => type is not null);
+        if ((isMenu || town is not null) && library.Files.FirstOrDefault(item => item.Name.Equals("UIGameRoot.(UIGameRoot).xdb", StringComparison.OrdinalIgnoreCase)) is { } rootFile
+            && TryRead(() => library.ReadObject(rootFile)) is { } root)
+        {
+            if (isMenu)
+                return (null, root.Items("musics").FirstOrDefault(item => Part(item, "ID")?.Text == "MAIN_MENU_MUSIC_ID") is { } menu ? Part(menu, "Music") : null);
+            var race = TryRead(() => library.ReadObject(root.Find("TableRaceMusic")))?.Items("objects").FirstOrDefault(row => Part(row, "race")?.Text == town);
+            if (race is not null && Part(race, "musicInfo") is { } info)
+                return (Part(info, "TownAmbientSoundSet"), Part(info, "TownMusic"));
+        }
+        return (source.Find("AmbientSound"), source.Find("Music"));
     }
 
     private IEnumerable<ResourceObject> ReadObjects(ResourceObject source)

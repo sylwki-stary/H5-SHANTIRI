@@ -24,10 +24,11 @@ Kolejność ustalił właściciel 23 grudnia 2026. Każdy etap zaczyna się na j
 | 6f. Obrysy i tura ducha | obrys bohaterów w kolorze gracza i obiektów, z którymi można coś zrobić, oraz barwy tury ducha | oba widoki włącza się w menu „Widok” pod podglądem |
 | 7. Test na pełnej grze | `CHECK_GAME.cmd` otwiera każdy plik gry, rysuje każdy model i animację i zapisuje raport | raport z pełnej gry właściciela nie ma błędów programu ani nieodczytanych plików, a wyjątki są opisane |
 | 8. Dźwięki | odczyt WAV i OGG, odsłuch w przeglądarce i w widoku Obiekt, muzyka z folderu gry, dźwięk razem z animacją | dźwięk z gry słychać w podglądzie, a animacja gra ze swoim dźwiękiem |
+| 8b. Dźwięki scen i map | tło i muzyka menu, miast, aren i terenów mapy, dźwięki obiektów zależne od miejsca kamery | tło zmienia się razem z terenem pod kamerą, a obiekt słychać z jego strony |
 
 24 grudnia 2026 właściciel przesunął etapy 6a i 6b przed 5b.
 
-Podgląd nie pokazuje jeszcze: dźwięków tła całych scen i map, mgły wojny, śladów za bohaterem i przezroczystości obiektów, które zasłaniają widok. To części rozgrywki, a nie wyglądu plików. Pola `ColorTexture` mgły badania nie opisują.
+Podgląd nie pokazuje jeszcze: mgły wojny, śladów za bohaterem i przezroczystości obiektów, które zasłaniają widok. To części rozgrywki, a nie wyglądu plików. Pola `ColorTexture` mgły badania nie opisują.
 
 ## Ustalenia
 

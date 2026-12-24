@@ -11,6 +11,7 @@ public sealed record AppSettings
     // H5-Render: docs/pseudocode/sound.md §6
     public float SoundVolume { get; init; } = 0.75f;
     public bool AnimationSounds { get; init; } = true;
+    public bool SceneMusic { get; init; } = true;
 }
 
 /// <summary>Zapisuje ustawienia w pliku settings.json w katalogu danych programu.</summary>

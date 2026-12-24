@@ -82,6 +82,9 @@ public sealed class ModelViewport : FrameworkElement
     /// <summary>Dlaczego nie udało się narysować modelu. Puste, gdy wszystko działa.</summary>
     public string Problem => (string)GetValue(ProblemProperty);
 
+    /// <summary>Kamera, z której widać teraz scenę.</summary>
+    public SceneCamera Camera => FindCamera();
+
     /// <summary>Czy widać narysowany model.</summary>
     public bool HasImage => _image is not null;
 

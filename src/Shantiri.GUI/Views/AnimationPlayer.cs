@@ -44,11 +44,19 @@ internal sealed class AnimationPlayer : INotifyPropertyChanged
     public AnimationPlayer(CoreSession session)
     {
         _session = session;
+        Scene = new(session);
+        Scene.PropertyChanged += (_, _) =>
+        {
+            PropertyChanged?.Invoke(this, new(nameof(HasSound)));
+            PropertyChanged?.Invoke(this, new(nameof(HasMusic)));
+            PropertyChanged?.Invoke(this, new(nameof(HasVolume)));
+        };
         session.PropertyChanged += (_, e) =>
         {
             // Oba widoki z animacją mają wspólne ustawienia dźwięku.
-            if (e.PropertyName is not (nameof(CoreSession.AnimationSounds) or nameof(CoreSession.SoundVolume)))
+            if (e.PropertyName is not (nameof(CoreSession.AnimationSounds) or nameof(CoreSession.SoundVolume) or nameof(CoreSession.SceneMusic)))
                 return;
+            PropertyChanged?.Invoke(this, new(nameof(PlaysMusic)));
             PropertyChanged?.Invoke(this, new(nameof(PlaysSound)));
             PropertyChanged?.Invoke(this, new(nameof(Volume)));
             if (e.PropertyName == nameof(CoreSession.AnimationSounds))
@@ -99,8 +107,19 @@ internal sealed class AnimationPlayer : INotifyPropertyChanged
     /// <summary>Czy scena ma kamerę nagraną w grze.</summary>
     public bool HasFlight => _content?.Flight is not null;
 
-    /// <summary>Czy wybrana animacja ma dźwięk.</summary>
-    public bool HasSound => _content?.Sound is not null;
+    /// <summary>Tło, muzyka i dźwięki obiektów, gdy modelem jest scena.</summary>
+    public SceneSoundtrack Scene { get; }
+
+    /// <summary>Czy wybrana animacja albo scena ma dźwięk.</summary>
+    public bool HasSound => _content?.Sound is not null || CanPlay && Scene.HasSounds;
+    public bool HasMusic => CanPlay && Scene.HasMusic;
+    public bool HasVolume => HasSound || HasMusic;
+
+    public bool PlaysMusic
+    {
+        get => _session.SceneMusic;
+        set => _session.SceneMusic = value;
+    }
 
     public bool PlaysSound
     {
@@ -188,6 +207,7 @@ internal sealed class AnimationPlayer : INotifyPropertyChanged
     public void Show(IResourceLibrary? library, ModelContent? model, IReadOnlyList<ModelAnimation> animations, AnimationChoice? wanted)
     {
         (_library, _model) = (library, model);
+        Scene.Show(library, model?.Scene);
         Choices = animations.Count == 0 ? [] : 
         [
             .. model is { Parts.Count: 0 } ? [] : (AnimationChoice[])[None], // Efekt otwarty osobno poza swoim przebiegiem nie ma czego pokazać.
@@ -291,6 +311,8 @@ internal sealed class AnimationPlayer : INotifyPropertyChanged
     {
         _voice?.Stop();
         _voice = null;
+        if (!IsPlaying || !IsVisible || IsHeld)
+            Scene.Pause();
         if (IsPlaying && IsVisible && !IsHeld && PlaysSound && _content is { Sound: { } sound } content
             && sound.FindPlace(content.SpeedFactor > 0 ? _clock.Time / content.SpeedFactor : 0) is { } place)
             _voice = _session.Sounds?.Play(sound, place, Volume, Speed.Value, sound.IsLooped);
@@ -330,6 +352,7 @@ internal sealed class AnimationPlayer : INotifyPropertyChanged
         if (!_clock.Advance((float)elapsed.TotalSeconds))
         {
             SetPlaying(false);
+            Scene.Pause();
             // Zapętlony dźwięk kończy się z animacją, a zwykły gra do swojego końca.
             if (_content?.Sound is { IsLooped: true })
                 StartSound();
@@ -341,6 +364,8 @@ internal sealed class AnimationPlayer : INotifyPropertyChanged
 
     private void ShowTime()
     {
+        if (IsPlaying && IsVisible && !IsHeld)
+            Scene.Update(_clock.Repeats * _clock.Duration + _clock.Time, Speed.Value);
         Pose = _content is { } content && _model is { } model ? _session.Animator?.GetPose(model, content, _clock.Time, _clock.Repeats * _clock.Duration) : null;
         PropertyChanged?.Invoke(this, new(nameof(Pose)));
         PropertyChanged?.Invoke(this, new(nameof(Time)));
