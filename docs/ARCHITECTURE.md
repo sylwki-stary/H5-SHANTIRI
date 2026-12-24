@@ -115,7 +115,10 @@ Mniejsze tematy są folderami w module, na przykład `Render/Lighting`, a nie os
 - **Muzyka** leży w folderze gry poza archiwami, więc nie ma jej w spisie plików. Program czyta ją tylko przez obiekt `Music` i tylko z folderu gry.
 - **Odtwarzanie.** `SoundMixer` miesza dźwięki, a `SoundPlayer` oddaje wynik Windows przez `winmm.dll`. Urządzenie jest otwarte tylko wtedy, gdy coś gra. Komputer bez głośników dostaje komunikat, a reszta programu działa.
 - **Dźwięk animacji** pilnuje `AnimationPlayer`. Po pauzie i przewinięciu dźwięk rusza od miejsca, w którym jest animacja, według reguły spóźnienia z gry. Prędkość podglądu zmienia też wysokość dźwięku.
-- **Czego nie słychać.** Program nie losuje głośności i wysokości, nie ścisza dźwięku z odległością i nie gra tła scen, map i zestawów `AmbientSoundSet`. Dźwięk z zestawu da się odsłuchać po zaznaczeniu go w drzewie.
+- **Dźwięki sceny i mapy** mają dwa etapy. `SceneReader` i `MapSounds` zapisują w `SceneContent.Sounds` same odnośniki, a `ReadSceneSounds` czyta próbki osobno, więc obraz na nie nie czeka. Kontrakt jest w `Core/SceneSounds.cs`.
+- **`SceneVoice`** z `Render` gra tło, muzykę i dźwięki obiektów według zegara sceny i kamery. Teren mapy wybiera tło i utwór przez `SoundGrid`. Podgląd łączy z tym `SceneSoundtrack` w `GUI`.
+- **Skąd bierze się tło.** Miasto ma je w tabeli ras z `UIGameRoot`, arena w swoim pliku, a mapa w kafelkach terenu. Menu główne ma w grze samą muzykę.
+- **Czego nie słychać.** Program nie losuje głośności i wysokości. Muzyki walki na arenie nie ma, bo gra wybiera ją według ras obu stron. Zestaw `AmbientSoundSet` otwarty osobno nie gra jako całość, ale każdy jego dźwięk da się odsłuchać po zaznaczeniu go w drzewie.
 
 ## Sceny
 

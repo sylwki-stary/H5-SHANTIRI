@@ -140,12 +140,12 @@ internal sealed class AnimationReader(ResourceLibrary library)
         {
             if (library.ReadObject(field) is { } source)
                 return new SoundReader(library).Read(field.Link?.File ?? source.ContentFile!, source);
-            problems.Add($"Gra nie ma dźwięku tej animacji: {name}");
+            problems.Add($"Gra nie ma dźwięku: {name}");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             // Bez dźwięku animacja dalej się nadaje do pokazania.
-            problems.Add(e.Message.StartsWith("Gra nie ma", StringComparison.Ordinal) ? $"Gra nie ma dźwięku tej animacji: {name}" : $"Nie odczytano dźwięku {name}. {e.Message}");
+            problems.Add(e.Message.StartsWith("Gra nie ma", StringComparison.Ordinal) ? $"Gra nie ma dźwięku: {name}" : $"Nie odczytano dźwięku {name}. {e.Message}");
         }
         return null;
     }

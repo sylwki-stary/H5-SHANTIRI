@@ -16,6 +16,7 @@ public partial class ObjectView : UserControl, IResourceView
         DataContextChanged += (_, _) =>
         {
             Editor.DataContext = new ObjectModel((CoreSession)DataContext);
+            Model.Player.Scene.FindCamera = () => Viewport.Camera;
             Model.Player.IsVisible = IsVisible;
         };
         IsVisibleChanged += (_, _) =>

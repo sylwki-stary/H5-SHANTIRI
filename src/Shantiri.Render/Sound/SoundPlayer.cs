@@ -32,6 +32,8 @@ public sealed class SoundPlayer : ISoundPlayer, IDisposable
         }
     }
 
+    public ISceneVoice Play(SceneSounds sounds) => new SceneVoice(this, sounds, Random.Shared);
+
     public void Dispose()
     {
         _isDisposed = true;

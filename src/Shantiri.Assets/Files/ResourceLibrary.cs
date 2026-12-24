@@ -138,7 +138,7 @@ internal sealed class ResourceLibrary : IResourceLibrary
         if (EffectReader.HasStage(source))
             return new EffectReader(this).ReadStage(source, file.Name);
         if (SceneReader.IsScene(source))
-            return new SceneReader(this).Read(source, file.Name);
+            return new SceneReader(this).Read(source, file);
         if (MapReader.IsMap(source))
             return new MapReader(this).Read(source, file.Name, underground);
         if (ObjectLook.Find(this, source) is { } look)
@@ -219,6 +219,8 @@ internal sealed class ResourceLibrary : IResourceLibrary
     }
 
     public GameSound? ReadSound(ResourceFile file, ResourceObject? source) => new SoundReader(this).Read(file, source);
+
+    public SceneSounds ReadSceneSounds(SceneContent scene) => new SceneSoundReader(this).Read(scene);
 
     public ResourceFile? FindTexture(ResourceObject source)
     {

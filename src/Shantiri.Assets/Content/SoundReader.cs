@@ -32,7 +32,10 @@ internal sealed class SoundReader(ResourceLibrary library)
     {
         if (source.ContentFile is not { } file)
             throw new InvalidDataException("Gra nie ma pliku tego dźwięku.");
-        var sound = new GameSound(file.Path, library.Read(file, Read), source.Flag("Loop"), Math.Clamp(source.Number("VolumeBase", 1), 0, 1));
+        var sound = new GameSound(file.Path, library.Read(file, Read), source.Flag("Loop"), Math.Clamp(source.Number("VolumeBase", 1), 0, 1))
+        {
+            IsPlaced = source.Flag("Is3D"), MinDistance = source.Number("MinDistance"), MaxDistance = source.Number("MaxDistance"),
+        };
         // H5-Render: docs/pseudocode/sound-code.md §2, VA 00B26780: gra podaje FMOD te pola zamienione miejscami.
         // Założenie: granic, które nie wyznaczają odcinka w dźwięku, FMOD nie przyjmuje i powtarza całość.
         var (start, end) = (source.Number("EndingSamples"), source.Number("StartSamples"));

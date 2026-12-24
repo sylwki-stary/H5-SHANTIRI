@@ -196,16 +196,21 @@
                   <ComboBox ItemsSource="{Binding Source={x:Static views:SpeedChoice.All}}" SelectedItem="{Binding Speed}" Width="88"
                             AutomationProperties.Name="Prędkość" />
                 </StackPanel>
-                <DockPanel Margin="0,8,0,0" Visibility="{Binding HasSound, Converter={StaticResource ShowWhen}}">
+                <DockPanel Margin="0,8,0,0" Visibility="{Binding HasVolume, Converter={StaticResource ShowWhen}}">
                   <CheckBox Content="Dźwięk" IsChecked="{Binding PlaysSound}" VerticalAlignment="Center" Margin="0,0,20,0"
-                            ToolTip="Dźwięk, który gra zaczyna razem z tą animacją" />
+                            Visibility="{Binding HasSound, Converter={StaticResource ShowWhen}}"
+                            ToolTip="Dźwięk animacji, a dla sceny i mapy także tło i dźwięki obiektów" />
+                  <CheckBox Content="Muzyka" IsChecked="{Binding PlaysMusic}" VerticalAlignment="Center" Margin="0,0,20,0"
+                            Visibility="{Binding HasMusic, Converter={StaticResource ShowWhen}}"
+                            ToolTip="Utwór, który gra w tej scenie. Na mapie wybiera go teren na środku podglądu." />
                   <Slider Maximum="1" Value="{Binding Volume}" TickFrequency="0.05" IsSnapToTickEnabled="True" SmallChange="0.05" LargeChange="0.1"
-                          IsMoveToPointEnabled="True" Width="110" HorizontalAlignment="Left" IsEnabled="{Binding PlaysSound}" AutomationProperties.Name="Głośność"
+                          IsMoveToPointEnabled="True" Width="110" HorizontalAlignment="Left" AutomationProperties.Name="Głośność"
                           ToolTip="Głośność wszystkich dźwięków w programie" />
                 </DockPanel>
                 <Button Content="Odtwórz cały efekt" HorizontalAlignment="Left" Margin="0,8,0,0" Click="OpenEffect" ToolTip="{Binding Effect}"
                         Visibility="{Binding HasEffect, Converter={StaticResource ShowWhen}}" />
                 <TextBlock Text="{Binding Problem}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="0,8,0,0" />
+                <TextBlock Text="{Binding Scene.Problem}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="0,8,0,0" />
                 <TextBlock Text="{Binding Facts}" Style="{StaticResource OptionalText}" Margin="0,8,0,0" />
               </StackPanel>
             </ScrollViewer>
