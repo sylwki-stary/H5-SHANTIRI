@@ -101,12 +101,13 @@
                             ToolTip="Podgląd zajmuje miejsce pozostałych paneli. Tak samo działa klawisz F11, a Esc wraca do paneli." />
               <CheckBox DockPanel.Dock="Right" Content="Ostrzejsze tekstury" IsChecked="{Binding SharpTextures}" VerticalAlignment="Center" Margin="12,0"
                         ToolTip="Tekstury widziane pod kątem, na przykład grunt w oddali, się nie rozmywają. Gra ma to domyślnie wyłączone." />
-              <TextBlock Text="Lewy przycisk obraca, prawy przesuwa, kółko zbliża." TextWrapping="Wrap" VerticalAlignment="Center"
-                         Style="{DynamicResource Caption}" />
+              <!-- W niskim oknie każdy wiersz pod podglądem odbiera mu miejsce, więc podpowiedź się nie łamie. -->
+              <TextBlock Text="Lewy przycisk obraca, prawy przesuwa, kółko zbliża." TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                         Style="{DynamicResource Caption}" ToolTip="Lewy przycisk obraca, prawy przesuwa, kółko zbliża." />
             </DockPanel>
             <TextBlock DockPanel.Dock="Bottom" Text="{Binding Lighting.Problem}" Style="{StaticResource OptionalText}"
                        Foreground="{DynamicResource WarningText}" Margin="0,8,0,0" />
-            <ScrollViewer DockPanel.Dock="Bottom" MaxHeight="88" VerticalScrollBarVisibility="Auto">
+            <ScrollViewer DockPanel.Dock="Bottom" MaxHeight="52" VerticalScrollBarVisibility="Auto">
               <TextBlock Text="{Binding ModelProblems}" Style="{StaticResource OptionalText}"
                          Foreground="{DynamicResource WarningText}" Margin="0,8,0,0" />
             </ScrollViewer>
