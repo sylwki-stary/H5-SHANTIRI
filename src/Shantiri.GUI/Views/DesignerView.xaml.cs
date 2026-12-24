@@ -34,6 +34,8 @@ public partial class DesignerView : UserControl, IResourceView
 
     private void Undo(object sender, RoutedEventArgs e) => Model.Undo();
 
+    private void Save(object sender, RoutedEventArgs e) => Model.Save();
+
     private void MergeMarked(object sender, RoutedEventArgs e) => Model.MergeMarked();
 
     private void MergeConflict(object sender, RoutedEventArgs e) => Model.MergeClip(DataOf<ProblemRow>(sender).Conflict!.Value);

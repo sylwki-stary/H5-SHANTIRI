@@ -1,6 +1,7 @@
 using Shantiri.Assets.Content;
 using Shantiri.Assets.Maps;
 using Shantiri.Assets.Database;
+using Shantiri.Assets.Mods;
 using Shantiri.Core;
 
 namespace Shantiri.Assets.Files;
@@ -141,6 +142,17 @@ internal sealed class ResourceLibrary : IResourceLibrary
     public EffectBlocks? ReadEffect(ResourceObject source, string name) => new EffectReader(this).ReadBlocks(source, name);
 
     public SceneLight ReadLight(ResourceFile file) => LightReader.Read(this, file.Name, ReadObject(file));
+
+    public ModSummary SaveMod(string path, ResourceFile file, IReadOnlyList<ClipEffect> effects)
+    {
+        var copier = new ObjectCopier(this, effects);
+        copier.Copy(file);
+        ModArchive.Save(path, copier.Files, this);
+        string[] files = [.. copier.Files.Keys.Order(StringComparer.OrdinalIgnoreCase)];
+        return new([.. files.Where(name => !ObjectCopier.IsCopy(name))], [.. files.Where(ObjectCopier.IsCopy)],
+            [.. copier.Sources.Where(source => source.Kind == ResourceSourceKind.Extra && !source.Path.Equals(path, StringComparison.OrdinalIgnoreCase))
+                .Select(source => source.Name).Distinct()]);
+    }
 
     public ResourceContent? ReadContent(ResourceFile file, int textureSize)
     {

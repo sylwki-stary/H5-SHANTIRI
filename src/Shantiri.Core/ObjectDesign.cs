@@ -39,6 +39,10 @@ public sealed record EffectBlocks(string Name, IReadOnlyList<EffectPart> Parts, 
 /// <param name="Clip">Klucz animacji, do której należy efekt.</param>
 public sealed record DesignEffect(int Id, string Name, string Clip, IReadOnlyList<EffectPart> Parts);
 
+/// <summary>Nowy efekt animacji, do zapisania w modzie.</summary>
+/// <param name="Parts">Klocki efektu. Bez nich animacja traci efekt.</param>
+public sealed record ClipEffect(ModelAnimation Clip, IReadOnlyList<EffectPart> Parts);
+
 /// <param name="Effect">Efekt, którego dotyczy problem.</param>
 /// <param name="IsBlocking">Gra nie przyjmie takiego obiektu, więc trzeba to poprawić przed zapisem.</param>
 /// <param name="IsConflict">Kilka efektów ma tę samą animację. Rozwiązuje to ich połączenie.</param>
@@ -136,6 +140,12 @@ public sealed record ObjectDesign(IReadOnlyList<ModelAnimation> Clips, IReadOnly
             }
         return problems;
     }
+
+    /// <summary>Animacje, których efekt różni się od pierwotnego. Zapis zmienia tylko je.</summary>
+    public IReadOnlyList<ClipEffect> FindChanges(ObjectDesign original) =>
+    [
+        .. Clips.Select(clip => new ClipEffect(clip, GetParts(clip.Key))).Where(effect => !effect.Parts.SequenceEqual(original.GetParts(effect.Clip.Key))),
+    ];
 
     public ModelAnimation? FindClip(string key) => Clips.FirstOrDefault(clip => IsSame(clip.Key, key));
 

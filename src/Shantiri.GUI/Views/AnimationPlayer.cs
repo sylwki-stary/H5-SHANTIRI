@@ -152,6 +152,8 @@ internal sealed class AnimationPlayer(IAnimator? animator) : INotifyPropertyChan
             : "Nie znaleziono animacji tego obiektu ani postaci lub efektu, które go poruszają.";
         Selected = Choices.FirstOrDefault(choice => wanted is not null && (choice.Name, choice.Source) == (wanted.Name, wanted.Source)) ?? Choices.FirstOrDefault() ?? None;
         Load(Selected);
+        // Pole wyboru, które dostało nową listę, zgubiło zaznaczenie.
+        PropertyChanged?.Invoke(this, new(nameof(Selected)));
     }
 
     /// <summary>Zaznacza animację z tego pliku, jeśli jest na liście.</summary>

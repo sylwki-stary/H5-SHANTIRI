@@ -20,6 +20,15 @@ internal sealed class XmlNode
     public string Text { get; private set; } = "";
     public string? Href { get; private set; }
     public string? Id { get; private set; }
+    /// <summary>Miejsce elementu w tekście: od znaku &lt; do znaku za zamknięciem.</summary>
+    public (int Start, int End) Span { get; private set; }
+
+    /// <summary>Początek znacznika zamykającego albo -1, gdy element jest zapisany jednym znacznikiem.</summary>
+    public int CloseStart { get; private set; } = -1;
+
+    /// <summary>Początek wartości atrybutu href w tekście.</summary>
+    public int HrefStart { get; private set; }
+
     public IReadOnlyList<XmlNode> Children => _children ?? (IReadOnlyList<XmlNode>)[];
 
     /// <summary>Korzeń dokumentu. Dla pustego pliku ma pustą nazwę.</summary>
@@ -59,6 +68,7 @@ internal sealed class XmlNode
             if (depth > MaxDepth)
                 throw new InvalidDataException("Plik XDB ma zbyt wiele zagnieżdżonych poziomów.");
             SkipMarkup();
+            var start = _at - 1;
             SkipSpaces();
             node.Name = ReadName();
             ReadAttributes(node);
@@ -66,6 +76,7 @@ internal sealed class XmlNode
             _at += isClosed ? 2 : 1;
             if (!isClosed)
                 ReadContent(node, depth);
+            node.Span = (start, Math.Min(_at, text.Length));
         }
 
         private void ReadContent(XmlNode node, int depth)
@@ -83,6 +94,7 @@ internal sealed class XmlNode
                 _at++;
                 if (Current == '/')
                 {
+                    node.CloseStart = _at - 1;
                     SkipTo('>'); // nazwa zamknięcia nie jest sprawdzana
                     return;
                 }
@@ -117,7 +129,7 @@ internal sealed class XmlNode
                 SkipTo('"');
                 var value = text[start..Math.Max(start, _at - 1)];
                 if (name == "href")
-                    node.Href = value;
+                    (node.Href, node.HrefStart) = (value, start);
                 else if (name == "id")
                     node.Id = value;
             }

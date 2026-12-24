@@ -84,83 +84,116 @@
 
     <HeaderedContentControl Grid.Column="2" Header="Budowa obiektu" Style="{DynamicResource Panel}"
                             Background="{DynamicResource WindowBackground}">
-      <Grid>
-        <StackPanel Visibility="{Binding IsEmpty, Converter={StaticResource ShowWhen}}">
-          <TextBlock Text="{Binding EmptyText}" Style="{DynamicResource Secondary}" />
-          <Button Content="Przejdź do zasobów" HorizontalAlignment="Left" Margin="0,12,0,0" Click="OpenAssets" />
-        </StackPanel>
-        <DockPanel Visibility="{Binding IsReady, Converter={StaticResource ShowWhen}}">
-          <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-            <Button DockPanel.Dock="Right" Content="Połącz zaznaczone" Click="MergeMarked" IsEnabled="{Binding CanMerge}" Margin="8,0,0,0"
-                    ToolTip="Zbiera klocki zaznaczonych efektów w pierwszym z nich" />
-            <Button DockPanel.Dock="Right" Content="Cofnij" Click="Undo" IsEnabled="{Binding CanUndo}" Margin="8,0,0,0" />
-            <StackPanel>
-              <TextBlock Text="{Binding Title}" Style="{DynamicResource Strong}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" />
-              <TextBlock Text="kopia robocza" Style="{DynamicResource Caption}" />
+      <DockPanel>
+        <ScrollViewer DockPanel.Dock="Bottom" MaxHeight="150" VerticalScrollBarVisibility="Auto" Focusable="False">
+          <TextBlock Text="{Binding SaveResult}" Margin="0,8,0,0">
+            <TextBlock.Style>
+              <Style TargetType="TextBlock" BasedOn="{StaticResource OptionalText}">
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding SaveFailed}" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource ErrorText}" />
+                  </DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </TextBlock.Style>
+          </TextBlock>
+        </ScrollViewer>
+        <Grid>
+          <StackPanel Visibility="{Binding IsEmpty, Converter={StaticResource ShowWhen}}">
+            <TextBlock Text="{Binding EmptyText}" Style="{DynamicResource Secondary}" />
+            <Button Content="Przejdź do zasobów" HorizontalAlignment="Left" Margin="0,12,0,0" Click="OpenAssets" />
+          </StackPanel>
+          <DockPanel Visibility="{Binding IsReady, Converter={StaticResource ShowWhen}}">
+            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+              <Button DockPanel.Dock="Right" Content="Połącz zaznaczone" Click="MergeMarked" IsEnabled="{Binding CanMerge}" Margin="8,0,0,0"
+                      ToolTip="Zbiera klocki zaznaczonych efektów w pierwszym z nich" />
+              <Button DockPanel.Dock="Right" Content="Cofnij" Click="Undo" IsEnabled="{Binding CanUndo}" Margin="8,0,0,0" />
+              <StackPanel>
+                <TextBlock Text="{Binding Title}" Style="{DynamicResource Strong}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" />
+                <TextBlock Text="kopia robocza" Style="{DynamicResource Caption}" />
+              </StackPanel>
+            </DockPanel>
+            <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+              <TextBlock Text="{Binding SaveHint}" Style="{StaticResource OptionalText}" Margin="0,0,0,8" />
+              <TextBlock Text="Nazwa moda" Style="{DynamicResource Caption}" Margin="0,0,0,2" />
+              <DockPanel>
+                <Button DockPanel.Dock="Right" Content="Zapisz do moda" Click="Save" IsEnabled="{Binding CanSave}" Margin="8,0,0,0"
+                        ToolTip="Zapisuje obiekt w katalogu UserMODs gry. Pliki gry pozostają bez zmian." />
+                <TextBox Text="{Binding ModName, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Nazwa moda" />
+              </DockPanel>
             </StackPanel>
-          </DockPanel>
-          <TextBlock DockPanel.Dock="Bottom" Style="{DynamicResource Secondary}" TextWrapping="Wrap" Margin="0,8,0,0"
-                     Text="Pliki gry pozostają bez zmian. Zapisu do moda jeszcze nie ma, więc złożony obiekt znika po zamknięciu programu." />
-          <ScrollViewer DockPanel.Dock="Top" MaxHeight="150" VerticalScrollBarVisibility="Auto" Focusable="False">
-            <ItemsControl ItemsSource="{Binding Problems}" Focusable="False">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate>
-                  <DockPanel Margin="0,0,0,8">
-                    <Button DockPanel.Dock="Right" Content="Połącz w jeden" Click="MergeConflict" VerticalAlignment="Top" Margin="8,0,0,0"
-                            Visibility="{Binding CanMerge, Converter={StaticResource ShowWhen}}" />
-                    <TextBlock Text="{Binding Text}" TextWrapping="Wrap" Foreground="{DynamicResource WarningText}" VerticalAlignment="Center" />
-                  </DockPanel>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </ScrollViewer>
-          <Grid>
-            <TextBlock Text="Obiekt nie ma efektów. Dodaj pierwszy z listy po lewej. Trafi do animacji, którą widać w podglądzie."
-                       Style="{DynamicResource Secondary}" Visibility="{Binding HasNoEffects, Converter={StaticResource ShowWhen}}" />
-            <TreeView x:Name="Tree" ItemsSource="{Binding Effects}" SelectedItemChanged="SelectNode" AutomationProperties.Name="Efekty obiektu">
-              <TreeView.ItemContainerStyle>
-                <Style TargetType="TreeViewItem" BasedOn="{StaticResource {x:Type TreeViewItem}}">
-                  <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
-                  <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}" />
-                  <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
-                </Style>
-              </TreeView.ItemContainerStyle>
-              <TreeView.Resources>
-                <HierarchicalDataTemplate DataType="{x:Type views:EffectNode}" ItemsSource="{Binding Parts}">
-                  <StackPanel Margin="0,4">
-                    <DockPanel>
-                      <TextBlock DockPanel.Dock="Right" Text="{Binding PartsText}" Style="{DynamicResource Caption}" VerticalAlignment="Center" Margin="8,0,4,0" />
-                      <CheckBox IsChecked="{Binding IsMarked}" VerticalAlignment="Center" Margin="0,0,8,0" ToolTip="Zaznacz do połączenia"
-                                AutomationProperties.Name="Zaznacz do połączenia" />
-                      <TextBlock Text="{Binding Name}" Style="{DynamicResource Strong}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" />
+            <ScrollViewer DockPanel.Dock="Top" MaxHeight="150" VerticalScrollBarVisibility="Auto" Focusable="False">
+              <ItemsControl ItemsSource="{Binding Problems}" Focusable="False">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <DockPanel Margin="0,0,0,8">
+                      <Button DockPanel.Dock="Right" Content="Połącz w jeden" Click="MergeConflict" VerticalAlignment="Top" Margin="8,0,0,0"
+                              Visibility="{Binding CanMerge, Converter={StaticResource ShowWhen}}" />
+                      <TextBlock Text="{Binding Text}" TextWrapping="Wrap" VerticalAlignment="Center">
+                        <TextBlock.Style>
+                          <Style TargetType="TextBlock">
+                            <Setter Property="Foreground" Value="{DynamicResource WarningText}" />
+                            <Style.Triggers>
+                              <DataTrigger Binding="{Binding IsBlocking}" Value="True">
+                                <Setter Property="Foreground" Value="{DynamicResource ErrorText}" />
+                              </DataTrigger>
+                            </Style.Triggers>
+                          </Style>
+                        </TextBlock.Style>
+                      </TextBlock>
                     </DockPanel>
-                    <WrapPanel Margin="0,4,0,0">
-                      <ComboBox ItemsSource="{Binding Clips}" SelectedItem="{Binding Clip}" Width="180" Margin="0,0,8,4"
-                                ToolTip="Animacja, z którą gra ten efekt" AutomationProperties.Name="Animacja efektu" />
-                      <Button Content="Do każdej animacji" Click="AddToAllClips" Margin="0,0,8,4"
-                              ToolTip="Dokłada klocki tego efektu do wszystkich pozostałych animacji. Tylko tak efekt widać stale." />
-                      <Button Content="Usuń" Click="RemoveEffect" Margin="0,0,0,4" />
-                    </WrapPanel>
-                  </StackPanel>
-                </HierarchicalDataTemplate>
-                <DataTemplate DataType="{x:Type views:BlockNode}">
-                  <DockPanel>
-                    <TextBlock x:Name="State" DockPanel.Dock="Right" Text="{Binding State}" Style="{DynamicResource Caption}" VerticalAlignment="Center"
-                               Margin="8,0,4,0" />
-                    <ContentPresenter ContentTemplate="{StaticResource ItemIcon}" Content="{Binding}" Margin="0,0,8,0" />
-                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" />
-                  </DockPanel>
-                  <DataTemplate.Triggers>
-                    <DataTrigger Binding="{Binding IsWarning}" Value="True">
-                      <Setter TargetName="State" Property="Foreground" Value="{DynamicResource WarningText}" />
-                    </DataTrigger>
-                  </DataTemplate.Triggers>
-                </DataTemplate>
-              </TreeView.Resources>
-            </TreeView>
-          </Grid>
-        </DockPanel>
-      </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+            <Grid>
+              <TextBlock Text="Obiekt nie ma efektów. Dodaj pierwszy z listy po lewej. Trafi do animacji, którą widać w podglądzie."
+                         Style="{DynamicResource Secondary}" Visibility="{Binding HasNoEffects, Converter={StaticResource ShowWhen}}" />
+              <TreeView x:Name="Tree" ItemsSource="{Binding Effects}" SelectedItemChanged="SelectNode" AutomationProperties.Name="Efekty obiektu">
+                <TreeView.ItemContainerStyle>
+                  <Style TargetType="TreeViewItem" BasedOn="{StaticResource {x:Type TreeViewItem}}">
+                    <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
+                    <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}" />
+                    <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
+                  </Style>
+                </TreeView.ItemContainerStyle>
+                <TreeView.Resources>
+                  <HierarchicalDataTemplate DataType="{x:Type views:EffectNode}" ItemsSource="{Binding Parts}">
+                    <StackPanel Margin="0,4">
+                      <DockPanel>
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding PartsText}" Style="{DynamicResource Caption}" VerticalAlignment="Center" Margin="8,0,4,0" />
+                        <CheckBox IsChecked="{Binding IsMarked}" VerticalAlignment="Center" Margin="0,0,8,0" ToolTip="Zaznacz do połączenia"
+                                  AutomationProperties.Name="Zaznacz do połączenia" />
+                        <TextBlock Text="{Binding Name}" Style="{DynamicResource Strong}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" />
+                      </DockPanel>
+                      <WrapPanel Margin="0,4,0,0">
+                        <ComboBox ItemsSource="{Binding Clips}" SelectedItem="{Binding Clip}" Width="180" Margin="0,0,8,4"
+                                  ToolTip="Animacja, z którą gra ten efekt" AutomationProperties.Name="Animacja efektu" />
+                        <Button Content="Do każdej animacji" Click="AddToAllClips" Margin="0,0,8,4"
+                                ToolTip="Dokłada klocki tego efektu do wszystkich pozostałych animacji. Tylko tak efekt widać stale." />
+                        <Button Content="Usuń" Click="RemoveEffect" Margin="0,0,0,4" />
+                      </WrapPanel>
+                    </StackPanel>
+                  </HierarchicalDataTemplate>
+                  <DataTemplate DataType="{x:Type views:BlockNode}">
+                    <DockPanel>
+                      <TextBlock x:Name="State" DockPanel.Dock="Right" Text="{Binding State}" Style="{DynamicResource Caption}" VerticalAlignment="Center"
+                                 Margin="8,0,4,0" />
+                      <ContentPresenter ContentTemplate="{StaticResource ItemIcon}" Content="{Binding}" Margin="0,0,8,0" />
+                      <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" />
+                    </DockPanel>
+                    <DataTemplate.Triggers>
+                      <DataTrigger Binding="{Binding IsWarning}" Value="True">
+                        <Setter TargetName="State" Property="Foreground" Value="{DynamicResource WarningText}" />
+                      </DataTrigger>
+                    </DataTemplate.Triggers>
+                  </DataTemplate>
+                </TreeView.Resources>
+              </TreeView>
+            </Grid>
+          </DockPanel>
+        </Grid>
+      </DockPanel>
     </HeaderedContentControl>
     <GridSplitter Grid.Column="3" />
 
