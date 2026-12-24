@@ -217,25 +217,13 @@ internal sealed class AnimationPlayer(IAnimator? animator) : INotifyPropertyChan
                 .. content.Clip.Markers.Count == 0 ? [] : (string[])["Znaczniki: "
                     + string.Join(", ", content.Clip.Markers.Select(marker => $"{marker.Text} {marker.Time:0.00} s"))],
             ]);
-            problem = string.Join('\n', content.Problems.Concat(FindProblems(model, content.Clip)));
+            problem = string.Join('\n', content.Problems.Concat(content.FindMismatch(model)));
         }
         Problem = problem;
         ShowTime();
         if (!keepsPlace || content is null)
             SetPlaying(content is not null);
         PropertyChanged?.Invoke(this, new(null));
-    }
-
-    private static IEnumerable<string> FindProblems(ModelContent model, ClipContent clip)
-    {
-        if (model.Parts.Count == 0)
-            yield break;
-        if (model.Skeleton is not { } skeleton)
-            yield return "Model nie ma szkieletu, więc animacja go nie porusza.";
-        else if (model.Parts.All(part => part.Mesh.Skin.Length == 0))
-            yield return "Siatka modelu nie jest połączona z kośćmi, więc animacja jej nie porusza.";
-        else if (!clip.Tracks.Select(track => track.Bone).Intersect(skeleton.Bones.Select(bone => bone.Name)).Any())
-            yield return "Klip nie ma ruchu dla żadnej kości tego modelu.";
     }
 
     private void SetClockSpeed() => _clock.Speed = Speed.Value * (_content?.SpeedFactor ?? 1);

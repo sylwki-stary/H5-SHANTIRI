@@ -25,6 +25,14 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args is ["--check-game", var output, .. var game])
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            Task.Run(() => GameCheckRun.Run(output, game.FirstOrDefault(), new GameFileReader(), Renderer, new ClipAnimator()))
+                .ContinueWith(run => Shutdown(run.Result), TaskScheduler.FromCurrentSynchronizationContext());
+            return;
+        }
+
         new MainWindow(CreateSession(Path.Combine(AppContext.BaseDirectory, "Data"))).Show();
     }
 

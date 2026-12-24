@@ -78,6 +78,12 @@ Mniejsze tematy są folderami w module, na przykład `Render/Lighting`, a nie os
 - **Lustra** odbijają kostkę z pola `Sky` wybranego światła. Światło bez niej nie daje odbić.
 - **Test rysowania** działa tylko w Windows. Gdzie indziej jest pomijany.
 
+## Sprawdzenie całej gry
+
+- **`CHECK_GAME.cmd`** uruchamia zbudowany program bez okna (`Host/GameCheckRun.cs`). `Core/GameCheck.cs` otwiera każdy plik tymi samymi metodami co widok Obiekt, a modele i animacje rysuje w małym rozmiarze.
+- **Raport** dzieli wyniki na błędy programu, pliki nieodczytane, braki w samej grze i uwagi do podglądu. Rodzaj wynika z początku komunikatu, więc nowe komunikaty modułów zaczynaj od „Nie odczytano”, „Brakuje” albo „Gra nie ma”, gdy czegoś nie ma na obrazie.
+- **Raport nie porównuje obrazu z grą.** Wykrywa tylko wyjątki, puste i czarne obrazy oraz to, co moduły same zgłaszają.
+
 ## Animacje
 
 - **Kontrakt** jest w `Core/ModelAnimation.cs`. `Assets` znajduje animacje obiektu i czyta klip, `ClipAnimator` z `Animation` zamienia klip i czas na `ModelPose`, a `Render` rysuje model w tej pozie. Host przekazuje `ClipAnimator` przez `CoreSession.Animator`.

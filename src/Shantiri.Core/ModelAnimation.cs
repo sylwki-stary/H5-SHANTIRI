@@ -34,6 +34,19 @@ public sealed record AnimationContent(ClipContent Clip, float SpeedFactor, float
 
     /// <summary>Przejazd kamery przez scenę albo null.</summary>
     public CameraFlight? Flight { get; init; }
+
+    /// <summary>Dlaczego ta animacja nie porusza tym modelem. Puste, gdy porusza albo model nie ma siatki.</summary>
+    public IEnumerable<string> FindMismatch(ModelContent model)
+    {
+        if (model.Parts.Count == 0)
+            yield break;
+        if (model.Skeleton is not { } skeleton)
+            yield return "Model nie ma szkieletu, więc animacja go nie porusza.";
+        else if (model.Parts.All(part => part.Mesh.Skin.Length == 0))
+            yield return "Siatka modelu nie jest połączona z kośćmi, więc animacja jej nie porusza.";
+        else if (!Clip.Tracks.Select(track => track.Bone).Intersect(skeleton.Bones.Select(bone => bone.Name)).Any())
+            yield return "Klip nie ma ruchu dla żadnej kości tego modelu.";
+    }
 }
 
 /// <summary>Smuga, którą ciągną za sobą kości o nazwach zaczynających się od "SL_".</summary>
