@@ -21,6 +21,8 @@ internal sealed class SceneReader(ResourceLibrary library)
 
     private readonly HashSet<string> _problems = [];
 
+    public IReadOnlyCollection<string> Problems => _problems;
+
     public static bool IsScene(ResourceObject source) => source.Type == "ArenaDesc";
 
     /// <summary>Modele, światła i kamera. Lista części jest pusta, bo wszystko jest w scenie.</summary>
@@ -115,7 +117,7 @@ internal sealed class SceneReader(ResourceLibrary library)
     }
 
     // W grze jest to klip spoczynku. Z kilku podgląd bierze pierwszy.
-    private AnimationContent? ReadIdle(ResourceField? field)
+    internal AnimationContent? ReadIdle(ResourceField? field)
     {
         if (!IsSet(field))
             return null;
@@ -168,7 +170,7 @@ internal sealed class SceneReader(ResourceLibrary library)
 
     // Kąt z pliku jest poziomy dla obrazu 4:3. Gra na szerszym ekranie obcina wtedy górę i dół, a podgląd pokazuje zawsze całą wysokość.
     // H5-Render: docs/pseudocode/camera.md §4, VA 00CF7C30
-    private static float FindHeightAngle(float widthAngle) => 360 / MathF.PI * MathF.Atan(MathF.Tan(widthAngle * MathF.PI / 360) * 0.75f);
+    internal static float FindHeightAngle(float widthAngle) => 360 / MathF.PI * MathF.Atan(MathF.Tan(widthAngle * MathF.PI / 360) * 0.75f);
 
     private static IReadOnlyList<PointLight> ReadLights(ResourceObject source) =>
     [
@@ -234,13 +236,13 @@ internal sealed class SceneReader(ResourceLibrary library)
         return matrix.M44 == 1 ? matrix : Matrix4x4.Identity;
     }
 
-    private static ResourceField? Part(ResourceField field, string name) => field.Fields.FirstOrDefault(part => part.Name == name);
+    internal static ResourceField? Part(ResourceField field, string name) => field.Fields.FirstOrDefault(part => part.Name == name);
 
-    private static bool IsSet(ResourceField? field) => field is { Object: not null } or { Link: not null };
+    internal static bool IsSet(ResourceField? field) => field is { Object: not null } or { Link: not null };
 
-    private static string FileOf(ResourceField? field) => field?.Link is { Path: var path } ? path[(path.LastIndexOf('/') + 1)..] : "bez nazwy";
+    internal static string FileOf(ResourceField? field) => field?.Link is { Path: var path } ? path[(path.LastIndexOf('/') + 1)..] : "bez nazwy";
 
-    private static T? TryRead<T>(Func<T?> read) where T : class
+    internal static T? TryRead<T>(Func<T?> read) where T : class
     {
         try
         {

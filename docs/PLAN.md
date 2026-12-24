@@ -16,11 +16,10 @@ Kolejność ustalił właściciel 23 grudnia 2026. Każdy etap zaczyna się na j
 | 5a. Składanie | klocki z gry, łączenie efektów i ustawienia klocka, na razie tylko w podglądzie | złożony obiekt gra w podglądzie 3D |
 | 5b. Zapis | kopie zmienionych plików i mod `.h5u` | gra wczytuje złożony obiekt |
 | 5c. Modele w efektach | podgląd modeli, które są częścią efektu, i odtwarzanie efektu bez postaci | dołożony model widać w podglądzie, a po 5b także w grze |
-
 | 6a. Sceny | menu główne, miasta i areny w całości, z mgłą, kopułą nieba, lightmapami i kamerą z gry | scenę menu głównego widać w podglądzie i można ją obracać |
 | 6b. Teren i mapy | teren przygody i całe mapy z obiektami | mapę z gry widać w podglądzie 3D |
 
-24 grudnia 2026 właściciel przesunął etapy 6a i 6b przed 5b. Na później zostają cienie chmur, pogoda i rozbłyski słońca.
+24 grudnia 2026 właściciel przesunął etapy 6a i 6b przed 5b. Na później zostają cienie chmur, pogoda, rozbłyski słońca oraz bryzgi i piana na morzu.
 
 ## Ustalenia
 

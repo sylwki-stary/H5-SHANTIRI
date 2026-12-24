@@ -80,6 +80,9 @@
               <CheckBox DockPanel.Dock="Right" Content="Kamera z gry" IsChecked="{Binding FollowsCamera, ElementName=Viewport}" VerticalAlignment="Center" Margin="12,0"
                         Visibility="{Binding Player.HasFlight, Converter={StaticResource ShowWhen}}"
                         ToolTip="Obraz idzie za kamerą nagraną w grze. Ruch myszy w podglądzie wyłącza to i kamera zostaje w tym miejscu." />
+              <CheckBox DockPanel.Dock="Right" Content="Podziemia" IsChecked="{Binding ShowsUnderground}" VerticalAlignment="Center" Margin="12,0"
+                        Visibility="{Binding HasTwoFloors, Converter={StaticResource ShowWhen}}"
+                        ToolTip="Pokazuje podziemia mapy zamiast powierzchni." />
               <TextBlock Text="Światło" Style="{DynamicResource Secondary}" VerticalAlignment="Center" Margin="0,0,8,0" />
               <ComboBox ItemsSource="{Binding Lighting.Lights}" SelectedItem="{Binding Lighting.SelectedLight}"
                         MaxWidth="280" HorizontalAlignment="Left" AutomationProperties.Name="Światło"

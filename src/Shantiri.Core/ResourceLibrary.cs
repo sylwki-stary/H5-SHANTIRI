@@ -52,10 +52,11 @@ public interface IResourceLibrary
     /// <summary>
     /// Składa model z siatki, materiałów i tekstur. Obiekt może być modelem, siatką albo czymś, co wskazuje model, na przykład postacią.
     /// Dla animacji i zestawu animacji bierze model pierwszej postaci albo efektu, które ich używają. Efekt, cząsteczki i światło
-    /// dostają pustą scenę, w której gra ich animacja. Dla innych obiektów zwraca null.
+    /// dostają pustą scenę, w której gra ich animacja, a mapa jedno ze swoich pięter. Dla innych obiektów zwraca null.
     /// </summary>
+    /// <param name="underground">Które piętro mapy pokazać. Gdy mapa ma tylko jedno, jest to zawsze ono.</param>
     /// <exception cref="InvalidDataException">Model nie ma siatki, którą da się narysować.</exception>
-    ModelContent? ReadModel(ResourceFile file, ResourceObject source);
+    ModelContent? ReadModel(ResourceFile file, ResourceObject source, bool underground = false);
 
     /// <summary>
     /// Animacje obiektu, od jego własnych zestawów. Model, który sam żadnych nie ma, dostaje animacje postaci i efektów, które go używają,

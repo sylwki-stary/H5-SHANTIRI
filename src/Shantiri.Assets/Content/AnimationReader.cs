@@ -1,4 +1,5 @@
 using Shantiri.Assets.Files;
+using Shantiri.Assets.Maps;
 using Shantiri.Core;
 
 namespace Shantiri.Assets.Content;
@@ -27,6 +28,8 @@ internal sealed class AnimationReader(ResourceLibrary library)
             return [new(file.ShortName, "Cały przebieg", new("", "", []) { Object = source })];
         if (SceneReader.IsScene(source))
             return [new("Cała scena", file.ShortName, new("", "", []) { Object = source })];
+        if (MapReader.IsMap(source))
+            return [new("Cała mapa", file.ShortName, new("", "", []) { Object = source })];
         AddFrom(file, source, "");
         if (_found.Count == 0 && source.Type == "Model")
             foreach (var (user, owner) in FindOwners(file))
@@ -66,6 +69,8 @@ internal sealed class AnimationReader(ResourceLibrary library)
             return new EffectReader(library).ReadAlone(source);
         if (SceneReader.IsScene(source))
             return new SceneReader(library).ReadAnimation(source);
+        if (MapReader.IsMap(source))
+            return MapReader.Animation;
         if (source.ContentFile is not { } file)
             throw new InvalidDataException("Gra nie ma pliku z ruchem tej animacji.");
         string[] missing = source.Find("Sound") is { Link: not null } or { Object: not null } ? ["Podgląd nie ma jeszcze dźwięku tej animacji."] : [];

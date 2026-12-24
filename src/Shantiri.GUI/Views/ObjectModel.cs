@@ -95,7 +95,8 @@ internal sealed class PartNode : INotifyPropertyChanged
 
     /// <summary>Model, który jest tą częścią albo do niej należy. Czyta pliki, więc wołaj poza wątkiem okna.</summary>
     /// <param name="root">Wynik <see cref="ReadAsync"/>.</param>
-    public ModelContent? ReadModel(ResourceObject? root) => root is null || _library is null ? null : _library.ReadModel(File!, root);
+    /// <param name="underground">Które piętro mapy pokazać.</param>
+    public ModelContent? ReadModel(ResourceObject? root, bool underground) => root is null || _library is null ? null : _library.ReadModel(File!, root, underground);
 
     /// <summary>Animacje, które da się odtworzyć na modelu tej części. Czyta pliki, więc wołaj poza wątkiem okna.</summary>
     /// <param name="root">Wynik <see cref="ReadAsync"/>.</param>
@@ -241,6 +242,27 @@ internal sealed class ObjectModel : INotifyPropertyChanged
     public ModelContent? Model { get; private set; }
     public bool HasModel => Model is not null && !HasImage;
 
+    /// <summary>Mapa ma dwa piętra, a w podglądzie jest jedno z nich.</summary>
+    public bool HasTwoFloors => Model?.Scene is { HasTwoFloors: true };
+
+    public bool ShowsUnderground
+    {
+        get;
+        set
+        {
+            if (value == field)
+                return;
+            field = value;
+            // Piętro należy do całej mapy, więc zaznaczenie wraca na nią.
+            if (Roots is not [var root])
+                return;
+            if (root.IsSelected)
+                Select(root);
+            else
+                root.IsSelected = true;
+        }
+    }
+
     /// <summary>Scena ma własny początek kamery, a pojedynczy model jest pokazywany w całości.</summary>
     public string ResetText => Model?.Scene is null ? "Pokaż cały model" : "Widok początkowy";
     public string ModelProblems => Model is null ? "" : string.Join('\n', Model.Problems);
@@ -275,6 +297,8 @@ internal sealed class ObjectModel : INotifyPropertyChanged
             Lighting.Find(_session.Library);
         // Nowy spis otwiera ten sam obiekt ponownie. Wybrana animacja ma wtedy grać dalej.
         _wantedAnimation = path == _path ? Player.Selected : null;
+        if (path != _path)
+            (Roots, ShowsUnderground) = ([], false);
         (_library, _path) = (_session.Library, path);
         var file = path is null ? null : _library?.GetFile(path);
         EmptyText = path is null ? "Wybierz w zasobach plik, na przykład postać, model albo teksturę, i otwórz go."
@@ -293,6 +317,7 @@ internal sealed class ObjectModel : INotifyPropertyChanged
     {
         PartDetails details;
         ResourceObject? root = null;
+        var underground = ShowsUnderground;
         try
         {
             root = await node.ReadAsync();
@@ -312,7 +337,7 @@ internal sealed class ObjectModel : INotifyPropertyChanged
         try
         {
             if (!belongsToRoot)
-                (model, animations) = await Task.Run(() => node.ReadModel(root) is { } found ? (found, node.FindAnimations(root)) : (null, []));
+                (model, animations) = await Task.Run(() => node.ReadModel(root, underground) is { } found ? (found, node.FindAnimations(root)) : (null, []));
             if (isAnimation && model is null)
                 note = _library is { HasLinks: true } ? "Żadna postać ani efekt nie używa tej animacji, więc nie ma jej na czym pokazać."
                     : "Animację pokaże model postaci albo efektu, który jej używa. Program zna go dopiero po odczycie powiązań.";
@@ -321,9 +346,9 @@ internal sealed class ObjectModel : INotifyPropertyChanged
         {
             note = $"Nie da się pokazać modelu. {e.Message}";
         }
-        if (Roots.Contains(node))
+        if (Roots.Contains(node) && underground == ShowsUnderground)
             (_rootModel, _rootAnimations) = (model, animations);
-        if (!node.IsSelected)
+        if (!node.IsSelected || underground != ShowsUnderground)
             return; // W tym czasie zaznaczono co innego.
         var previous = Model;
         (Details, Model, PreviewNote) = (details, model ?? _rootModel, note);

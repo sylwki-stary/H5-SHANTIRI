@@ -16,23 +16,55 @@ internal sealed record ShadowProjection(Vector4 RowU, Vector4 RowV, float Height
     // H5-Render: docs/pseudocode/shadows.md §2, VA 00471F60: dalej niż tyle od kamery cieni nie ma, a mapa nie sięga pod poziom gruntu.
     private const float SceneReach = 200, SceneFloor = -0.5f;
 
+    // Mapę można w podglądzie oddalić bardziej niż w grze. Cienie sięgają wtedy dalej, żeby nie znikały.
+    private const float ReachPerDistance = 2;
+
     /// <summary>Rzut widocznego kawałka sceny. Pojedynczy model mieści się na mapie cały, a scena nie.</summary>
     /// <param name="view">Kamera, której obraz ma mieć cienie.</param>
-    // Gra przycina ostrosłup kamery do sceny dokładnie. Tu przecinają się dwa pudełka, więc mapa obejmuje trochę więcej.
-    public static ShadowProjection? CreateForView(SceneLight light, Vector3 min, Vector3 max, ViewTransform view)
+    /// <param name="distance">Odległość kamery od punktu, wokół którego krąży.</param>
+    // Gra przycina ostrosłup kamery do sceny dokładnie. Tu jest przycięty tylko do jej wysokości, a w poziomie przecinają się dwa pudełka.
+    public static ShadowProjection? CreateForView(SceneLight light, Vector3 min, Vector3 max, ViewTransform view, float distance = 0)
     {
-        var (from, to) = (view.Eye, view.Eye);
+        min.Z = Math.Max(min.Z, SceneFloor);
+        var reach = Math.Max(SceneReach, distance * ReachPerDistance);
         // Z wierszy macierzy obrazu wychodzi, jak szeroko kamera widzi na każdą jednostkę odległości.
         var (right, up) = (view.Right / new Vector3(view.Rows[0].X, view.Rows[0].Y, view.Rows[0].Z).Length(),
             view.Up / new Vector3(view.Rows[1].X, view.Rows[1].Y, view.Rows[1].Z).Length());
-        foreach (var (x, y) in new[] { (-1, -1), (1, -1), (-1, 1), (1, 1) })
+        Vector3[] corners = [.. new[] { (-1, -1), (1, -1), (1, 1), (-1, 1) }.Select(corner => view.Eye + (view.Forward + right * corner.Item1 + up * corner.Item2) * reach)];
+        var (from, to) = (new Vector3(float.MaxValue), new Vector3(float.MinValue));
+        for (var i = 0; i < 4; i++)
         {
-            var corner = view.Eye + (view.Forward + right * x + up * y) * SceneReach;
-            (from, to) = (Vector3.Min(from, corner), Vector3.Max(to, corner));
+            Include(view.Eye, corners[i]);
+            Include(corners[i], corners[(i + 1) % 4]);
         }
-        min.Z = Math.Max(min.Z, SceneFloor);
         (from, to) = (Vector3.Max(from, min), Vector3.Min(to, max));
         return from.X > to.X || from.Y > to.Y || from.Z > to.Z ? null : Create(light, from, to);
+
+        // Powiększa pudełko o ten odcinek krawędzi, który mieści się w wysokości sceny.
+        void Include(Vector3 a, Vector3 b)
+        {
+            if (a.Z > b.Z)
+                (a, b) = (b, a);
+            if (a.Z > max.Z || b.Z < min.Z)
+                return;
+            var length = b.Z - a.Z;
+            var (start, end) = length <= 0 ? (0, 1) : (Math.Max(0, (min.Z - a.Z) / length), Math.Min(1, (max.Z - a.Z) / length));
+            var (first, last) = (Vector3.Lerp(a, b, start), Vector3.Lerp(a, b, end));
+            (from, to) = (Vector3.Min(from, Vector3.Min(first, last)), Vector3.Max(to, Vector3.Max(first, last)));
+        }
+    }
+
+    /// <summary>Czy pudełko sięga mapy cienia.</summary>
+    /// <param name="half">Połowa wielkości pudełka.</param>
+    public bool Covers(Vector3 center, Vector3 half)
+    {
+        return IsNear(RowU) && IsNear(RowV);
+
+        bool IsNear(Vector4 row)
+        {
+            var axis = new Vector3(row.X, row.Y, row.Z);
+            return MathF.Abs(Vector3.Dot(axis, center) + row.W - 0.5f) <= 0.5f + Vector3.Dot(Vector3.Abs(axis), half);
+        }
     }
 
     // H5-Render: docs/pseudocode/shadows.md §3, VA 00471F60. Dla jednego modelu mapa obejmuje jego pudełko.
@@ -101,14 +133,14 @@ internal sealed class ShadowMap : IDisposable
             item.Dispose();
     }
 
-    /// <param name="content">Części sceny. Cień rzucają te, które mają to w materiale i są dość widoczne.</param>
-    /// <param name="draw">Ustawia teksturę i ruch części o tym numerze i rysuje ją.</param>
-    public void Draw(IReadOnlyList<ModelPart> content, IReadOnlyList<float> opacity, Action<int> draw)
+    /// <param name="parts">Części sceny. Cień rzucają te, które mają to w materiale i są dość widoczne.</param>
+    /// <param name="draw">Ustawia miejsce, teksturę i ruch części i rysuje ją.</param>
+    public void Draw(IEnumerable<PlacedPart> parts, Action<PlacedPart> draw)
     {
         const int all = 15, colors = 7, height = 8;
         const int noCull = 1, cullCounterclockwise = 3, less = 2, greaterOrEqual = 7, one = 2, zero = 1, add = 1, larger = 5;
 
-        int[] casters = [.. Enumerable.Range(0, content.Count).Where(index => content[index].Material.CastsShadow && opacity[index] >= MinOpacity)];
+        PlacedPart[] casters = [.. parts.Where(part => part.Content.Material.CastsShadow && part.Opacity >= MinOpacity)];
         _device.Begin(_surface, _depth, new(1, 1, 1, 0));
         _device.SetVertexShader(_vertexShader);
         _device.Set(RenderState.DepthCompare, less);
@@ -119,18 +151,18 @@ internal sealed class ShadowMap : IDisposable
         _device.Set(RenderState.TargetBlend, zero);
 
         // Nieruchome: najpierw wysokość pełnych, a potem kształt tych z dziurami. Pełne odrzuca wtedy test głębi, chyba że widać tylko ich tył.
-        var still = casters.Where(index => !IsMoving(content[index]));
-        DrawAll(still.Where(index => !HasHoles(content[index].Material)), _height, all, cullCounterclockwise);
+        var still = casters.Where(part => !IsMoving(part.Content));
+        DrawAll(still.Where(part => !HasHoles(part.Content.Material)), _height, all, cullCounterclockwise);
         DrawAll(still, _shape, colors, noCull);
         // Ruchome rzucają cień całej siatki, także tam, gdzie tekstura ma dziurę. Tak robi gra.
         _device.ClearDepth();
         _device.Set(RenderState.TargetBlend, one);
         _device.Set(RenderState.BlendOperation, larger);
-        DrawAll(casters.Where(index => IsMoving(content[index])), _height, height, cullCounterclockwise);
+        DrawAll(casters.Where(part => IsMoving(part.Content)), _height, height, cullCounterclockwise);
         _device.Set(RenderState.BlendOperation, add);
         _device.End();
 
-        void DrawAll(IEnumerable<int> parts, ComObject shader, int channels, int cull)
+        void DrawAll(IEnumerable<PlacedPart> parts, ComObject shader, int channels, int cull)
         {
             _device.SetPixelShader(shader);
             _device.Set(RenderState.ColorWrite, channels);

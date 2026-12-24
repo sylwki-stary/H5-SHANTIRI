@@ -106,7 +106,15 @@ Mniejsze tematy są folderami w module, na przykład `Render/Lighting`, a nie os
 - **Scena to pusty `ModelContent`** z wypełnionym polem `Scene`. `SceneAnimator` wkłada jej modele do `ModelPose`, tak samo jak modele efektu. Dzięki temu scena ma ten sam odtwarzacz i tę samą kolejność rysowania.
 - **Mgła i kopuła nieba** działają tylko w scenie. Pojedynczy model ze światłem, które je ma, wygląda jak dotąd.
 - **Gotowe światło** (lightmapa) zastępuje w części zwykłe tło i nieruchome światła sceny. Światła efektów dalej na nią padają.
-- **Mapa cienia** obejmuje w scenie to, co widzi kamera, najdalej 200 jednostek.
+- **Mapa cienia** obejmuje w scenie to, co widzi kamera, najdalej 200 jednostek. Na oddalonej mapie sięga dalej.
+
+## Mapy
+
+- **Mapa to też scena.** `MapReader` z `Assets/Maps` składa piętro mapy (`AdvMapDesc`) w `SceneContent`. Nieruchome modele są w `Props`, a ruszające się w `Actors`. Jeden model stoi w wielu miejscach.
+- **Teren** czyta `Terrain`. `TerrainTiles` układa z niego grunt i morze, `Crags` stawia skały, `Surf` fale przy brzegu, a `GroundMesher` kładzie wszystko na wysokości terenu i miesza tekstury. Wynik to zwykły model, więc `Render` nie wie, że to teren.
+- **Wygląd obiektów** (bohater, miasto, kopalnia, potwór) wybiera `MapLooks`. Obiekt, którego wyglądu nie ma, trafia do ostrzeżeń, a reszta mapy się pokazuje.
+- **Szybkość.** Dane modelu są na karcie raz, a miejsce dostaje dopiero program karty (`PlacedPart`). Potwory z tym samym modelem i ruchem mają wspólną pozę. Części poza obrazem i mniejsze niż punkt nie są rysowane.
+- **Podziemia** to osobne odczytanie tej samej mapy. Piętro wybiera przełącznik nad podglądem.
 - **Kamera z gry** przychodzi w `ModelPose.Camera`. `ModelViewport` idzie za nią, dopóki użytkownik nie ruszy obrazu.
 
 ## Projektant i edycja

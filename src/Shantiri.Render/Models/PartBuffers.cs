@@ -6,7 +6,7 @@ using static Shantiri.Render.Device.Direct3D9;
 
 namespace Shantiri.Render.Models;
 
-/// <summary>Część modelu na karcie graficznej.</summary>
+/// <summary>Część modelu na karcie graficznej, we własnym układzie współrzędnych.</summary>
 internal sealed class PartBuffers : IDisposable
 {
     private readonly GraphicsDevice _device;
@@ -47,15 +47,16 @@ internal sealed class PartBuffers : IDisposable
     public Vector3 Max { get; private set; }
     public Vector3 Center => (Min + Max) / 2;
 
-    public void Move(Matrix4x4[] bones, Matrix4x4 place)
+    public void Move(Matrix4x4[] bones)
     {
-        var moved = Skinning.Move(Mesh, bones, place);
+        var moved = Skinning.Move(Mesh, bones);
         if (moved == Moved)
             return;
         Moved = moved;
         _device.WriteVertices<MeshVertex>(_vertices, moved);
     }
 
+    /// <param name="forward">Kierunek patrzenia w układzie części.</param>
     public void Sort(Vector3 forward) => _device.WriteIndices(_indices, DrawOrder.SortTriangles(Mesh, Moved, forward));
 
     public void Draw() => _device.Draw(_vertices, Unsafe.SizeOf<MeshVertex>(), Mesh.Vertices.Length, _indices, Mesh.Indices.Length / 3);
