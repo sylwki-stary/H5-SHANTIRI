@@ -95,6 +95,7 @@ internal static unsafe partial class Direct3D9
         Magnify = 5,
         Minify = 6,
         Mip = 7,
+        MaxAnisotropy = 10,
     }
 
     /// <summary>Obiekt COM. Metody są w tablicy, po kolei tak, jak w d3d9.h.</summary>

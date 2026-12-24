@@ -57,6 +57,17 @@ internal sealed unsafe class GraphicsDevice : IDisposable
                 _direct3D.Pointer, 0, 1, format, 1, samples, null) >= 0;
     }
 
+    /// <summary>Najmocniejszy filtr anizotropowy karty albo 1, gdy go nie ma.</summary>
+    public int FindMaxAnisotropy()
+    {
+        // Miejsca pól w D3DCAPS9 z d3d9caps.h.
+        const int size = 304, textureFilterCaps = 64, maxAnisotropy = 108;
+        const uint minifyAnisotropic = 0x400;
+        var caps = stackalloc byte[size];
+        var result = ((delegate* unmanaged[Stdcall]<nint, void*, int>)_device.Method(7))(_device.Pointer, caps);
+        return result >= 0 && (*(uint*)(caps + textureFilterCaps) & minifyAnisotropic) != 0 ? Math.Max(1, *(int*)(caps + maxAnisotropy)) : 1;
+    }
+
     public ComObject CreateTexture(IReadOnlyList<TextureImage> levels) => CreateFilled(pool => CreateTexture(levels, pool), source =>
     {
         for (var level = 0; level < levels.Count; level++)

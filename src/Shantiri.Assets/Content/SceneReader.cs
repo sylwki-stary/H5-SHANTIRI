@@ -66,18 +66,20 @@ internal sealed class SceneReader(ResourceLibrary library)
     // Pola placement modeli gra nie czyta: leżą od razu we współrzędnych sceny.
     private IEnumerable<(ResourceField Model, ResourceField? Animations)> FindModels(ResourceObject source)
     {
+        var chosen = source.Find(LookVariants.BuildingLevel);
         foreach (var item in ReadObjects(source))
         {
             if (item.Type == "ArenaEnvObject" && item.Find("Model") is { } model && IsSet(model))
                 yield return (model, item.Find("AnimSet"));
             // Budynki miasta stoją w grze zawsze nieruchomo. H5-Render: docs/pseudocode/town-scene.md §3
-            if (item.Type == "ArenaModObject" && FindLook(item)?.FirstOrDefault(field => field.Name == "Model") is { } look && IsSet(look))
+            if (item.Type == "ArenaModObject" && FindLook(item, chosen)?.FirstOrDefault(field => field.Name == "Model") is { } look && IsSet(look))
                 yield return (look, null);
         }
     }
 
     private IReadOnlyList<(ResourceField Effect, Matrix4x4 Place)> FindEffects(ResourceObject source)
     {
+        var chosen = source.Find(LookVariants.BuildingLevel);
         var places = new Dictionary<string, Matrix4x4>();
         ResourceObject[] objects = [.. ReadObjects(source)];
         foreach (var item in objects.Where(item => item.Type == "ArenaLocObject"))
@@ -86,7 +88,7 @@ internal sealed class SceneReader(ResourceLibrary library)
         [
             .. Find(source.Items("effects")),
             .. objects.Where(item => item.Type == "ArenaModObject")
-                .SelectMany(item => Find(FindLook(item)?.FirstOrDefault(field => field.Name == "effects")?.Fields ?? [])),
+                .SelectMany(item => Find(FindLook(item, chosen)?.FirstOrDefault(field => field.Name == "effects")?.Fields ?? [])),
         ];
 
         IEnumerable<(ResourceField, Matrix4x4)> Find(IEnumerable<ResourceField> items) =>
@@ -106,12 +108,12 @@ internal sealed class SceneReader(ResourceLibrary library)
                 _problems.Add($"Nie odczytano obiektu sceny: {FileOf(field)}.");
     }
 
-    // Miasto w grze bierze poziomy budynków z rozgrywki. Podgląd pokazuje te, które są zapisane w pliku.
+    // Miasto w grze bierze poziomy budynków z rozgrywki. Podgląd pokazuje te, które są zapisane w pliku, albo wybrany.
     // H5-Render: docs/pseudocode/town-scene.md §3, VA 00A85DE0; siatka pól walki na starcie jest wyłączona: VA 0050F2A0
-    private static IReadOnlyList<ResourceField>? FindLook(ResourceObject building)
+    private static IReadOnlyList<ResourceField>? FindLook(ResourceObject building, ResourceField? chosen)
     {
         var levels = building.Items("upgrades");
-        var level = building.Text("Name") == "grid" ? 0 : Math.Max(0, (int)building.Number("DefUpgLevel"));
+        var level = building.Text("Name") == "grid" ? 0 : chosen is not null ? Math.Min((int)FieldValues.ToNumber(chosen), levels.Count - 1) : Math.Max(0, (int)building.Number("DefUpgLevel"));
         var ruin = Math.Max(0, (int)building.Number("DefRuinLevel"));
         return Ruins(level).ElementAtOrDefault(ruin)?.Fields ?? Ruins(levels.Count - 1).FirstOrDefault()?.Fields;
 

@@ -20,6 +20,7 @@ Kolejność ustalił właściciel 23 grudnia 2026. Każdy etap zaczyna się na j
 | 6b. Teren i mapy | teren przygody i całe mapy z obiektami | mapę z gry widać w podglądzie 3D |
 | 6c. Dopracowanie renderu | odblaski słońca, cienie chmur, deszcz, pogoda, rozbryzgi, piana, ptaki i cienie koron drzew | podgląd pokazuje wszystko, co opisują badania obrazu, poza listą pod tabelą |
 | 6d. Dopracowanie zasobów | stworzenia, bohaterowie, miasta i inne obiekty mapy otwierane osobno, teksty, skrypty i zapis XDB, szukanie w treści, kopie plików na dysku | każdy taki obiekt widać bez szukania jego modelu, a tekst i kopię pliku ma się bez innych programów |
+| 6e. Wybór wyglądu | kolory graczy, rozbudowa miasta, poziomy budynków, stany i właściciel obiektu, ostrzejsze tekstury na życzenie | każdy wygląd zapisany w plikach obiektu da się wybrać w podglądzie |
 
 24 grudnia 2026 właściciel przesunął etapy 6a i 6b przed 5b.
 

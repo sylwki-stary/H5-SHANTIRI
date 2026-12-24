@@ -50,6 +50,9 @@ internal sealed class PartNode : INotifyPropertyChanged
 
     public string Name { get; }
 
+    /// <summary>Numer wybranego wyglądu na liście z <see cref="FindVariants"/>. Pamięta go część, żeby powrót do niej niczego nie zmieniał.</summary>
+    public int Variant { get; set; }
+
     /// <summary>Pole, w którym jest ta część. Puste tylko dla otwartego pliku.</summary>
     public string Label { get; }
     public string Icon { get; }
@@ -118,6 +121,10 @@ internal sealed class PartNode : INotifyPropertyChanged
     /// <param name="root">Wynik <see cref="ReadAsync"/>.</param>
     /// <param name="underground">Które piętro mapy pokazać.</param>
     public ModelContent? ReadModel(ResourceObject? root, bool underground) => root is null || _library is null ? null : _library.ReadModel(File!, root, underground);
+
+    /// <summary>Wyglądy tej części do wyboru. Czyta pliki, więc wołaj poza wątkiem okna.</summary>
+    /// <param name="root">Wynik <see cref="ReadAsync"/>.</param>
+    public IReadOnlyList<ObjectVariant> FindVariants(ResourceObject? root) => root is null || _library is null ? [] : _library.FindVariants(root);
 
     /// <summary>Animacje, które da się odtworzyć na modelu tej części. Czyta pliki, więc wołaj poza wątkiem okna.</summary>
     /// <param name="root">Wynik <see cref="ReadAsync"/>.</param>
@@ -257,6 +264,7 @@ internal sealed class ObjectModel : INotifyPropertyChanged
     private ModelContent? _rootModel;
     private IReadOnlyList<ModelAnimation> _rootAnimations = [];
     private AnimationChoice? _wantedAnimation;
+    private ObjectVariant? _shownVariant;
 
     public ObjectModel(CoreSession session)
     {
@@ -324,6 +332,34 @@ internal sealed class ObjectModel : INotifyPropertyChanged
         }
     }
 
+    /// <summary>Wyglądy zaznaczonej części, na przykład kolory graczy. Pusta lista, gdy ma tylko jeden.</summary>
+    public IReadOnlyList<ObjectVariant> Variants { get; private set; } = [];
+    public bool HasVariants => Variants.Count > 0;
+
+    public ObjectVariant? SelectedVariant
+    {
+        get => _shownVariant;
+        set
+        {
+            // Przy wymianie listy pole wyboru zgłasza na chwilę brak wyboru.
+            if (value is null || Details is not { Node: var node } || Variants.ToList().IndexOf(value) is not (>= 0 and var index) || index == node.Variant)
+                return;
+            (node.Variant, _shownVariant) = (index, value);
+            _wantedAnimation = Player.Selected;
+            Select(node);
+        }
+    }
+
+    public bool SharpTextures
+    {
+        get => _session.SharpTextures;
+        set
+        {
+            _session.SharpTextures = value;
+            PropertyChanged?.Invoke(this, new(nameof(SharpTextures)));
+        }
+    }
+
     /// <summary>Scena ma własny początek kamery, a pojedynczy model jest pokazywany w całości.</summary>
     public string ResetText => Model?.Scene is null ? "Pokaż cały model" : "Widok początkowy";
     public string ModelProblems => Model is null ? "" : string.Join('\n', Model.Problems);
@@ -366,6 +402,7 @@ internal sealed class ObjectModel : INotifyPropertyChanged
             : _session.IsLibraryLoading ? "Wczytywanie spisu plików…"
             : $"Gra nie ma już pliku {path}.";
         Roots = file is null ? [] : [new(_library!, file) { IsExpanded = true, IsSelected = true }];
+        (Variants, _shownVariant) = ([], null);
         (Details, Model, _rootModel, _rootAnimations, _hasImage) = (null, null, null, [], false);
         Player.Show(_library, null, [], null);
         PreviewNote = IsEmpty ? "Tu pojawi się model otwartego obiektu." : "Wczytywanie…";
@@ -378,7 +415,8 @@ internal sealed class ObjectModel : INotifyPropertyChanged
     {
         PartDetails details;
         ResourceObject? root = null;
-        var underground = ShowsUnderground;
+        var (underground, variant) = (ShowsUnderground, node.Variant);
+        IReadOnlyList<ObjectVariant> variants = [];
         try
         {
             root = await node.ReadAsync();
@@ -403,7 +441,12 @@ internal sealed class ObjectModel : INotifyPropertyChanged
         try
         {
             if (!belongsToRoot)
-                (model, animations) = await Task.Run(() => node.ReadModel(root, underground) is { } found ? (found, node.FindAnimations(root)) : (null, []));
+            {
+                // Lista zostaje także wtedy, gdy wybranego wyglądu nie da się odczytać, bo pozwala wrócić do innego.
+                variants = await Task.Run(() => node.FindVariants(root));
+                var source = variants.ElementAtOrDefault(variant)?.Source ?? root;
+                (model, animations) = await Task.Run(() => node.ReadModel(source, underground) is { } found ? (found, node.FindAnimations(source)) : (null, []));
+            }
             if (isAnimation && model is null)
                 note = _library is { HasLinks: true } ? "Żadna postać ani efekt nie używa tej animacji, więc nie ma jej na czym pokazać."
                     : "Animację pokaże model postaci albo efektu, który jej używa. Program zna go dopiero po odczycie powiązań.";
@@ -412,15 +455,19 @@ internal sealed class ObjectModel : INotifyPropertyChanged
         {
             note = $"Nie da się pokazać modelu. {e.Message}";
         }
-        if (Roots.Contains(node) && underground == ShowsUnderground)
+        if (Roots.Contains(node) && underground == ShowsUnderground && variant == node.Variant)
             (_rootModel, _rootAnimations) = (model, animations);
-        if (!node.IsSelected || underground != ShowsUnderground)
+        if (!node.IsSelected || underground != ShowsUnderground || variant != node.Variant)
             return; // W tym czasie zaznaczono co innego.
         var previous = Model;
-        (Details, Model, PreviewNote) = (details, model ?? _rootModel, note ?? "Ten obiekt nie ma modelu.");
+        _shownVariant = null;
+        (Details, Model, Variants, PreviewNote) = (details, model ?? _rootModel, variants, note ?? "Ten obiekt nie ma modelu.");
         _hasReason = note is not null;
         _hasImage = model is null && details.Preview is { HasTexture: true };
         PropertyChanged?.Invoke(this, new(null));
+        // Pole wyboru gubi zaznaczenie, które dostaje razem z nową listą.
+        _shownVariant = variants.ElementAtOrDefault(variant);
+        PropertyChanged?.Invoke(this, new(nameof(SelectedVariant)));
 
         if (Model != previous)
         {
