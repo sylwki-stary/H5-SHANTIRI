@@ -193,7 +193,7 @@ public partial class AssetsView : UserControl, IResourceView
     {
         if (Model.Selected is { File: { } file })
         {
-            SaveVersion(file, Model.Location.Source is { } source ? file.Versions.FirstOrDefault(version => version.Source == source) ?? file.Winner : file.Winner);
+            SaveVersion(file, file.Chosen ?? file.Versions.FirstOrDefault(version => version.Source == Model.Location.Source) ?? file.Winner);
             return;
         }
         var folder = Model.Selected?.Location ?? Model.Location;
@@ -201,6 +201,10 @@ public partial class AssetsView : UserControl, IResourceView
         if (dialog.ShowDialog(Window.GetWindow(this)) == true && IsAllowed(dialog.FolderName))
             _ = Model.SaveFolderAsync(folder, dialog.FolderName);
     }
+
+    private void ChooseVersion(object sender, RoutedEventArgs e) => Model.ChooseVersion((ResourceVersion)((FrameworkElement)sender).Tag);
+
+    private void ClearChosenVersions(object sender, RoutedEventArgs e) => Model.ClearChosenVersions();
 
     private void SaveVersion(object sender, RoutedEventArgs e)
     {

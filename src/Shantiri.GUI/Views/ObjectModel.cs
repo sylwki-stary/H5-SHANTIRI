@@ -41,7 +41,7 @@ internal sealed class PartNode : INotifyPropertyChanged
         : this(inline.Type, label, ResourceText.Icon(inline.Kind))
     {
         (_library, _inline, Path, File) = (library, inline, parent.Path, parent.File);
-        Kind = $"{ResourceText.Kind(inline.Kind)} zapisany w pliku {parent.File!.Name}";
+        Kind = $"{ResourceText.Kind(inline.Kind)} w pliku {parent.File!.Name}";
         if (FindParts(inline).Any())
             Children = [Loading];
     }
@@ -85,6 +85,15 @@ internal sealed class PartNode : INotifyPropertyChanged
             PropertyChanged?.Invoke(this, new(nameof(IsSelected)));
         }
     }
+
+    /// <summary>Część dla obiektu z listy sceny. Drzewo pokazuje tylko początek długiej listy, więc nie musi jej w nim być.</summary>
+    public PartNode? CreatePart(SceneObject source) => source.Entry switch
+    {
+        _ when _library is null => null,
+        { Object: { } inline } => new(_library, $"objects, {source.Number}", inline, this),
+        { Link: { } link } => new(_library, $"objects, {source.Number}", link),
+        _ => null,
+    };
 
     /// <summary>Obiekt z pliku XDB albo null, gdy to inny plik.</summary>
     /// <exception cref="InvalidDataException">Plik nie zawiera obiektu.</exception>
@@ -229,6 +238,9 @@ internal sealed record PartDetails(PartNode Node, ResourceObject? Object, Conten
     public string? Type => Object is null ? null : $"Typ XDB: {Object.Type}";
     public string Path => Node.Path;
     public bool CanShow => Node.File is not null;
+
+    /// <summary>Uwaga, że plik jest pokazany w innej wersji, niż wczyta gra.</summary>
+    public string? Version => Node.File is { Chosen: { } chosen, Winner: var winner } ? $"Wybrana wersja: {chosen.Source.Name}. Gra wczyta: {winner.Source.Name}." : null;
     public FieldRow[] Rows { get; } = [.. Object is null ? [] : FieldRow.Create(Object.Fields, Node.ReadText), .. Preview?.Rows ?? []];
     public string? Facts => Preview?.Facts;
 
@@ -249,6 +261,15 @@ internal sealed record PartDetails(PartNode Node, ResourceObject? Object, Conten
         .Distinct();
 }
 
+/// <summary>Obiekt wskazany w podglądzie sceny.</summary>
+internal sealed record ChosenObject(SceneObject Source, SceneObjectFacts About)
+{
+    public string Name => About.Name;
+    public string Facts => About.Facts;
+    public string? Path => About.File?.Path;
+    public bool HasFile => About.File is not null;
+}
+
 /// <summary>Stan widoku Obiekt: otwarty plik, drzewo jego części i zaznaczona część.</summary>
 internal sealed class ObjectModel : INotifyPropertyChanged
 {
@@ -265,6 +286,9 @@ internal sealed class ObjectModel : INotifyPropertyChanged
     private IReadOnlyList<ModelAnimation> _rootAnimations = [];
     private AnimationChoice? _wantedAnimation;
     private ObjectVariant? _shownVariant;
+    private PartNode? _selected;
+    private PartDetails? _selectedDetails;
+    private int _choice;
 
     public ObjectModel(CoreSession session)
     {
@@ -273,8 +297,8 @@ internal sealed class ObjectModel : INotifyPropertyChanged
         Sound = new(session);
         session.PropertyChanged += (_, _) =>
         {
-            // Nowy spis zna dokładniejsze rodzaje plików, a po odświeżeniu gry także inną zawartość.
-            if (_library != _session.Library)
+            // Nowy spis zna dokładniejsze rodzaje plików, a po odświeżeniu gry albo wyborze wersji także inną zawartość.
+            if (_library != _session.PreviewLibrary)
                 Open(_path);
         };
         Open(null);
@@ -343,7 +367,7 @@ internal sealed class ObjectModel : INotifyPropertyChanged
         set
         {
             // Przy wymianie listy pole wyboru zgłasza na chwilę brak wyboru.
-            if (value is null || Details is not { Node: var node } || Variants.ToList().IndexOf(value) is not (>= 0 and var index) || index == node.Variant)
+            if (value is null || _selected is not { } node || Variants.ToList().IndexOf(value) is not (>= 0 and var index) || index == node.Variant)
                 return;
             (node.Variant, _shownVariant) = (index, value);
             _wantedAnimation = Player.Selected;
@@ -381,6 +405,31 @@ internal sealed class ObjectModel : INotifyPropertyChanged
         }
     }
 
+    /// <summary>Obiekt wskazany w podglądzie sceny albo null. Jego pola są wtedy we właściwościach.</summary>
+    public ChosenObject? Chosen { get; private set; }
+    public bool HasChosen => Chosen is not null;
+
+    public string ViewHint => (Model?.Scene is null ? "" : "Kliknij obiekt, żeby go wskazać. ") + "Lewy przycisk obraca, prawy przesuwa, kółko zbliża.";
+
+    public async void Choose(SceneObject? source)
+    {
+        var choice = ++_choice;
+        if (source is null || _library is not { } library || _selected is not { } parent)
+        {
+            if (Chosen is null)
+                return;
+            (Chosen, Details) = (null, _selectedDetails);
+            PropertyChanged?.Invoke(this, new(null));
+            return;
+        }
+        var facts = await Task.Run(() => library.ReadSceneObject(source));
+        var details = parent.CreatePart(source) is { } node ? (await ReadDetails(node)).Details : null;
+        if (choice != _choice)
+            return; // W tym czasie wskazano albo otwarto co innego.
+        (Chosen, Details) = (new(source, facts), details ?? _selectedDetails);
+        PropertyChanged?.Invoke(this, new(null));
+    }
+
     /// <summary>Scena ma własny początek kamery, a pojedynczy model jest pokazywany w całości.</summary>
     public string ResetText => Model?.Scene is null ? "Pokaż cały model" : "Widok początkowy";
     public string ModelProblems => Model is null ? "" : string.Join('\n', Model.Problems);
@@ -415,13 +464,13 @@ internal sealed class ObjectModel : INotifyPropertyChanged
 
     public void Open(string? path)
     {
-        if (_library != _session.Library)
-            Lighting.Find(_session.Library);
+        if (_library != _session.PreviewLibrary)
+            Lighting.Find(_session.PreviewLibrary);
         // Nowy spis otwiera ten sam obiekt ponownie. Wybrana animacja ma wtedy grać dalej.
         _wantedAnimation = path == _path ? Player.Selected : null;
         if (path != _path)
             (Roots, ShowsUnderground, ShowsSource) = ([], false, false);
-        (_library, _path) = (_session.Library, path);
+        (_library, _path) = (_session.PreviewLibrary, path);
         var file = path is null ? null : _library?.GetFile(path);
         EmptyText = path is null ? "Wybierz w zasobach plik, na przykład postać, model albo teksturę, i otwórz go."
             : _session.IsLibraryLoading ? "Wczytywanie spisu plików…"
@@ -429,6 +478,8 @@ internal sealed class ObjectModel : INotifyPropertyChanged
         Roots = file is null ? [] : [new(_library!, file) { IsExpanded = true, IsSelected = true }];
         (Variants, _shownVariant) = ([], null);
         (Details, Model, _rootModel, _rootAnimations, _hasImage) = (null, null, null, [], false);
+        (Chosen, _selected, _selectedDetails) = (null, null, null);
+        _choice++;
         Player.Show(_library, null, [], null);
         Sound.Show(null);
         PreviewNote = IsEmpty ? "Tu pojawi się model otwartego obiektu." : "Wczytywanie…";
@@ -439,24 +490,9 @@ internal sealed class ObjectModel : INotifyPropertyChanged
 
     public async void Select(PartNode node)
     {
-        PartDetails details;
-        ResourceObject? root = null;
         var (underground, variant) = (ShowsUnderground, node.Variant);
         IReadOnlyList<ObjectVariant> variants = [];
-        try
-        {
-            root = await node.ReadAsync();
-            details = await Task.Run(() =>
-            {
-                var preview = node.ReadPreview(root);
-                return new PartDetails(node, root, preview, null) { Text = preview?.Text ?? node.ReadSource() };
-            });
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
-        {
-            // Zapis uszkodzonego pliku pomaga znaleźć błąd.
-            details = new(node, null, null, e.Message) { Text = await Task.Run(node.ReadSource) };
-        }
+        var (details, root) = await ReadDetails(node);
 
         ModelContent? model = null;
         IReadOnlyList<ModelAnimation> animations = [];
@@ -487,6 +523,8 @@ internal sealed class ObjectModel : INotifyPropertyChanged
             return; // W tym czasie zaznaczono co innego.
         var previous = Model;
         _shownVariant = null;
+        (Chosen, _selected, _selectedDetails) = (null, node, details);
+        _choice++;
         (Details, Model, Variants, PreviewNote) = (details, model ?? _rootModel, variants, note ?? "Ten obiekt nie ma modelu.");
         _hasReason = note is not null;
         Sound.Show(details.Preview?.Sound);
@@ -509,5 +547,24 @@ internal sealed class ObjectModel : INotifyPropertyChanged
         }
         if (belongsToRoot && root!.Type == "BasicSkelAnim")
             Player.SelectFile(node.Path);
+    }
+
+    private static async Task<(PartDetails Details, ResourceObject? Root)> ReadDetails(PartNode node)
+    {
+        ResourceObject? root = null;
+        try
+        {
+            root = await node.ReadAsync();
+            return (await Task.Run(() =>
+            {
+                var preview = node.ReadPreview(root);
+                return new PartDetails(node, root, preview, null) { Text = preview?.Text ?? node.ReadSource() };
+            }), root);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            // Zapis uszkodzonego pliku pomaga znaleźć błąd.
+            return (new(node, null, null, e.Message) { Text = await Task.Run(node.ReadSource) }, root);
+        }
     }
 }

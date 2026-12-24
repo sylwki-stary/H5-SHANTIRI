@@ -18,6 +18,9 @@ public sealed record SceneContent(IReadOnlyList<SceneActor> Actors, IReadOnlyLis
     /// <summary>Dźwięki tła, muzyka i dźwięki obiektów. Dźwięki animacji są przy modelach.</summary>
     public SceneSoundLinks Sounds { get; init; } = new([], [], []);
 
+    /// <summary>Miejsca obiektów, których nie widać jako osobnych modeli.</summary>
+    public IReadOnlyList<SceneMark> Marks { get; init; } = [];
+
     /// <summary>Mapa ma podziemia i powierzchnię, a tu jest jedno z nich.</summary>
     public bool HasTwoFloors { get; init; }
 }
@@ -27,6 +30,9 @@ public sealed record PlacedModel(ModelContent Model, Matrix4x4 Place)
 {
     /// <summary>Kolor obrysu, gdy widok pokazuje obrysy, albo null, gdy obiekt go nie ma.</summary>
     public Vector4? Outline { get; init; }
+
+    /// <summary>Obiekt, do którego należy model, albo null.</summary>
+    public SceneObject? Source { get; init; }
 }
 
 /// <summary>Kolory, którymi gra obrysowuje obiekty. Każda składowa jest od 0 do 1, a krycie zero oznacza samo rozjaśnienie.</summary>
@@ -35,6 +41,9 @@ public static class OutlineColors
 {
     public static Vector4 Object { get; } = new(0.3f, 0.6f, 1, 0);
     public static Vector4 NeutralHero { get; } = new(0.5f, 0.2f, 0.1f, 0.4f);
+
+    /// <summary>Obiekt wskazany w podglądzie. Gra nie ma takiego koloru, więc nie myli się on z jej obrysami.</summary>
+    public static Vector4 Chosen { get; } = new(1, 0.8f, 0.1f, 0.3f);
 }
 
 /// <param name="Animation">Ruch w pętli albo null, gdy model stoi.</param>
@@ -51,6 +60,9 @@ public sealed record SceneActor(ModelContent Model, AnimationContent? Animation)
 
     /// <summary>Kolor obrysu, gdy widok pokazuje obrysy, albo null, gdy obiekt go nie ma.</summary>
     public Vector4? Outline { get; init; }
+
+    /// <summary>Obiekt, do którego należy model, albo null.</summary>
+    public SceneObject? Source { get; init; }
 }
 
 /// <summary>Ruch po prostej. Co pewien czas zaczyna się od nowa z następnego punktu listy.</summary>

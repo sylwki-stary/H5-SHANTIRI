@@ -82,6 +82,9 @@ public sealed record PosedModel(ModelContent Model, Matrix4x4 Place, ModelPose P
 {
     /// <summary>Kolor obrysu, gdy widok pokazuje obrysy, albo null, gdy obiekt go nie ma.</summary>
     public Vector4? Outline { get; init; }
+
+    /// <summary>Obiekt, do którego należy model, albo null.</summary>
+    public SceneObject? Source { get; init; }
 }
 
 /// <summary>Liczy pozy. Implementuje go moduł Animation. Można go wołać z dowolnego wątku.</summary>

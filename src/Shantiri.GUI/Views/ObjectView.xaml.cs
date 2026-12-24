@@ -19,6 +19,7 @@ public partial class ObjectView : UserControl, IResourceView
             Model.Player.Scene.FindCamera = () => Viewport.Camera;
             Model.Player.IsVisible = IsVisible;
         };
+        Viewport.Picked += source => Model.Choose(source);
         IsVisibleChanged += (_, _) =>
         {
             if (Editor.DataContext is ObjectModel model)
@@ -87,6 +88,20 @@ public partial class ObjectView : UserControl, IResourceView
     private void ReleaseTimeline(object sender, DragCompletedEventArgs e) => Model.Player.IsHeld = false;
 
     private void OpenEffect(object sender, RoutedEventArgs e) => Model.Open(Model.Player.Effect);
+
+    private void OpenChosen(object sender, RoutedEventArgs e)
+    {
+        if (Model.Chosen?.Path is { } path)
+            ((IResourceView)this).Show(path);
+    }
+
+    private void ShowChosenInAssets(object sender, RoutedEventArgs e)
+    {
+        if (Model.Chosen?.Path is { } path)
+            Shell.Show(ViewIds.Assets, path);
+    }
+
+    private void CloseChosen(object sender, RoutedEventArgs e) => Model.Choose(null);
 
     private void OpenAssets(object sender, RoutedEventArgs e) => Shell.Navigate(ViewIds.Assets);
 

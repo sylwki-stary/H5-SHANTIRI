@@ -9,6 +9,7 @@ public sealed class CoreSession : INotifyPropertyChanged
     private readonly IResourceReader? _reader;
     private AppSettings _settings;
     private CancellationTokenSource _loading = new();
+    private readonly Dictionary<string, ResourceVersion> _versions = new(StringComparer.OrdinalIgnoreCase);
 
     public CoreSession(IEnumerable<IShantiriModule> modules, SettingsStore store, IResourceReader? reader = null, IModelRenderer? renderer = null,
         IAnimator? animator = null, ISoundPlayer? sounds = null)
@@ -46,7 +47,24 @@ public sealed class CoreSession : INotifyPropertyChanged
     public GameFolder? GameFolder { get; private set; }
 
     /// <summary>Spis plików gry albo null, gdy nie ma folderu lub trwa pierwszy odczyt.</summary>
-    public IResourceLibrary? Library { get; private set; }
+    public IResourceLibrary? Library
+    {
+        get;
+        private set
+        {
+            field = value;
+            UpdatePreview();
+        }
+    }
+
+    /// <summary>
+    /// Spis do oglądania plików: <see cref="Library"/> z wersjami, które użytkownik wybrał ręcznie. Projektant i zapis moda go nie używają,
+    /// bo muszą zaczynać od tego, co wczyta gra.
+    /// </summary>
+    public IResourceLibrary? PreviewLibrary { get; private set; }
+
+    /// <summary>Ile plików widać w innej wersji, niż wczyta gra.</summary>
+    public int ChosenVersions { get; private set; }
 
     public bool IsLibraryLoading { get; private set; }
 
@@ -114,6 +132,34 @@ public sealed class CoreSession : INotifyPropertyChanged
         ApplyGameFolder();
     }
 
+    /// <summary>Od teraz podgląd pokazuje tę wersję pliku. Wybór wygrywającej wersji przywraca to, co wczyta gra.</summary>
+    public void ChooseVersion(ResourceFile file, ResourceVersion version)
+    {
+        if (version == file.Winner)
+            _versions.Remove(file.Path);
+        else
+            _versions[file.Path] = version;
+        UpdatePreview();
+        PropertyChanged?.Invoke(this, new(nameof(PreviewLibrary)));
+    }
+
+    /// <summary>Wszystkie pliki znów widać tak, jak wczyta je gra.</summary>
+    public void ClearChosenVersions()
+    {
+        _versions.Clear();
+        UpdatePreview();
+        PropertyChanged?.Invoke(this, new(nameof(PreviewLibrary)));
+    }
+
+    private void UpdatePreview()
+    {
+        PreviewLibrary = _versions.Count == 0 ? Library : Library?.WithVersions(_versions);
+        ChosenVersions = _versions.Keys.Count(path => PreviewLibrary?.GetFile(path)?.Chosen is not null);
+        // Wybór zmienia też wygląd modeli, które używają pliku, więc musi być widoczny w całym programie.
+        Messages.Report("versions", ChosenVersions == 0 ? [] :
+            [new(MessageSeverity.Info, $"Podgląd używa ręcznie wybranych wersji plików: {ChosenVersions:N0}. Gra wczyta inne.", ViewIds.Assets)]);
+    }
+
     private void SaveSettings(AppSettings settings)
     {
         _settings = settings;
@@ -137,7 +183,12 @@ public sealed class CoreSession : INotifyPropertyChanged
 
         // Przy odświeżaniu tego samego folderu stary spis zostaje, aż powstanie nowy.
         if (GameFolder is not { IsReady: true } || GameFolder.Path != previous)
+        {
+            // Wybrane wersje pochodzą z archiwów, których inna gra nie ma.
+            if (GameFolder?.Path != previous)
+                _versions.Clear();
             Library = null;
+        }
         _loading.Cancel();
         _loading = new();
         LibraryLoading = LoadLibraryAsync(GameFolder, _loading.Token);

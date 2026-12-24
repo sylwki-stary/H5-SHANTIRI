@@ -44,6 +44,8 @@ public sealed class SceneTests : IDisposable
         var scene = model.Scene!;
         Assert.Equal(2, scene.Actors.Count);
         Assert.All(scene.Actors, actor => Assert.Null(actor.Animation));
+        Assert.Equal([1, 2], scene.Actors.Select(actor => actor.Source!.Number));
+        Assert.Equal(["wall.xdb", "town.xdb"], scene.Actors.Select(actor => _game.Load().ReadSceneObject(actor.Source!).File!.Path));
         Assert.Equal(new PointLight(new(1, 2, 3), 7, new(0.5f, 0.25f, 0)) { IsStill = true }, Assert.Single(scene.Lights));
         // Kamera stoi w miejscu Pos i patrzy o 90 stopni w lewo od osi Y. Kąt 90 stopni w poziomie to 73,74 w pionie przy obrazie 4:3.
         Assert.InRange(Vector3.Distance(new(-9, 2, 3), scene.Camera.Target), 0, 0.001f);

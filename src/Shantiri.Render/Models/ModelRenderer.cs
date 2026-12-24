@@ -51,6 +51,9 @@ public sealed class ModelRenderer : IModelRenderer
         }
     }
 
+    public SceneObject? Find(SceneContent scene, SceneCamera camera, ModelPose? pose, Vector2 point, float aspect) =>
+        ObjectFinder.Find(scene, camera, pose, point, aspect);
+
     public void Dispose()
     {
         lock (_lock)
@@ -272,8 +275,11 @@ public sealed class ModelRenderer : IModelRenderer
             _device.Begin(canvas.Target, canvas.Depth, new(view.Background, 1));
             var straight = ViewTransform.Create(view.Camera, center, size, (float)canvas.Width / canvas.Height);
             DrawScene(parts, drops, view, straight, isReflection: false);
+            var outlineStep = model.Scene is null ? 0.03f : 0.1f;
             if (view.ShowsOutlines)
-                DrawOutlines([.. parts.Where(part => part.Outline is not null && straight.Sees(part.Center, part.Half + new Vector3(Margin)))], model.Scene is null ? 0.03f : 0.1f, view.Seconds);
+                DrawOutlines([.. parts.Where(part => part.Outline is not null && straight.Sees(part.Center, part.Half + new Vector3(Margin)))], null, outlineStep, view.Seconds);
+            if (view.Chosen is { } chosen)
+                DrawOutlines(Array.FindAll(parts, part => part.Source == chosen), OutlineColors.Chosen, outlineStep, view.Seconds);
             if (view.Light.SunFlares is { } flares && _glare.Update(flares, straight, parts, view.Seconds) is { } quads)
                 _sprites.DrawFlares(quads);
             _device.End();
@@ -347,7 +353,7 @@ public sealed class ModelRenderer : IModelRenderer
         // Najpierw wszystkie obiekty zaznaczają w szablonie swój kształt, a potem powłoki kładą kolor tylko poza nim.
         // H5-Render: docs/engine/13a-effect-functions.md, VA 008F71B0; grubość: ui_combat_hilight_radius i ui_adventure_hilight_radius
         // Dwa założenia, bo badania tego nie rozstrzygają: obrys widać także zza przeszkód, a powłoka barwi każdy punkt tylko raz.
-        private void DrawOutlines(PlacedPart[] parts, float step, float seconds)
+        private void DrawOutlines(PlacedPart[] parts, Vector4? color, float step, float seconds)
         {
             const int one = 2, inverseSourceAlpha = 6, always = 8, greater = 5, keep = 1, replace = 3, bodyMark = 255;
             const float strength = 0.08f;
@@ -384,7 +390,7 @@ public sealed class ModelRenderer : IModelRenderer
                 {
                     var material = part.Content.Material;
                     _device.Set(RenderState.Cull, material.IsTwoSided ? 1 : 2);
-                    _device.SetPixelConstants(0, part.Outline!.Value * strength);
+                    _device.SetPixelConstants(0, (color ?? part.Outline!.Value) * strength);
                     _device.SetVertexConstants(49, new Vector4(0, material.Zoom, 0, 0));
                     SetTexture(0, ShadowMap.HasHoles(material) ? material.Texture : null, _white);
                     SetMotion(material, seconds);
@@ -564,7 +570,7 @@ public sealed class ModelRenderer : IModelRenderer
             {
                 var parts = FindCopy(item.Model, item.Pose.Bones).Parts;
                 for (var i = 0; i < parts.Length; i++)
-                    result.Add(new(item.Model.Parts[i], parts[i], item.Place, item.Pose.Opacity[i], item.Outline));
+                    result.Add(new(item.Model.Parts[i], parts[i], item.Place, item.Pose.Opacity[i], item.Outline, item.Source));
             }
             return result;
         }
@@ -597,7 +603,7 @@ public sealed class ModelRenderer : IModelRenderer
             {
                 var (model, parts) = ((ModelContent)group.Key!, Load((ModelContent)group.Key!).Parts);
                 for (var i = 0; i < parts.Length; i++)
-                    props.AddRange(group.Select(prop => new PlacedPart(model.Parts[i], parts[i], prop.Place, 1, prop.Outline)));
+                    props.AddRange(group.Select(prop => new PlacedPart(model.Parts[i], parts[i], prop.Place, 1, prop.Outline, prop.Source)));
             }
             _props = [.. props];
             foreach (var part in props)

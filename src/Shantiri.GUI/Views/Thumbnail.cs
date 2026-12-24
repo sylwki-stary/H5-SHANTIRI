@@ -25,6 +25,7 @@ public sealed class Thumbnail : Image
     private static readonly SemaphoreSlim Slots = new(3);
     private static readonly Dictionary<ResourceFile, BitmapSource?> Images = [];
     private static readonly Queue<ResourceFile> Order = [];
+    private static IResourceLibrary? _known;
 
     public Thumbnail() => Loaded += (_, _) => Load();
 
@@ -49,6 +50,13 @@ public sealed class Thumbnail : Image
         Source = null;
         if (!IsLoaded || File is not ResourceFile file || Library is not IResourceLibrary library || !CanHaveImage(file))
             return;
+        // Ten sam materiał może w nowym spisie wskazywać teksturę w innej wersji.
+        if (_known != library)
+        {
+            _known = library;
+            Images.Clear();
+            Order.Clear();
+        }
         if (Images.TryGetValue(file, out var known))
         {
             Source = known;
@@ -59,11 +67,13 @@ public sealed class Thumbnail : Image
         try
         {
             // Przy szybkim przewijaniu kafelek może już pokazywać inny plik.
-            if (File as ResourceFile != file || !IsLoaded)
+            if (File as ResourceFile != file || !IsLoaded || _known != library)
                 return;
             if (!Images.TryGetValue(file, out var image))
             {
                 image = await Task.Run(() => Read(library, file));
+                if (_known != library)
+                    return;
                 Keep(file, image);
             }
             if (File as ResourceFile == file)

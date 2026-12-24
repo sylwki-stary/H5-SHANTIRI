@@ -176,6 +176,36 @@ public sealed class CoreSessionTests : IDisposable
         Assert.Contains("dysk", Assert.Single(session.Messages.Items).Text);
     }
 
+    [Fact]
+    public async Task Chosen_version_changes_only_the_preview_and_survives_a_refresh()
+    {
+        var file = new ResourceFile("Units/Imp.dds", ResourceKind.Texture,
+            [new(new("mod.h5u", "mod.h5u", ResourceSourceKind.Extra), 2, 10), new(new("data.pak", "data.pak", ResourceSourceKind.Archive), 1, 10)]);
+        var library = new FakeLibrary([]) { KnownFile = file };
+        var session = CreateSession(new FakeReader(() => library));
+        session.SetGameFolder(_folder.CreateGame());
+        await session.LibraryLoading;
+        Assert.Same(library, session.PreviewLibrary);
+
+        session.ChooseVersion(file, file.Versions[1]);
+        session.RefreshGameFolder();
+        await session.LibraryLoading;
+
+        Assert.Same(library, session.Library);
+        Assert.Equal("data.pak", session.PreviewLibrary!.GetFile(file.Path)!.Shown.Source.Name);
+        Assert.Equal(1, session.ChosenVersions);
+        Assert.Equal(MessageSeverity.Info, Assert.Single(session.Messages.Items).Severity);
+
+        session.ChooseVersion(file, file.Winner);
+        Assert.Same(library, session.PreviewLibrary);
+        Assert.Empty(session.Messages.Items);
+
+        session.ChooseVersion(file, file.Versions[1]);
+        session.SetGameFolder(null);
+        Assert.Equal(0, session.ChosenVersions);
+        Assert.DoesNotContain(session.Messages.Items, message => message.Severity == MessageSeverity.Info);
+    }
+
     private CoreSession CreateSession(IResourceReader reader) =>
         new([], new SettingsStore(Path.Combine(_folder.Path, "Data")), reader);
 
@@ -191,7 +221,10 @@ public sealed class CoreSessionTests : IDisposable
         public IReadOnlyList<string> GetFolders(ResourceSource? source, string folder) => [];
         public ResourceResult Find(ResourceQuery query, CancellationToken cancellation) => throw new NotSupportedException();
         public Stream Open(ResourceFile file, ResourceVersion version) => throw new NotSupportedException();
-        public ResourceFile? GetFile(string path) => null;
+        public ResourceFile? KnownFile { get; init; }
+        public ResourceFile? GetFile(string path) => KnownFile?.Path == path ? KnownFile : null;
+        public IResourceLibrary WithVersions(IReadOnlyDictionary<string, ResourceVersion> versions) =>
+            this with { KnownFile = KnownFile! with { Chosen = versions.GetValueOrDefault(KnownFile.Path) } };
         public ResourceObject ReadObject(ResourceFile file, string? id) => throw new NotSupportedException();
         public ResourceObject? ReadObject(ResourceField? field) => null;
         public IReadOnlyList<ObjectVariant> FindVariants(ResourceObject source) => [];
@@ -205,6 +238,7 @@ public sealed class CoreSessionTests : IDisposable
         public ResourceContent? ReadContent(ResourceFile file, int textureSize) => null;
         public GameSound? ReadSound(ResourceFile file, ResourceObject? source) => null;
         public SceneSounds ReadSceneSounds(SceneContent scene) => new([], [], [], []);
+        public SceneObjectFacts ReadSceneObject(SceneObject source) => throw new NotSupportedException();
         public ResourceFile? FindTexture(ResourceObject source) => null;
         public ModSummary SaveMod(string path, ResourceFile file, IReadOnlyList<ClipEffect> effects) => throw new NotSupportedException();
         public Func<IResourceLibrary>? CreateLinks { get; init; }

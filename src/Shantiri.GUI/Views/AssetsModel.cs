@@ -139,6 +139,7 @@ internal sealed class AssetsModel : INotifyPropertyChanged
     private string? _pathToSelect;
     private CancellationTokenSource _previewing = new();
     private CancellationTokenSource? _copying;
+    private bool _refreshesPreview;
 
     public AssetsModel(CoreSession session)
     {
@@ -218,8 +219,9 @@ internal sealed class AssetsModel : INotifyPropertyChanged
         get;
         set
         {
-            if (field?.File != value?.File)
+            if (field?.File != value?.File || _refreshesPreview)
                 ShowPreview(value?.File);
+            _refreshesPreview = false;
             field = value;
             Notify(nameof(Selected));
             Notify(nameof(Details));
@@ -243,6 +245,24 @@ internal sealed class AssetsModel : INotifyPropertyChanged
     public bool IsCopying => _copying is not null;
 
     public ResourceDetails Details => new(Selected, Location, _library, _session.AreLinksLoading);
+
+    /// <summary>Ile plików widać w ręcznie wybranej wersji.</summary>
+    public string ChosenText => $"Pliki z ręcznie wybraną wersją: {_session.ChosenVersions:N0}";
+    public bool HasChosen => _session.ChosenVersions > 0;
+
+    /// <summary>Pokazuje inną wersję zaznaczonego pliku, tutaj i wszędzie, gdzie widać ten plik.</summary>
+    public void ChooseVersion(ResourceVersion version)
+    {
+        if (Selected?.File is { } file && version != file.Shown)
+            _session.ChooseVersion(file, version);
+    }
+
+    public void ClearChosenVersions()
+    {
+        // Zaznaczony plik może używać innego, który właśnie wraca do wersji z gry.
+        _refreshesPreview = true;
+        _session.ClearChosenVersions();
+    }
 
     public void GoTo(ResourceLocation location)
     {
@@ -385,11 +405,11 @@ internal sealed class AssetsModel : INotifyPropertyChanged
 
     private void TakeLibrary()
     {
-        if (_library == _session.Library && _library is not null)
+        if (_library == _session.PreviewLibrary && _library is not null)
             return;
-        // Spis uzupełniony o powiązania ma te same foldery, więc rozwinięte drzewo i historia zostają.
-        var sameFolders = _library is not null && _library.Sources == _session.Library?.Sources;
-        _library = _session.Library;
+        // Spis uzupełniony o powiązania albo z inną wybraną wersją ma te same foldery, więc rozwinięte drzewo i historia zostają.
+        var sameFolders = _library is not null && _library.Sources == _session.PreviewLibrary?.Sources;
+        _library = _session.PreviewLibrary;
         if (sameFolders)
         {
             Notify(null);
@@ -611,9 +631,15 @@ internal sealed class ResourceDetails(ResourceRow? row, ResourceLocation locatio
             version.Source.Name,
             Version = version,
             IsWinner = index == 0,
+            IsShown = version == file.Shown,
             Info = $"{version.Modified?.ToString("d MMM yyyy, HH:mm:ss") ?? "bez daty"}, {ResourceText.Size(version.Size)}",
         }),
     ];
+
+    public bool HasManyVersions => row?.File is { Versions.Count: > 1 };
+
+    /// <summary>Uwaga, że podgląd różni się od tego, co wczyta gra.</summary>
+    public string? ChosenNote => row?.File is { Chosen: { } chosen } ? $"Podgląd pokazuje wersję ze źródła {chosen.Source.Name}. Gra wczyta wygrywającą." : null;
 
     public IReadOnlyList<string> Missing => IsFile && library is not null ? library.GetMissing(row!.File!) : [];
     public bool HasMissing => Missing.Count > 0;

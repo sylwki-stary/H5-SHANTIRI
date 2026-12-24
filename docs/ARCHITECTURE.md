@@ -46,6 +46,7 @@ Mniejsze tematy są folderami w module, na przykład `Render/Lighting`, a nie os
 
 - **Kontrakt** jest w `Core/ResourceLibrary.cs`, a odczyt w `Assets/Files`. `CoreSession` wczytuje spis w tle po wskazaniu folderu i udostępnia go jako `Library`.
 - **Spis jest niezmienny.** Zawiera wszystkie wersje każdego pliku, od wygrywającej. Odświeżenie tworzy nowy spis. Archiwa otwiera się tylko na czas czytania, więc program ich nie blokuje.
+- **Wersja do podglądu.** Użytkownik może obejrzeć przegraną wersję pliku. `WithVersions` tworzy wtedy spis, który czyta ją zamiast wygrywającej, także w modelach i scenach, które używają pliku. `CoreSession` udostępnia go jako `PreviewLibrary`, a biorą go tylko widoki Zasoby i Obiekt. Projektant, zapis moda, wyszukiwanie i powiązania zostają przy tym, co wczyta gra. Wybór trwa do zamknięcia programu albo zmiany folderu gry.
 - **Własny czytnik ZIP.** `ZipArchive` z .NET odrzuca `data.pak`, bo plików jest więcej, niż mieści licznik w ZIP.
 - **Rodzaj zasobu** pochodzi najpierw z nazwy pliku, a po odczytaniu bazy XDB z typu obiektu w pliku.
 - **Bez podpiętego moda.** Program pokazuje stan gry uruchomionej zwyczajnie. Mod podpięty przez edytor wygrywa zawsze, ale tego trybu jeszcze nie ma.
@@ -127,6 +128,7 @@ Mniejsze tematy są folderami w module, na przykład `Render/Lighting`, a nie os
 - **Mgła i kopuła nieba** działają tylko w scenie. Pojedynczy model ze światłem, które je ma, wygląda jak dotąd.
 - **Gotowe światło** (lightmapa) zastępuje w części zwykłe tło i nieruchome światła sceny. Światła efektów dalej na nią padają.
 - **Mapa cienia** obejmuje w scenie to, co widzi kamera, najdalej 200 jednostek. Na oddalonej mapie sięga dalej.
+- **Wskazywanie obiektów.** Każdy model sceny zna swój `SceneObject`, czyli element listy obiektów pliku. `ObjectFinder` z `Render` szuka najbliższego trójkąta, który widać pod kursorem, a `ReadSceneObject` z `Assets` podaje nazwę i plik. Obiekt bez własnego modelu ma w scenie `SceneMark`.
 
 ## Mapy
 

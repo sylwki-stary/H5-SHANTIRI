@@ -238,6 +238,9 @@ public sealed record ModelView(SceneLight Light, SceneCamera Camera, int Width, 
     /// <summary>Obiekty, z którymi w grze da się coś zrobić, i bohaterowie mają obrys. Pojedynczy model ma go zawsze.</summary>
     public bool ShowsOutlines { get; init; }
 
+    /// <summary>Obiekt sceny, który ma obrys bez względu na to ustawienie, albo null.</summary>
+    public SceneObject? Chosen { get; init; }
+
     /// <summary>Obraz ma barwy z tury ducha.</summary>
     public bool IsGhostTurn { get; init; }
 }
@@ -247,6 +250,12 @@ public interface IModelRenderer : IDisposable
 {
     /// <exception cref="RenderException">Karta graficzna nie mogła narysować modelu.</exception>
     TextureImage Draw(ModelContent model, ModelView view);
+
+    /// <summary>Obiekt sceny, który widać w danym miejscu obrazu, albo null. Nie używa karty graficznej.</summary>
+    /// <param name="pose">Poza, w której jest teraz scena, albo null.</param>
+    /// <param name="point">Od -1 do 1, w prawo i w górę.</param>
+    /// <param name="aspect">Szerokość obrazu podzielona przez wysokość.</param>
+    SceneObject? Find(SceneContent scene, SceneCamera camera, ModelPose? pose, Vector2 point, float aspect);
 }
 
 public sealed class RenderException(string message) : Exception(message);

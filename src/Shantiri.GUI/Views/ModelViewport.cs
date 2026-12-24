@@ -10,7 +10,7 @@ namespace Shantiri.GUI.Views;
 
 /// <summary>
 /// Podgląd modelu albo sceny. Lewy przycisk myszy obraca, prawy przesuwa, kółko zbliża, a dwuklik wraca do początku.
-/// To samo robią strzałki, strzałki z klawiszem Shift, plus i minus oraz Home.
+/// To samo robią strzałki, strzałki z klawiszem Shift, plus i minus oraz Home. Kliknięcie bez ruchu myszy wskazuje obiekt sceny.
 /// Gdy scena ma nagrany przejazd kamery, obraz idzie za nim, a pierwszy ruch myszy albo klawisza zatrzymuje kamerę w tym miejscu i oddaje sterowanie.
 /// Rysuje tylko wtedy, gdy coś się zmieni, na przykład poza, i poza wątkiem okna. Bez animacji sam odmierza czas ruchomym materiałom.
 /// </summary>
@@ -38,6 +38,7 @@ public sealed class ModelViewport : FrameworkElement
         new((sender, _) => ((ModelViewport)sender).Redraw()));
     public static readonly DependencyProperty IsGhostTurnProperty = DependencyProperty.Register(nameof(IsGhostTurn), typeof(bool), typeof(ModelViewport),
         new((sender, _) => ((ModelViewport)sender).Redraw()));
+    public static readonly DependencyProperty ChosenProperty = Register<SceneObject>(nameof(Chosen), view => view.Redraw());
     private static readonly DependencyPropertyKey ProblemKey = DependencyProperty.RegisterReadOnly(
         nameof(Problem), typeof(string), typeof(ModelViewport), new(""));
     public static readonly DependencyProperty ProblemProperty = ProblemKey.DependencyProperty;
@@ -45,7 +46,8 @@ public sealed class ModelViewport : FrameworkElement
     private float _yaw = StartYaw, _pitch = StartPitch, _zoom = 1;
     private Vector3 _target;
     private float _floor; // Obrót i zbliżanie nie schodzą kamerą sceny niżej, bo pod gruntem nic nie widać.
-    private Point _mouse;
+    private Point _mouse, _pressed;
+    private bool _isClick;
     private WriteableBitmap? _image;
     private bool _isDrawing, _isOutdated, _isTicking;
     private long _start;
@@ -72,6 +74,12 @@ public sealed class ModelViewport : FrameworkElement
 
     /// <summary>Czy obiekty mają obrys.</summary>
     public bool ShowsOutlines { get => (bool)GetValue(ShowsOutlinesProperty); set => SetValue(ShowsOutlinesProperty, value); }
+
+    /// <summary>Obiekt sceny z obrysem albo null.</summary>
+    public SceneObject? Chosen { get => (SceneObject?)GetValue(ChosenProperty); set => SetValue(ChosenProperty, value); }
+
+    /// <summary>Kliknięto scenę. Obiekt jest pusty, gdy w tym miejscu żadnego nie ma.</summary>
+    public event Action<SceneObject?>? Picked;
 
     /// <summary>Czy obraz ma barwy z tury ducha.</summary>
     public bool IsGhostTurn { get => (bool)GetValue(IsGhostTurnProperty); set => SetValue(IsGhostTurnProperty, value); }
@@ -147,7 +155,8 @@ public sealed class ModelViewport : FrameworkElement
         Focus();
         if (e.ClickCount == 2 && e.ChangedButton == MouseButton.Left)
             ResetCamera();
-        _mouse = e.GetPosition(this);
+        _mouse = _pressed = e.GetPosition(this);
+        _isClick = e.ChangedButton == MouseButton.Left && e.ClickCount == 1;
         CaptureMouse();
         e.Handled = true;
     }
@@ -156,7 +165,22 @@ public sealed class ModelViewport : FrameworkElement
     {
         if (e.LeftButton == MouseButtonState.Released && e.RightButton == MouseButtonState.Released)
             ReleaseMouseCapture();
+        if (_isClick && e.ChangedButton == MouseButton.Left)
+            Pick(_pressed);
+        _isClick = false;
         e.Handled = true;
+    }
+
+    private async void Pick(Point place)
+    {
+        if (Model is not { Scene: { } scene } model || Renderer is not { } renderer || Picked is null)
+            return;
+        var (camera, pose) = (FindCamera(), Pose);
+        var point = new Vector2((float)(2 * place.X / ActualWidth - 1), (float)(1 - 2 * place.Y / ActualHeight));
+        var aspect = (float)(ActualWidth / ActualHeight);
+        var found = await Task.Run(() => renderer.Find(scene, camera, pose, point, aspect));
+        if (Model == model)
+            Picked?.Invoke(found);
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
@@ -168,6 +192,10 @@ public sealed class ModelViewport : FrameworkElement
         _mouse = position;
         if (x == 0 && y == 0)
             return; // Samo kliknięcie nie zatrzymuje przejazdu kamery.
+        // Drobne drgnięcie ręki to jeszcze nie ruch kamery.
+        if (_isClick && Math.Abs(position.X - _pressed.X) < SystemParameters.MinimumHorizontalDragDistance && Math.Abs(position.Y - _pressed.Y) < SystemParameters.MinimumVerticalDragDistance)
+            return;
+        _isClick = false;
         if (e.RightButton == MouseButtonState.Pressed)
             Move(x, y);
         else if (e.LeftButton == MouseButtonState.Pressed)
@@ -317,6 +345,7 @@ public sealed class ModelViewport : FrameworkElement
         {
             SharpTextures = SharpTextures,
             ShowsOutlines = ShowsOutlines,
+            Chosen = Chosen,
             IsGhostTurn = IsGhostTurn,
         };
         try

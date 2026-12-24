@@ -126,7 +126,13 @@
 
     <DockPanel Grid.Row="1" Grid.Column="2">
       <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="12,6">
-        <TextBlock Text="{Binding Status}" Style="{DynamicResource Secondary}" />
+        <DockPanel>
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Visibility="{Binding HasChosen, Converter={StaticResource ShowWhen}}">
+            <TextBlock Text="{Binding ChosenText}" Style="{DynamicResource Secondary}" VerticalAlignment="Center" Margin="12,0" />
+            <Button Content="Przywróć wersje z gry" Click="ClearChosenVersions" ToolTip="Wszystkie pliki znów widać w wersjach, które wczyta gra" />
+          </StackPanel>
+          <TextBlock Text="{Binding Status}" Style="{DynamicResource Secondary}" VerticalAlignment="Center" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+        </DockPanel>
       </Border>
       <Grid>
         <ListView x:Name="Files" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}" SelectionMode="Single"
@@ -262,6 +268,8 @@
               </ItemsControl>
             </StackPanel>
             <TextBlock Text="Wersje pliku" Style="{DynamicResource Strong}" Margin="0,20,0,8" />
+            <TextBlock Text="Zaznacz wersję, którą chcesz oglądać. Pliki gry się nie zmieniają." Style="{DynamicResource Secondary}" Margin="0,0,0,8"
+                       Visibility="{Binding HasManyVersions, Converter={StaticResource ShowWhen}}" />
             <ItemsControl ItemsSource="{Binding Versions}" Focusable="False">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
@@ -270,14 +278,18 @@
                       <DockPanel>
                         <TextBlock DockPanel.Dock="Right" Text="wygrywa" Style="{DynamicResource Strong}"
                                    Visibility="{Binding IsWinner, Converter={StaticResource ShowWhen}}" />
-                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" />
+                        <RadioButton IsChecked="{Binding IsShown, Mode=OneWay}" Tag="{Binding Version}" Click="ChooseVersion" ToolTip="{Binding Name}"
+                                     AutomationProperties.Name="{Binding Name}"
+                                     IsEnabled="{Binding DataContext.HasManyVersions, RelativeSource={RelativeSource AncestorType=ItemsControl}}">
+                          <TextBlock Text="{Binding Name}" />
+                        </RadioButton>
                       </DockPanel>
                       <TextBlock Text="{Binding Info}" Style="{DynamicResource Secondary}" />
                       <Button Content="Zapisz tę wersję…" HorizontalAlignment="Left" Margin="0,8,0,0" Tag="{Binding Version}" Click="SaveVersion" />
                     </StackPanel>
                   </Border>
                   <DataTemplate.Triggers>
-                    <DataTrigger Binding="{Binding IsWinner}" Value="True">
+                    <DataTrigger Binding="{Binding IsShown}" Value="True">
                       <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource Accent}" />
                     </DataTrigger>
                   </DataTemplate.Triggers>
@@ -285,6 +297,7 @@
               </ItemsControl.ItemTemplate>
             </ItemsControl>
             <TextBlock Text="{Binding Reason}" Style="{DynamicResource Secondary}" />
+            <TextBlock Text="{Binding ChosenNote}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="0,8,0,0" />
             <TextBlock Text="Używany przez" Style="{DynamicResource Strong}" Margin="0,20,0,4" />
             <TextBlock Text="{Binding UsersText}" Style="{DynamicResource Secondary}" />
             <ItemsControl ItemsSource="{Binding Users}" Focusable="False">

@@ -17,7 +17,7 @@ internal static class SceneAnimator
         {
             if (!poses.TryGetValue((actor.Model, actor.Animation, actor.Delay), out var found))
                 poses.Add((actor.Model, actor.Animation, actor.Delay), found = GetPose(actor, seconds - actor.Delay, animator));
-            return new PosedModel(actor.Model, actor.Route is { } route ? actor.Place * Matrix4x4.CreateTranslation(route.Find(seconds)) : actor.Place, found) { Outline = actor.Outline };
+            return new PosedModel(actor.Model, actor.Route is { } route ? actor.Place * Matrix4x4.CreateTranslation(route.Find(seconds)) : actor.Place, found) { Outline = actor.Outline, Source = actor.Source };
         })];
         return pose with
         {
@@ -28,8 +28,9 @@ internal static class SceneAnimator
         };
     }
 
+    // Modele efektu należą do tego samego obiektu.
     private static IEnumerable<PosedModel> PlaceModels(PosedModel actor) =>
-        actor.Place.IsIdentity ? actor.Pose.Models : actor.Pose.Models.Select(model => model with { Place = model.Place * actor.Place });
+        actor.Place.IsIdentity && actor.Source is null ? actor.Pose.Models : actor.Pose.Models.Select(model => model with { Place = model.Place * actor.Place, Source = actor.Source });
 
     private static IEnumerable<ParticleSprite> PlaceSprites(PosedModel actor)
     {
