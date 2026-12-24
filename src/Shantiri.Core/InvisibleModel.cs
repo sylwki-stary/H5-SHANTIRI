@@ -21,13 +21,17 @@ internal static class InvisibleModel
                 ? "Ta scena nie ma w plikach gry żadnego modelu do pokazania." : null;
         if (Vector3.Distance(model.Min, model.Max) < Smallest)
             return "Model ma w spoczynku zerową wielkość i rośnie dopiero w animacji.";
-        var materials = model.Parts.Select(part => part.Material).ToArray();
-        if (materials.All(material => material.Kind == MaterialKind.ReflectingWater))
-            return "Ta woda pokazuje tylko odbicie, a w samym modelu nie ma co się odbić.";
-        if (materials.All(material => material is { IsAdditive: true, Texture: null }))
-            return "Model świeci samą teksturą, a jej nie ma.";
-        return model.Parts.All(IsTransparent) ? "Model jest przezroczysty: jego tekstura nie ma w tych miejscach krycia." : null;
+        // Każda część może być niewidoczna z innego powodu, na przykład jezioro z przezroczystym brzegiem.
+        var reasons = model.Parts.Select(ExplainPart).Distinct().ToArray();
+        return reasons.Contains(null) ? null : string.Join(' ', reasons);
     }
+
+    private static string? ExplainPart(ModelPart part) => part.Material switch
+    {
+        { Kind: MaterialKind.ReflectingWater } => "Ta woda pokazuje tylko odbicie, a w samym modelu nie ma co się odbić.",
+        { IsAdditive: true, Texture: null } => "Model świeci samą teksturą, a jej nie ma.",
+        _ => IsTransparent(part) ? "Model jest przezroczysty: jego tekstura nie ma w tych miejscach krycia." : null,
+    };
 
     private static bool IsTransparent(ModelPart part)
     {

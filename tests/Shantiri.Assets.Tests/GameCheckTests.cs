@@ -101,6 +101,25 @@ public sealed class GameCheckTests : IDisposable
         Assert.DoesNotContain(failures, finding => finding.File.Name == "geometry.xdb");
     }
 
+    [Fact]
+    public void Every_part_of_a_hidden_model_may_have_its_own_reason()
+    {
+        ModelTests.AddTriangle(_game, 2);
+        AddText("lake.xdb", """
+            <Model><Materials>
+            <Item href="#n:inline(Material)" id="a"><Material><DielMirror>1</DielMirror><Effect>M_REFLECT_WATER</Effect></Material></Item>
+            <Item href="#n:inline(Material)" id="b"><Material><Texture href="/t.xdb#xpointer(/Texture)"/><AlphaMode>AM_ALPHA_TEST</AlphaMode></Material></Item>
+            </Materials><Geometry href="/geometry.xdb#xpointer(/Geometry)"/></Model>
+            """);
+        AddText("t.xdb", "<Texture><DestName href=\"t.dds\"/></Texture>");
+        _game.AddLoose("t.dds", Dds(2, 2, 1, 32, 0xFF00, new byte[16]));
+
+        var finding = Assert.Single(Run(new FakeRenderer(isVisible: false)).Result.Findings, finding => finding.File.Name == "lake.xdb");
+
+        Assert.Equal((GameCheckKind.Note, "Ta woda pokazuje tylko odbicie, a w samym modelu nie ma co się odbić. Model jest przezroczysty: jego tekstura nie ma w tych miejscach krycia."),
+            (finding.Kind, finding.Text));
+    }
+
     private (GameCheckResult Result, IResourceLibrary Library) Run(IModelRenderer renderer, IProgress<GameCheckProgress>? progress = null)
     {
         var library = _game.Load().WithLinks(TestContext.Current.CancellationToken);

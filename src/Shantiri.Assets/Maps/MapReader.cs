@@ -122,6 +122,7 @@ internal sealed class MapReader(ResourceLibrary library)
     private List<MapObject> ReadObjects(ResourceObject source, Terrain terrain, MapLooks looks, int floor)
     {
         var result = new List<MapObject>();
+        var outside = 0;
         var known = new Dictionary<string, ResourceObject?>(StringComparer.OrdinalIgnoreCase);
         foreach (var field in source.Items("objects").Where(SceneReader.IsSet))
         {
@@ -138,10 +139,22 @@ internal sealed class MapReader(ResourceLibrary library)
             var look = shared is null ? null : SceneReader.TryRead(() => looks.Read(item, shared, key));
             if (shared is null || look is null)
                 _missingObjects.Add(SceneReader.FileOf(sharedField));
+            else if (Place(item, shared, look, terrain) is var placed && IsFarOutside(placed.Place.Translation, terrain))
+                outside++;
             else
-                result.Add(Place(item, shared, look, terrain) with { Outline = FindOutline(item, shared) });
+                result.Add(placed with { Outline = FindOutline(item, shared) });
         }
+        if (outside > 0)
+            _problems.Add($"Podgląd pomija obiekty, które stoją daleko poza mapą: {outside}.");
         return result;
+    }
+
+    // Jedna z map gry ma trzy kępy trawy trzy miliardy pól dalej. Przez nie cała mapa byłaby za mała, żeby ją zobaczyć.
+    // Granica jest wyborem podglądu: obiekt liczy się, dopóki stoi nie dalej od brzegu niż wynosi bok mapy.
+    private static bool IsFarOutside(Vector3 place, Terrain terrain)
+    {
+        var (width, height) = (2 * terrain.Width, 2 * terrain.Height);
+        return !(place.X >= -width && place.X <= 2 * width && place.Y >= -height && place.Y <= 2 * height);
     }
 
     // Pole ma 2 jednostki, a obiekt stoi na jego środku. H5-Render: docs/pseudocode/terrain.md §3, VA 00A42F60; docs/pseudocode/adventure-floors.md (wysokość)

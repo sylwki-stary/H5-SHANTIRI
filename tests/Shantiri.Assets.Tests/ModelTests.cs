@@ -396,7 +396,8 @@ public sealed class ModelTests : IDisposable
     private void AddGeometry(string fields, params int[] parts) => AddGeometry(_game, fields, parts);
 
     /// <summary>Plik geometry.xdb z jednym trójkątem.</summary>
-    internal static void AddTriangle(GameFixture game) => AddGeometry(game, "<NumMeshes>1</NumMeshes>", 1);
+    /// <param name="parts">Ile części z osobnym materiałem ma siatka.</param>
+    internal static void AddTriangle(GameFixture game, int parts = 1) => AddGeometry(game, $"<NumMeshes>1</NumMeshes><MaterialQuantities><Item>{parts}</Item></MaterialQuantities>", parts);
 
     private static void AddGeometry(GameFixture game, string fields, params int[] parts)
     {

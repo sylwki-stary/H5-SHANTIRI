@@ -129,12 +129,13 @@ public sealed class MapTests : IDisposable
         AddMap(Fill((_, _) => 16),
             Object(1, "tree", "<x>1</x><y>2</y><z>0</z>") + Object(2, "tree", "<x>2</x><y>2</y><z>1</z>", "<ScalePercent>50</ScalePercent>")
             + Object(3, "mine", "<x>1</x><y>0</y><z>0</z>", "<Rot>1.5708</Rot>") + Object(4, "tree", "<x>1</x><y>1</y><z>0</z>", "<Floor>1</Floor>")
-            + Object(5, "brak", "<x>0</x><y>0</y><z>0</z>") + Object(6, "hidden", "<x>0</x><y>0</y><z>0</z>"));
+            + Object(5, "brak", "<x>0</x><y>0</y><z>0</z>") + Object(7, "tree", "<x>3.37026e+009</x><y>1</y><z>0</z>") + Object(6, "hidden", "<x>0</x><y>0</y><z>0</z>"));
         AddText("hidden.xdb", "<AdvMapStaticShared><Model/><Effect/></AdvMapStaticShared>"); // niewidzialny budynek nie jest brakiem
 
         var model = Read();
 
-        Assert.Equal(["Nie odczytano wyglądu obiektów: brak.xdb."], model.Problems);
+        Assert.Equal(["Podgląd pomija obiekty, które stoją daleko poza mapą: 1.", "Nie odczytano wyglądu obiektów: brak.xdb."], model.Problems);
+        Assert.InRange(model.Max.X, 2 * Side, 100);
         var props = model.Scene!.Props;
         Assert.Equal(4, props.Count); // teren i trzy obiekty tego piętra
         Assert.Same(props[1].Model, props[2].Model);

@@ -24,7 +24,12 @@ internal sealed class GrannyReader
     // a gra według niego zamienia stary plik na nowy układ. H5-Render: docs/pseudocode/granny.md §4 (granny2.dll 5001F810, 5001AA70)
     private const uint OldTag = 0x80000010;
 
+    // Jeden szkielet w grze zapisano wersją nowszą niż biblioteka gry. Według jego drzewa typów szkielet leży tam, gdzie w zwykłej wersji,
+    // a inaczej zapisane są tylko krzywe ruchu.
+    private const uint NewTag = 0x80000015;
+
     private readonly bool _isOld;
+    private readonly bool _isNew;
     private readonly byte[][] _sections;
     private readonly Dictionary<Pointer, Pointer> _targets = [];
     private readonly Pointer _root;
@@ -39,9 +44,10 @@ internal sealed class GrannyReader
         if (!file.AsSpan().StartsWith(Magic))
             throw new InvalidDataException("To nie jest plik Granny 2.");
         int Header(int index) => I32(file, HeaderStart + index * 4);
-        if (Header(0) != 6 || (uint)Header(9) is not (OldTag or 0x80000011 or 0x80000013))
+        if (Header(0) != 6 || (uint)Header(9) is not (OldTag or 0x80000011 or 0x80000013 or NewTag))
             throw new InvalidDataException("Nieznana wersja pliku Granny.");
         _isOld = (uint)Header(9) == OldTag;
+        _isNew = (uint)Header(9) == NewTag;
 
         var table = HeaderStart + Header(3);
         _sections = new byte[Header(4)][];
@@ -79,6 +85,8 @@ internal sealed class GrannyReader
         var granny = new GrannyReader(file);
         if (granny.Items(granny._root + 0x4C).FirstOrDefault() is not { } clip)
             throw new InvalidDataException("Plik nie zawiera animacji.");
+        if (granny._isNew)
+            throw new InvalidDataException("Ruch jest zapisany w nowszej wersji Granny, której gra nie używa.");
         IReadOnlyList<BoneTrack> tracks = [];
         IReadOnlyList<NumberTrack> numbers = [];
         var markers = new List<ClipMarker>();

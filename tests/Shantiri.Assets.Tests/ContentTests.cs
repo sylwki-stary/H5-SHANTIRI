@@ -129,6 +129,7 @@ public sealed class ContentTests
         Assert.Equal(new(Vector3.Zero, Quaternion.Identity, Matrix4x4.Identity), skeleton.Bones[0].Rest);
         Assert.Equal(new(new(1, 2, 3), Quaternion.Identity, new(1, 4, 7, 0, 2, 5, 8, 0, 3, 6, 9, 0, 0, 0, 0, 1)), skeleton.Bones[1].Rest);
         Assert.Equal(5, skeleton.Bones[1].InverseBind.M11);
+        Assert.Equal(skeleton.Bones, GrannyReader.ReadSkeleton(file.ToArray(0x80000015)).Bones); // nowsza wersja ma szkielet w tym samym miejscu
         Assert.Throws<InvalidDataException>(() => GrannyReader.ReadSkeleton(file.Int(0x2A0, 2).ToArray()));
     }
 
@@ -156,6 +157,7 @@ public sealed class ContentTests
         Assert.Equal(("Flag.Transparency", 1f), (Assert.Single(clip.Numbers).Name, clip.Numbers[0].Curve.Points[0]));
         Assert.Equal([new(0.5f, "hit")], clip.Markers);
         Assert.Throws<InvalidDataException>(() => GrannyReader.ReadSkeleton(file.ToArray()));
+        Assert.Throws<InvalidDataException>(() => GrannyReader.ReadClip(file.ToArray(0x80000015)));
         Assert.Throws<InvalidDataException>(() => GrannyReader.ReadClip(file.Int(0x210, 5).ToArray()));
     }
 

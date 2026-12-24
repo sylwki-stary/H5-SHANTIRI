@@ -56,7 +56,7 @@ internal sealed class ObjectReader(Func<string, ResourceFile?> findFile)
     /// Czy pole ma ścieżkę źródła, z którego twórcy gry przygotowali plik: sceny z programu graficznego albo jej ustawień.
     /// Klasy silnika nie mają takich pól (H5-Render: research/evidence/RN140A-fields.csv), więc brak tego pliku niczego nie psuje.
     /// </summary>
-    internal static bool IsSourcePath(string name) => name is "SrcName" or "ExpScene" or "ExpSrcClip" or "ExpSrcClipFolder" or "ExpSettingsFile";
+    internal static bool IsSourcePath(string name) => name is "SrcName" or "ExpScene" or "ExpSrcScene" or "ExpSrcClip" or "ExpSrcClipFolder" or "ExpSettingsFile";
 
     private sealed class Document(ResourceFile file, XmlNode root, Func<string, ResourceFile?> findFile)
     {
