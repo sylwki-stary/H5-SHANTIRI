@@ -36,6 +36,17 @@ public sealed record GameFolder(
         }
     }
 
+    /// <summary>Plik moda o tej nazwie w folderze gry albo null, gdy nazwa nie nadaje się na nazwę pliku.</summary>
+    // H5-Render: docs/engine/02-files.md, tabela rang: gra czyta UserMODs/*.h5u.
+    public string? FindModPath(string name)
+    {
+        name = name.Trim();
+        if (name.Length == 0 || name[^1] == '.' || name.Any(c => c < ' ' || "<>:\"/\\|?*".Contains(c)))
+            return null;
+        var folder = new DirectoryInfo(Path).EnumerateDirectories("UserMODs", AnyCase).FirstOrDefault()?.FullName ?? System.IO.Path.Combine(Path, "UserMODs");
+        return System.IO.Path.Combine(folder, name.EndsWith(".h5u", StringComparison.OrdinalIgnoreCase) ? name : name + ".h5u");
+    }
+
     private static GameFolder Unusable(string path, string problem) => new(path, [], [], [], problem);
 
     private static IReadOnlyList<GameFile> List(string root, string directory, params string[] extensions) =>

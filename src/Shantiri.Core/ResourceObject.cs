@@ -28,4 +28,8 @@ public sealed record ResourceField(string Name, string Text, IReadOnlyList<Resou
 /// <param name="Path">Ścieżka w grze, po uwzględnieniu folderu pliku z odwołaniem.</param>
 /// <param name="File">Wskazany plik albo null, gdy gra go nie ma.</param>
 /// <param name="ObjectId">Identyfikator obiektu w środku pliku albo null, gdy chodzi o cały plik.</param>
-public sealed record ResourceLink(string Path, ResourceFile? File, string? ObjectId, bool IsMissing);
+public sealed record ResourceLink(string Path, ResourceFile? File, string? ObjectId, bool IsMissing)
+{
+    /// <summary>Zapis w pliku od znaku #, na przykład #xpointer(/Texture). Pusty, gdy go nie ma.</summary>
+    public string Fragment { get; init; } = "";
+}

@@ -25,6 +25,33 @@ internal sealed class ObjectReader(Func<string, ResourceFile?> findFile)
             : throw new InvalidDataException($"W pliku nie ma obiektu o identyfikatorze {id}.");
     }
 
+    /// <summary>Dzieli odwołanie na ścieżkę od korzenia gry, identyfikator obiektu i część od znaku #.</summary>
+    /// <returns>Pusta ścieżka oznacza ten sam plik.</returns>
+    // H5-Render: docs/pseudocode/xdb.md, VA 00B9D3A0, 00B9EA00 i 009EB500. Człon ".." nie jest skracany.
+    public static (string Path, string? Id, string Fragment) SplitLink(string href, ResourceFile file)
+    {
+        var hash = href.LastIndexOf('#');
+        var (path, fragment) = hash < 0 ? (href, "") : (href[..hash], href[hash..]);
+        path = path.Replace('\\', '/');
+        if (path.Length > 0)
+            path = path[0] == '/' ? path[1..] : file.Folder.Length == 0 ? path : $"{file.Folder}/{path}";
+        return (path, Between(fragment, "id(", ")"), fragment);
+    }
+
+    /// <summary>Typ obiektu zapisanego w tym elemencie albo null, gdy element nie zawiera obiektu.</summary>
+    public static string? GetInlineType(XmlNode node) =>
+        node.Href is { } href && href.StartsWith("#n:", StringComparison.Ordinal) ? Between(href, "(", ")") ?? "" : null;
+
+    private static string? Between(string text, string start, string end)
+    {
+        var from = text.IndexOf(start, StringComparison.Ordinal);
+        if (from < 0)
+            return null;
+        from += start.Length;
+        var to = text.IndexOf(end, from, StringComparison.Ordinal);
+        return to < 0 ? null : text[from..to];
+    }
+
     private sealed class Document(ResourceFile file, XmlNode root, Func<string, ResourceFile?> findFile)
     {
         private Dictionary<string, XmlNode>? _inline;
@@ -39,9 +66,8 @@ internal sealed class ObjectReader(Func<string, ResourceFile?> findFile)
         public ResourceField CreateField(XmlNode node, string binFolder)
         {
             // H5-Render: docs/pseudocode/xdb.md, VA 00B9CD00 i 00B9D3A0: obiekt w środku jest w elemencie o nazwie swojego typu.
-            if (node.Href is { } inline && inline.StartsWith("#n:", StringComparison.Ordinal))
+            if (GetInlineType(node) is { } type)
             {
-                var type = Between(inline, "(", ")");
                 var content = string.IsNullOrEmpty(node.Id) ? null : node.Children.FirstOrDefault(child => child.Name == type);
                 return new(node.Name, "", []) { Object = content is null ? null : CreateObject(content, node.Id) };
             }
@@ -88,17 +114,12 @@ internal sealed class ObjectReader(Func<string, ResourceFile?> findFile)
             }
         }
 
-        // H5-Render: docs/pseudocode/xdb.md, VA 00B9D3A0, 00B9EA00 i 009EB500. Człon ".." nie jest skracany.
         private ResourceLink CreateLink(string href)
         {
-            var hash = href.LastIndexOf('#');
-            var path = (hash < 0 ? href : href[..hash]).Replace('\\', '/');
-            var id = hash < 0 ? null : Between(href[hash..], "id(", ")");
+            var (path, id, fragment) = SplitLink(href, file);
             var isHere = path.Length == 0;
-            path = isHere ? file.Path : path[0] == '/' ? path[1..] : file.Folder.Length == 0 ? path : $"{file.Folder}/{path}";
-
             var found = isHere ? file : findFile(path);
-            return new(found?.Path ?? path, found, id, found is null || (isHere && id is not null && FindInline(id) is null));
+            return new(found?.Path ?? path, found, id, found is null || (isHere && id is not null && FindInline(id) is null)) { Fragment = fragment };
         }
 
         // Plik z danymi obiektu. H5-Render: docs/engine/06-geometry.md, 07-animation.md, 12-light.md, 12d-light-helpers.md,
@@ -116,15 +137,5 @@ internal sealed class ObjectReader(Func<string, ResourceFile?> findFile)
             "Sound" => node.Children.Any(child => child is { Name: "NeedLocalization", Text: "true" or "1" }) ? "SoundsLoc" : "Sounds",
             _ => "",
         };
-
-        private static string? Between(string text, string start, string end)
-        {
-            var from = text.IndexOf(start, StringComparison.Ordinal);
-            if (from < 0)
-                return null;
-            from += start.Length;
-            var to = text.IndexOf(end, from, StringComparison.Ordinal);
-            return to < 0 ? null : text[from..to];
-        }
     }
 }

@@ -28,7 +28,7 @@
       <DockPanel Margin="12,0">
         <ToggleButton x:Name="MessagesToggle" DockPanel.Dock="Right" VerticalAlignment="Center" MinHeight="24"
                       Content="{Binding Messages.Items.Count}" ContentStringFormat="Komunikaty: {0}" />
-        <TextBlock DockPanel.Dock="Right" Text="Tylko odczyt" VerticalAlignment="Center" Margin="24,0"
+        <TextBlock DockPanel.Dock="Right" Text="Pliki gry tylko do odczytu" VerticalAlignment="Center" Margin="24,0"
                    Style="{DynamicResource Secondary}" />
         <TextBlock Text="{Binding GameStatus}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
                    ToolTip="{Binding GameStatus}" />

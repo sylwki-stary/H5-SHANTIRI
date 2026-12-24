@@ -80,6 +80,15 @@ public interface IResourceLibrary
     SceneLight ReadLight(ResourceFile file);
 
     /// <summary>
+    /// Zapisuje obiekt z nowymi efektami animacji w modzie. Pliki gry zostają bez zmian. Gdy mod już istnieje, dokłada do niego pliki.
+    /// Ten spis zapisanych plików nie zna, więc potem trzeba wczytać nowy.
+    /// </summary>
+    /// <param name="path">Plik moda na dysku.</param>
+    /// <param name="file">Obiekt, do którego należą animacje.</param>
+    /// <exception cref="InvalidDataException">Nie da się złożyć działającego moda. Powód jest w treści, a plik moda się nie zmienia.</exception>
+    ModSummary SaveMod(string path, ResourceFile file, IReadOnlyList<ClipEffect> effects);
+
+    /// <summary>
     /// Czyta wszystkie pliki XDB i tworzy spis, który zna ich typy i powiązania. Działa długo, więc wołaj poza wątkiem okna.
     /// </summary>
     IResourceLibrary WithLinks(CancellationToken cancellation);
@@ -93,6 +102,12 @@ public interface IResourceLibrary
     /// <summary>Ścieżki, do których plik się odwołuje, choć gra ich nie ma.</summary>
     IReadOnlyList<string> GetMissing(ResourceFile file);
 }
+
+/// <summary>Co trafiło do moda.</summary>
+/// <param name="Replaced">Pliki gry, które mod zastępuje. Zmiana dotyczy wszystkiego, co ich używa.</param>
+/// <param name="Added">Nowe pliki, których używają tylko pliki zastąpione.</param>
+/// <param name="NeededMods">Inne mody, z których pochodzą zmieniane pliki.</param>
+public sealed record ModSummary(IReadOnlyList<string> Replaced, IReadOnlyList<string> Added, IReadOnlyList<string> NeededMods);
 
 public enum ResourceSourceKind
 {
@@ -114,14 +129,13 @@ public sealed record ResourceSource(string Name, string Path, ResourceSourceKind
 public sealed record ResourceVersion(ResourceSource Source, uint DosTime, long Size, long Position = 0)
 {
     /// <summary>Data dla człowieka albo null, gdy zapis jest nieprawidłowy.</summary>
-    public DateTime? Modified
+    public DateTime? Modified => ToDateTime(DosTime);
+
+    public static DateTime? ToDateTime(uint dosTime)
     {
-        get
-        {
-            var (date, time) = (DosTime >> 16, DosTime & 0xFFFF);
-            var text = $"{1980 + (date >> 9)}-{date >> 5 & 15}-{date & 31} {time >> 11}:{time >> 5 & 63}:{(time & 31) * 2}";
-            return DateTime.TryParseExact(text, "yyyy-M-d H:m:s", null, 0, out var modified) ? modified : null;
-        }
+        var (date, time) = (dosTime >> 16, dosTime & 0xFFFF);
+        var text = $"{1980 + (date >> 9)}-{date >> 5 & 15}-{date & 31} {time >> 11}:{time >> 5 & 63}:{(time & 31) * 2}";
+        return DateTime.TryParseExact(text, "yyyy-M-d H:m:s", null, 0, out var modified) ? modified : null;
     }
 }
 

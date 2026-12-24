@@ -123,6 +123,15 @@ Mniejsze tematy są folderami w module, na przykład `Render/Lighting`, a nie os
 
 Składany obiekt opisuje niezmienny `ObjectDesign`. Każda zmiana tworzy nowy opis, dlatego cofanie to powrót do poprzedniego. Efekty rozkłada na klocki `Assets`, a podgląd dostaje klocki zamiast efektu z gry. Zmiana klocka nie przerywa animacji.
 
+Mod zapisuje `SaveMod` ze spisu plików, a składa go `Assets/Mods`:
+
+- **Które pliki.** `ObjectCopier` idzie od obiektu do zmienionej animacji. Obiekt zostaje pod swoją ścieżką, a zestaw, animacja i efekt dostają kopie w `Shantiri/<ścieżka obiektu>/`. Dzięki temu inne obiekty, które używają tych samych animacji, się nie zmieniają. Model bez własnych animacji zmienia postacie, które go używają.
+- **Kopia co do bajtu.** `XdbText` zmienia w pliku tylko odwołania. Pola, których program nie zna, zostają.
+- **Efekt od nowa.** `EffectWriter` zapisuje klocki w jednym pliku, razem z obiektami, które były w ich środku.
+- **Archiwum.** `ModArchive` dokłada pliki tylko do modów z własnym znacznikiem `shantiri.txt`. Daty dobiera tak, żeby mod wygrał z wersją, która wygrywa teraz. Najpierw powstaje cały nowy plik, a dopiero potem zastępuje stary.
+
+Po zapisie program wczytuje spis od nowa, więc Projektant pokazuje obiekt już z moda.
+
 Kolejność prac jest w [PLAN.md](PLAN.md).
 
 ## Technologia

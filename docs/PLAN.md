@@ -27,5 +27,5 @@ Kolejność ustalił właściciel 23 grudnia 2026. Każdy etap zaczyna się na j
 - **Kolory i style tylko z `Themes`**, już od pierwszego okna. Wartości kolorów nie wpisuje się w `GUI`.
 - **Najpierw motyw ciemny.** Jasny można dodać później bez zmiany okien.
 - **Assets i przeglądarka rosną razem.** Każdy krok etapu 3 daje coś, co widać w programie.
-- **Do etapu 5b program tylko czyta pliki.** Potem zapisuje wyłącznie nowy mod.
+- **Program zapisuje wyłącznie własne mody.** Archiwów gry i cudzych modów nie zmienia.
 - **Wierność sprawdza się na plikach gry właściciela**, osobnym testem na jego dysku. Testy w repozytorium używają danych utworzonych w kodzie.

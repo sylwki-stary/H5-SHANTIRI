@@ -73,6 +73,19 @@ public sealed class ObjectDesignTests
     }
 
     [Fact]
+    public void Only_animations_with_a_changed_effect_are_saved()
+    {
+        var part = Part("a");
+        var original = new ObjectDesign([Animation("idle", "idle.xdb"), Animation("move", "move.xdb"), Animation("death", "death.xdb")], [])
+            .Add("ogień", "idle.xdb#", [part]).Add("dym", "move.xdb#", [part]);
+
+        Assert.Empty(original.FindChanges(original));
+        Assert.Empty(original.SetPart(1, 0, part with { }).FindChanges(original));
+        var changes = original.SetPart(1, 0, part with { Speed = 2 }).Remove(2).FindChanges(original);
+        Assert.Equal([("idle", 1), ("move", 0)], changes.Select(change => (change.Clip.Name, change.Parts.Count)));
+    }
+
+    [Fact]
     public void Light_can_hold_only_a_numbered_bone()
     {
         Assert.Equal(["Effect2"], (Part("a") with { Kind = EffectPartKind.Light }).FindBones(Skeleton));

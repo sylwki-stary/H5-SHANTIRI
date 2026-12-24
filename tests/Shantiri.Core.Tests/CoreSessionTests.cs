@@ -186,6 +186,7 @@ public sealed class CoreSessionTests : IDisposable
         public SceneLight ReadLight(ResourceFile file) => SceneLight.Default;
         public ResourceContent? ReadContent(ResourceFile file, int textureSize) => null;
         public ResourceFile? FindTexture(ResourceObject source) => null;
+        public ModSummary SaveMod(string path, ResourceFile file, IReadOnlyList<ClipEffect> effects) => throw new NotSupportedException();
         public Func<IResourceLibrary>? CreateLinks { get; init; }
         public IResourceLibrary WithLinks(CancellationToken cancellation) => CreateLinks?.Invoke() ?? this;
         public bool HasLinks => false;

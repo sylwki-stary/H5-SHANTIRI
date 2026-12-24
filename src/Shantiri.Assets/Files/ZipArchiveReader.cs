@@ -16,7 +16,9 @@ internal static class ZipArchiveReader
     private const int LocalHeaderSize = 30;
 
     private static readonly UTF8Encoding StrictUtf8 = new(false, throwOnInvalidBytes: true);
-    private static readonly Encoding SystemAnsi = GetSystemAnsi();
+    /// <summary>Kodowanie nazw w nowych archiwach. Gra porównuje nazwy z odwołaniami w stronie kodowej systemu.</summary>
+    // H5-Render: docs/pseudocode/xdb.md, HrefToDBID, VA 00B9D3A0 i 00A491A0.
+    public static readonly Encoding SystemAnsi = GetSystemAnsi();
 
     // H5-Render: docs/pseudocode/files.md, VA 0047BEA0 (katalog) i 0047C060 (nazwa).
     // Gra bierze ostatnie 22 bajty bez szukania komentarza, a wpisy czyta do końca katalogu, nie według licznika.

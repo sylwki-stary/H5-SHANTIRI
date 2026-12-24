@@ -40,6 +40,16 @@ public sealed class GameFolderTests : IDisposable
     }
 
     [Fact]
+    public void Mod_name_becomes_a_file_the_game_mounts()
+    {
+        var game = GameFolder.Check(_folder.CreateGame());
+
+        Assert.Equal(Path.Combine(game.Path, "UserMODs", "Ognisty rycerz.h5u"), game.FindModPath(" Ognisty rycerz "));
+        Assert.Equal(Path.Combine(game.Path, "UserMODs", "a.H5U"), game.FindModPath("a.H5U"));
+        Assert.All(["", " ", "../a", "a\\b", "a?", "a."], name => Assert.Null(game.FindModPath(name)));
+    }
+
+    [Fact]
     public void Explains_why_a_folder_cannot_be_used()
     {
         Assert.Contains("nie istnieje", GameFolder.Check(Path.Combine(_folder.Path, "missing")).Problem);

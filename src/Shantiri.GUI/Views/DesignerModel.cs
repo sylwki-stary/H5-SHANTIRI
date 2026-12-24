@@ -4,7 +4,7 @@ using Shantiri.Core;
 
 namespace Shantiri.GUI.Views;
 
-/// <summary>Stan widoku Projektant: klocki z gry, składany obiekt i jego podgląd. Pliki gry pozostają bez zmian.</summary>
+/// <summary>Stan widoku Projektant: klocki z gry, składany obiekt, jego podgląd i zapis do moda. Pliki gry pozostają bez zmian.</summary>
 internal sealed class DesignerModel : INotifyPropertyChanged
 {
     private readonly CoreSession _session;
@@ -19,6 +19,9 @@ internal sealed class DesignerModel : INotifyPropertyChanged
     private IReadOnlyList<string> _loadProblems = [];
     private (int Effect, int Part)? _selection;
     private int _opening;
+    private AnimationChoice? _wanted;
+    private bool _isSaving;
+    private bool _isBlocked;
 
     public DesignerModel(CoreSession session)
     {
@@ -59,6 +62,32 @@ internal sealed class DesignerModel : INotifyPropertyChanged
     /// <summary>Wynik ostatniego dodania klocka, gdy się nie udało.</summary>
     public string AddProblem { get; private set; } = "";
 
+    /// <summary>Nazwa moda, do którego trafi obiekt. Zostaje do zamknięcia programu, żeby kolejne obiekty trafiały do tego samego.</summary>
+    public string ModName
+    {
+        get;
+        set
+        {
+            field = value;
+            ShowSaving();
+        }
+    } = "SHANTIRI";
+
+    public bool CanSave => SaveHint.Length == 0;
+
+    /// <summary>Dlaczego nie można teraz zapisać. Pusty tekst, gdy można.</summary>
+    public string SaveHint => _isSaving ? "Zapisywanie…"
+        : _session.GameFolder is not { IsReady: true } game ? "Najpierw wskaż folder gry."
+        : game.FindModPath(ModName) is null ? "Wpisz nazwę moda, która może być nazwą pliku."
+        : _library is not { HasLinks: true } ? "Trwa odczyt powiązań między plikami. Zapis będzie możliwy za chwilę."
+        : _work is null || Design.FindChanges(_work.Original).Count == 0 ? "Obiekt nie ma jeszcze zmian do zapisania."
+        : _isBlocked ? "Najpierw popraw problemy zaznaczone na czerwono."
+        : "";
+
+    /// <summary>Wynik ostatniego zapisu.</summary>
+    public string SaveResult { get; private set; } = "";
+    public bool SaveFailed { get; private set; }
+
     private ObjectDesign Design => _work?.Design ?? ObjectDesign.Empty;
 
     /// <summary>Otwiera obiekt albo dodaje klocek do otwartego, zależnie od tego, co jest w pliku.</summary>
@@ -66,7 +95,7 @@ internal sealed class DesignerModel : INotifyPropertyChanged
     {
         if (_library?.GetFile(path) is { } file && BlockPalette.IsBlock(file))
             Add(file);
-        else if (path != _path || !IsReady)
+        else if (path != _path || (!IsReady && !_isSaving))
             Open(path);
     }
 
@@ -79,7 +108,11 @@ internal sealed class DesignerModel : INotifyPropertyChanged
             Palette.Show(_session.Library);
         }
         // Nowy spis otwiera ten sam obiekt ponownie. Podgląd ma wtedy wrócić do tej samej animacji.
-        var wanted = path == _path ? Player.Selected : null;
+        // Zapis i odczyt powiązań otwierają go kilka razy z rzędu, więc odtwarzacz może być akurat pusty.
+        if (path != _path)
+            (_wanted, SaveResult) = (null, "");
+        else if (Player.Selected?.Animation is not null)
+            _wanted = Player.Selected;
         (_library, _path, _work, Model, IsReady, _loadProblems) = (_session.Library, path, null, null, false, []);
         _marked.Clear();
         (_selection, AddProblem) = (null, "");
@@ -113,14 +146,54 @@ internal sealed class DesignerModel : INotifyPropertyChanged
 
         // Zmieniony obiekt zostaje taki, jaki był. Z nowego spisu bierze tylko listę animacji.
         if (!_works.TryGetValue(path!, out var work) || work.History.Count == 0)
-            _works[path!] = work = new() { Design = loaded.Design };
+            _works[path!] = work = new() { Design = loaded.Design, Original = loaded.Design };
         else
             work.Design = work.Design with { Clips = loaded.Design.Clips };
         (_work, Model, _loadProblems, IsReady) = (work, loaded.Model, loaded.Problems, true);
         var clips = work.Design.Clips;
         var first = clips.FirstOrDefault(clip => clip.Name.StartsWith("idle", StringComparison.OrdinalIgnoreCase)) ?? clips[0];
-        Player.Show(library, Model, clips, wanted?.Animation is null ? new(first) : wanted);
+        Player.Show(library, Model, clips, _wanted ?? new(first));
         ShowDesign();
+    }
+
+    public async void Save()
+    {
+        if (!CanSave || _library is not { } library || _path is not { } path || library.GetFile(path) is not { } file)
+            return;
+        var mod = _session.GameFolder!.FindModPath(ModName)!;
+        var changes = Design.FindChanges(_work!.Original);
+        // Od tej chwili obiekt jest nieczynny, żeby zmiana zrobiona w trakcie zapisu nie przepadła.
+        var work = _work;
+        (_isSaving, IsReady, EmptyText) = (true, false, "Zapisywanie moda…");
+        ShowDesign();
+        try
+        {
+            var summary = await Task.Run(() => library.SaveMod(mod, file, changes));
+            (SaveFailed, SaveResult) = (false, Describe(summary, Path.GetFileName(mod)));
+            // Od teraz pierwotnym obiektem jest ten z moda. Otworzy go nowy spis.
+            _works.Remove(path);
+            _isSaving = false;
+            if (_path == path)
+            {
+                (_wanted, _work, Model, EmptyText) = (Player.Selected?.Animation is null ? null : Player.Selected, null, null, "Wczytywanie zapisanego obiektu…");
+                Player.Show(library, null, [], null);
+            }
+            ShowDesign();
+            _session.RefreshGameFolder();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            (_isSaving, SaveFailed, SaveResult) = (false, true, $"Nie zapisano moda. {e.Message}");
+            if (_work == work)
+                IsReady = true;
+            ShowDesign();
+        }
+    }
+
+    private static string Describe(ModSummary summary, string mod)
+    {
+        var text = $"Zapisano w UserMODs/{mod}. Mod zmienia: {string.Join(", ", summary.Replaced)}. Dodatkowo ma {ResourceText.Count(summary.Added.Count, "nowy plik", "nowe pliki", "nowych plików")}.";
+        return summary.NeededMods.Count == 0 ? text : $"{text} Zmieniane pliki pochodzą z innych modów, więc zostaw je w grze: {string.Join(", ", summary.NeededMods)}.";
     }
 
     public async void Add(ResourceFile file)
@@ -266,7 +339,8 @@ internal sealed class DesignerModel : INotifyPropertyChanged
     private void ShowProblems()
     {
         var problems = IsReady ? Design.FindProblems(Model?.Skeleton) : [];
-        Problems = [.. problems.Select(problem => new ProblemRow(problem.Text, problem.IsConflict ? problem.Effect : null)), .. _loadProblems.Select(text => new ProblemRow(text, null))];
+        Problems = [.. problems.Select(problem => new ProblemRow(problem.Text, problem.IsConflict ? problem.Effect : null, problem.IsBlocking)), .. _loadProblems.Select(text => new ProblemRow(text, null, false))];
+        _isBlocked = problems.Any(problem => problem.IsBlocking);
         _session.Messages.Report("designer", [.. problems.Select(problem =>
             new Message(problem.IsBlocking ? MessageSeverity.Error : MessageSeverity.Warning, $"Projektant, {Title}: {problem.Text}", ViewIds.Designer))]);
         ShowEditor();
@@ -295,6 +369,12 @@ internal sealed class DesignerModel : INotifyPropertyChanged
             Editor = new(_selection!.Value, part, Model?.Skeleton, Edit);
         PropertyChanged?.Invoke(this, new(nameof(Editor)));
         PropertyChanged?.Invoke(this, new(nameof(HasNoEditor)));
+    }
+
+    private void ShowSaving()
+    {
+        PropertyChanged?.Invoke(this, new(nameof(CanSave)));
+        PropertyChanged?.Invoke(this, new(nameof(SaveHint)));
     }
 
     private void ShowAddProblem(string text)
@@ -340,13 +420,17 @@ internal sealed class DesignerModel : INotifyPropertyChanged
     private sealed class Work
     {
         public required ObjectDesign Design { get; set; }
+
+        /// <summary>Obiekt taki, jaki jest w grze.</summary>
+        public required ObjectDesign Original { get; init; }
+
         public Stack<ObjectDesign> History { get; } = [];
         public (int, int, string)? LastEdit { get; set; }
     }
 }
 
 /// <param name="Conflict">Efekt, którego połączenie z innymi rozwiązuje problem, albo null.</param>
-internal sealed record ProblemRow(string Text, int? Conflict)
+internal sealed record ProblemRow(string Text, int? Conflict, bool IsBlocking)
 {
     public bool CanMerge => Conflict is not null;
 }
