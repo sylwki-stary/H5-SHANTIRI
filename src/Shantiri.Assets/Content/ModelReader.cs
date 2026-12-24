@@ -129,7 +129,7 @@ internal sealed class ModelReader(ResourceLibrary library, bool isOnMap = false)
     }
 
     // H5-Render: docs/engine/08c-geometry-helpers.md, VA 00B720C0
-    private static ModelMaterial DefaultMaterial => new() { Color = new(0.8f) };
+    public static ModelMaterial DefaultMaterial => new() { Color = new(0.8f) };
 
     /// <summary>Czyta każdy materiał raz, bo na mapie używa go wiele modeli.</summary>
     public ModelMaterial ReadMaterial(ResourceField field, int index = 0)

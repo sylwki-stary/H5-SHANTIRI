@@ -23,6 +23,12 @@ public partial class ObjectView : UserControl
                 if (e.PropertyName is null) // Nowy model, a nie kolejna klatka animacji.
                     ShowPanels();
             };
+            Model.Exchange.PropertyChanged += (_, _) =>
+            {
+                // Zakładka właśnie zniknęła, a jej treść by została.
+                if (!Model.Exchange.IsAvailable && ExchangeTab.IsSelected)
+                    DetailsPanel.SelectedIndex = 0;
+            };
             ShowPanels();
         };
         Viewport.Picked += source => Model.Choose(source);
@@ -101,6 +107,14 @@ public partial class ObjectView : UserControl
         Grid.SetColumn(Middle, isLarge ? 0 : 2);
         Grid.SetColumnSpan(Middle, isLarge ? 5 : 1);
         Grid.SetRowSpan(Preview, hasPlayer ? 1 : 3);
+    }
+
+    private void CheckDrop(object sender, DragEventArgs e) => ExchangePanel.CheckDrop(Model.Exchange, e);
+
+    private void UseDropped(object sender, DragEventArgs e)
+    {
+        if (ExchangePanel.UseDropped(Model.Exchange, e))
+            ExchangeTab.IsSelected = true;
     }
 
     private void SelectPart(object sender, RoutedPropertyChangedEventArgs<object> e)

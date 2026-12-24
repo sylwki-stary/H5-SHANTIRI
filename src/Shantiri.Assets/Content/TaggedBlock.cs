@@ -26,14 +26,16 @@ internal readonly struct TaggedBlock(ReadOnlyMemory<byte> data)
         return null;
     }
 
-    public IEnumerable<TaggedBlock> FindAll(byte tag)
+    public IEnumerable<TaggedBlock> FindAll(byte tag) => ReadAll().Where(block => block.Tag == tag).Select(block => new TaggedBlock(block.Data));
+
+    /// <summary>Wszystkie bloki po kolei.</summary>
+    public IEnumerable<(byte Tag, ReadOnlyMemory<byte> Data)> ReadAll()
     {
         var rest = data;
         while (rest.Length >= 2)
         {
-            var (found, size, start) = ReadHeader(rest.Span);
-            if (found == tag)
-                yield return new(rest.Slice(start, size));
+            var (tag, size, start) = ReadHeader(rest.Span);
+            yield return (tag, rest.Slice(start, size));
             rest = rest[(start + size)..];
         }
     }

@@ -122,6 +122,7 @@ internal static class StartupSmoke
                         await CheckAnimation(window, errors);
                     }
                 }
+                await CheckExchange(window, session, Path.Combine(work, "Test.glb"), errors);
                 await CheckEffect(window, errors);
                 await CheckSound(window, errors);
                 await CheckScene(window, errors);
@@ -178,6 +179,30 @@ internal static class StartupSmoke
             errors.WriteLine("Animacja się nie odtwarza.");
         if (Find<ModelViewport>(window).FirstOrDefault() is not { Pose.Sprites.Count: 1, HasImage: true })
             errors.WriteLine("Podgląd nie pokazuje efektu animacji.");
+    }
+
+    /// <summary>Eksportuje model do folderu próby i sprawdza, że panel „Wymiana” widzi w nim to samo, co w grze, a uszkodzony plik zgłasza.</summary>
+    private static async Task CheckExchange(MainWindow window, CoreSession session, string path, StringWriter errors)
+    {
+        window.Shell.Show(ViewIds.GameObject, TestObject);
+        await Task.Delay(500);
+        Find<TabItem>(window).First(tab => tab is { Name: "ExchangeTab", IsVisible: true }).IsSelected = true;
+        await Task.Delay(200);
+        var panel = Find<ExchangePanel>(window).First(panel => panel.IsVisible);
+        session.Exchange!.Export(session.Library!, session.Library!.GetFile(TestObject)!, path);
+        panel.Use(path);
+        await Expect("to samo, co w grze");
+        File.WriteAllText(path, "to nie jest model");
+        await Expect("Nie da się użyć pliku");
+
+        async Task Expect(string text)
+        {
+            var status = Find<TextBlock>(panel).First(block => block.Name == "Status");
+            for (var i = 0; i < 40 && !status.Text.Contains(text, StringComparison.Ordinal); i++)
+                await Task.Delay(250);
+            if (!status.Text.Contains(text, StringComparison.Ordinal))
+                errors.WriteLine($"Panel „Wymiana” powinien pokazać „{text}”, a pokazuje „{status.Text}”.");
+        }
     }
 
     /// <summary>Otwiera sam klocek efektu, bez obiektu, i czeka, aż zacznie się odtwarzać.</summary>

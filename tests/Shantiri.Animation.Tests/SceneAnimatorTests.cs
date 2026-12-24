@@ -102,6 +102,8 @@ public sealed class SceneAnimatorTests
             Calls++;
             return pose;
         }
+
+        public BoneTransform GetTransform(ClipContent clip, BoneTrack track, float time) => throw new NotSupportedException();
     }
 
     private static SkeletonContent CreateSkeleton(string bone) => new("", [new(bone, -1, new(default, Quaternion.Identity, Matrix4x4.Identity), Matrix4x4.Identity)]);

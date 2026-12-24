@@ -27,10 +27,16 @@ Kolejność ustalił właściciel 23 grudnia 2026. Każdy etap zaczyna się na j
 | 8b. Dźwięki scen i map | tło i muzyka menu, miast, aren i terenów mapy, dźwięki obiektów zależne od miejsca kamery | tło zmienia się razem z terenem pod kamerą, a obiekt słychać z jego strony |
 | 9. Wskazywanie obiektów | kliknięcie w podglądzie sceny i mapy, obrys, nazwa z gry, plik i pola obiektu | każdy obiekt mapy da się wskazać i otworzyć bez szukania go na liście |
 | 10a. Wygodna nawigacja | „Wstecz” i „Naprzód” między widokami, karty obiektów, ostatnie i ulubione, pamięć układu okna i filtrów, większy podgląd 3D, klikane i przeszukiwane pola | po powrocie z obiektu na mapę widać ją tak, jak ją zostawiono, a po ponownym uruchomieniu program wygląda tak samo |
+| 11a. Eksport modeli | siatka, tekstury, szkielet i animacje w jednym pliku `.glb`, bez dodatkowych programów | Blender pokazuje model tak, jak podgląd: z nazwami, kośćmi i ruchem |
+| 11b. Import modeli | odczyt `.glb`, lista zmian, pytania tylko tam, gdzie program nie może zdecydować sam, podgląd „Po zmianach” i „Przed”, zapis w modzie i przywracanie oryginału | eksport i import bez poprawek daje zero zmian na każdym modelu z gry właściciela, a poprawiony model wczytuje gra |
+| 11c. Import animacji | zmieniony i nowy ruch jako pliki Granny | poprawioną animację odtwarza gra |
+| 11d. Całkiem nowe modele | własny szkielet z pliku i nowy obiekt obok tego z gry | nowy obiekt widać w grze, gdy wskaże go stworzenie albo obiekt mapy |
 
 24 grudnia 2026 właściciel zlecił dostosowanie GUI do wygodnego moddingu, zaczynając od największych bolączek (etap 10a).
 
 24 grudnia 2026 właściciel przesunął etapy 6a i 6b przed 5b.
+
+24 grudnia 2026 właściciel zlecił wymianę modeli z edytorami, wszystkie etapy od 11a do 11d naraz.
 
 Podgląd nie pokazuje jeszcze: mgły wojny, śladów za bohaterem i przezroczystości obiektów, które zasłaniają widok. To części rozgrywki, a nie wyglądu plików. Pola `ColorTexture` mgły badania nie opisują.
 

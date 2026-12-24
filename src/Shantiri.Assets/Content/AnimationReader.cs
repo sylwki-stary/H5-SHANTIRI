@@ -169,10 +169,10 @@ internal sealed class AnimationReader(ResourceLibrary library)
             if (source.Type == "BasicSkelAnim")
                 Add(Path.GetFileNameWithoutExtension(file.Name), "Animacja", new("", "", []) { Object = source });
             if (source.Type == "AnimSet")
-                AddSet(source, "Zestaw animacji");
+                AddSet(source, "Zestaw animacji", file);
             foreach (var (field, name) in AnimationSets)
-                if (TryRead(() => library.ReadObject(source.Find(field))) is { } set)
-                    AddSet(set, name);
+                if (source.Find(field) is { } link && TryRead(() => library.ReadObject(link)) is { } set)
+                    AddSet(set, name, link.Link?.File);
             Add("", "Egzemplarz modelu", source.Find("SkelAnim"));
             AddList(source, "Model");
             if (TryRead(() => library.ReadObject(source.Find("Skeleton"))) is { } skeleton)
@@ -182,10 +182,10 @@ internal sealed class AnimationReader(ResourceLibrary library)
             source = next;
         }
 
-        void AddSet(ResourceObject set, string name)
+        void AddSet(ResourceObject set, string name, ResourceFile? place)
         {
             foreach (var item in set.Items("animations"))
-                Add(item.Fields.FirstOrDefault(field => field.Name == "Kind")?.Text ?? "", name, item.Fields.FirstOrDefault(field => field.Name == "Anim"));
+                this.Add(item.Fields.FirstOrDefault(field => field.Name == "Anim"), name + suffix, item.Fields.FirstOrDefault(field => field.Name == "Kind")?.Text ?? "", set: place);
         }
 
         void AddList(ResourceObject owner, string name)
@@ -197,13 +197,13 @@ internal sealed class AnimationReader(ResourceLibrary library)
         void Add(string name, string from, ResourceField? field) => this.Add(field, from + suffix, name);
     }
 
-    private void Add(ResourceField? field, string from, string name = "", ResourceFile? effect = null)
+    private void Add(ResourceField? field, string from, string name = "", ResourceFile? effect = null, ResourceFile? set = null)
     {
         if (field is not { Object: not null } and not { Link: not null })
             return;
         if (name.Length == 0)
             name = field.Link is { } link ? Path.GetFileNameWithoutExtension(link.Path) : "bez nazwy";
-        var added = new ModelAnimation(name, from, field) { Effect = effect };
+        var added = new ModelAnimation(name, from, field) { Effect = effect, Set = set };
         // Efekt często używa jednego modelu kilka razy.
         if (effect is null || !_found.Any(known => (known.Source, known.Key) == (added.Source, added.Key)))
             _found.Add(added);

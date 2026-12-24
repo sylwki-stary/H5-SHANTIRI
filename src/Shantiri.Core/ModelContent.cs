@@ -241,6 +241,9 @@ public sealed record ModelView(SceneLight Light, SceneCamera Camera, int Width, 
     /// <summary>Obiekt sceny, który ma obrys bez względu na to ustawienie, albo null.</summary>
     public SceneObject? Chosen { get; init; }
 
+    /// <summary>Nazwa siatki pojedynczego modelu, której części mają obrys, albo null.</summary>
+    public string? ChosenMesh { get; init; }
+
     /// <summary>Obraz ma barwy z tury ducha.</summary>
     public bool IsGhostTurn { get; init; }
 }

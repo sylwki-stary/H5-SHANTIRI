@@ -280,6 +280,8 @@ public sealed class ModelRenderer : IModelRenderer
                 DrawOutlines([.. parts.Where(part => part.Outline is not null && straight.Sees(part.Center, part.Half + new Vector3(Margin)))], null, outlineStep, view.Seconds);
             if (view.Chosen is { } chosen)
                 DrawOutlines(Array.FindAll(parts, part => part.Source == chosen), OutlineColors.Chosen, outlineStep, view.Seconds);
+            if (view.ChosenMesh is { } mesh && model.Scene is null)
+                DrawOutlines(Array.FindAll(parts, part => part.Content.MeshName == mesh), OutlineColors.Chosen, outlineStep, view.Seconds);
             if (view.Light.SunFlares is { } flares && _glare.Update(flares, straight, parts, view.Seconds) is { } quads)
                 _sprites.DrawFlares(quads);
             _device.End();

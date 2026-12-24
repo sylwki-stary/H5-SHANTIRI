@@ -30,7 +30,7 @@ public sealed record GameCheckType(string Name, int Count, int Shown);
 
 /// <param name="Slowest">Pliki, które zajęły najwięcej czasu.</param>
 public sealed record GameCheckResult(IReadOnlyList<GameCheckFinding> Findings, IReadOnlyList<GameCheckType> Types,
-    IReadOnlyList<(ResourceFile File, TimeSpan Time)> Slowest, int Models, int Animations, int Pictures);
+    IReadOnlyList<(ResourceFile File, TimeSpan Time)> Slowest, int Models, int Animations, int Pictures, int Exchanges);
 
 public readonly record struct GameCheckProgress(int Done, int Count, int Findings);
 
@@ -38,7 +38,8 @@ public readonly record struct GameCheckProgress(int Done, int Count, int Finding
 /// <param name="library">Spis z powiązaniami.</param>
 /// <param name="renderer">Bez niego nic nie jest rysowane.</param>
 /// <param name="animator">Bez niego animacje są tylko czytane.</param>
-public sealed class GameCheck(IResourceLibrary library, IModelRenderer? renderer, IAnimator? animator)
+/// <param name="exchange">Bez niego nic nie jest eksportowane na próbę.</param>
+public sealed class GameCheck(IResourceLibrary library, IModelRenderer? renderer, IAnimator? animator, IModelExchange? exchange = null)
 {
     private const int Side = 64, LargeSide = 512, MaxWorkers = 6, SlowestShown = 15;
     private const float FieldOfView = 35;
@@ -52,11 +53,12 @@ public sealed class GameCheck(IResourceLibrary library, IModelRenderer? renderer
     private readonly HashSet<string> _missingNames = new(library.Files.SelectMany(library.GetMissing).Select(path => path[(path.LastIndexOf('/') + 1)..]), StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentQueue<GameCheckFinding> _findings = new();
     private readonly ConcurrentDictionary<string, bool> _animations = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, bool> _exchanged = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentQueue<(ResourceFile File, bool IsShown, TimeSpan Time)> _checked = new();
 
     // Karta pamięta tylko ostatni model, więc wszystkie obrazy jednego modelu powstają po kolei.
     private readonly Lock _drawing = new();
-    private int _done, _models, _pictures;
+    private int _done, _models, _pictures, _exchanges;
 
     /// <summary>Działa długo, więc wołaj poza wątkiem okna.</summary>
     public GameCheckResult Run(IProgress<GameCheckProgress>? progress = null, CancellationToken cancellation = default)
@@ -77,7 +79,7 @@ public sealed class GameCheck(IResourceLibrary library, IModelRenderer? renderer
             [.. _checked.GroupBy(item => NameType(item.File)).Select(group => new GameCheckType(group.Key, group.Count(), group.Count(item => item.IsShown)))
                 .OrderByDescending(type => type.Count - type.Shown).ThenBy(type => type.Name, StringComparer.OrdinalIgnoreCase)],
             [.. _checked.OrderByDescending(item => item.Time).Take(SlowestShown).Select(item => (item.File, item.Time))],
-            _models, _animations.Count(animation => animation.Value), _pictures);
+            _models, _animations.Count(animation => animation.Value), _pictures, _exchanges);
     }
 
     /// <summary>Typ obiektu XDB, katalog danych BIN albo rozszerzenie.</summary>
@@ -107,9 +109,21 @@ public sealed class GameCheck(IResourceLibrary library, IModelRenderer? renderer
             return CheckAnimations(file, "", source, null);
 
         var isShown = CheckLook(file, "", source, false);
+        if (source.Type is "Character" or "Model")
+            Try(file, "wymiana", () => CheckExchange(file));
         foreach (var variant in library.FindVariants(source).Skip(1))
             Try(file, variant.Name, () => CheckLook(file, variant.Name, variant.Source, false));
         return isShown || library.FindTexture(source) is not null;
+    }
+
+    /// <summary>Model wyeksportowany dla edytora i od razu odczytany ma być taki sam jak w grze.</summary>
+    private void CheckExchange(ResourceFile file)
+    {
+        if (exchange is null || !exchange.CanExchange(library, file) || exchange.FindLosses(library, file, path => _exchanged.TryAdd(path, true)) is not { } losses)
+            return;
+        Interlocked.Increment(ref _exchanges);
+        foreach (var loss in losses)
+            Add(GameCheckKind.Failure, file, $"Model po eksporcie i imporcie jest inny. {loss}", "wymiana");
     }
 
     private bool CheckLook(ResourceFile file, string where, ResourceObject source, bool underground)

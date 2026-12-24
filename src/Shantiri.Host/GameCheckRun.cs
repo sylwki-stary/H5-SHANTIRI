@@ -11,7 +11,7 @@ internal static class GameCheckRun
     /// <param name="output">Folder na wynik. Pliki gry i ustawienia zostają bez zmian.</param>
     /// <param name="game">Folder gry albo null, gdy ma być ten z ustawień programu.</param>
     /// <returns>Kod wyjścia: 0, gdy sprawdzenie doszło do końca, bez względu na to, co znalazło.</returns>
-    public static int Run(string output, string? game, IResourceReader reader, IModelRenderer renderer, IAnimator animator)
+    public static int Run(string output, string? game, IResourceReader reader, IModelRenderer renderer, IAnimator animator, IModelExchange exchange)
     {
         Directory.CreateDirectory(output);
         try
@@ -25,7 +25,7 @@ internal static class GameCheckRun
             var progress = new ProgressFile(Path.Combine(output, "progress.txt"));
             progress.Write("Spis plikow i powiazan...");
             var library = reader.Load(folder, default).WithLinks(default);
-            var result = new GameCheck(library, renderer, animator).Run(progress);
+            var result = new GameCheck(library, renderer, animator, exchange).Run(progress);
             // Notatnik i Windows PowerShell rozpoznają polskie znaki po znaczniku na początku.
             File.WriteAllText(Path.Combine(output, "raport.txt"), GameCheckReport.CreateSummary(result, library, Stopwatch.GetElapsedTime(start)), Encoding.UTF8);
             File.WriteAllText(Path.Combine(output, "wszystko.txt"), GameCheckReport.CreateList(result), Encoding.UTF8);

@@ -12,7 +12,7 @@ public static class GameCheckReport
         var text = new StringBuilder();
         text.AppendLine("SHANTIRI: sprawdzenie plików gry");
         text.AppendLine();
-        text.AppendLine($"Plików: {library.Files.Count:N0}. Modeli i scen: {result.Models:N0}. Animacji na modelach: {result.Animations:N0}. Obrazów: {result.Pictures:N0}. Czas: {time:hh\\:mm\\:ss}.");
+        text.AppendLine($"Plików: {library.Files.Count:N0}. Modeli i scen: {result.Models:N0}. Animacji na modelach: {result.Animations:N0}. Obrazów: {result.Pictures:N0}. Modeli po eksporcie i imporcie: {result.Exchanges:N0}. Czas: {time:hh\\:mm\\:ss}.");
         text.AppendLine($"Źródła: {string.Join(", ", library.Sources.Select(source => source.Name))}");
         text.AppendLine("Liczba w nawiasie to liczba plików, w których widać dany problem. Pod nią jest kilka przykładów, a wszystkie są w pliku wszystko.txt.");
         foreach (var problem in library.Problems)
