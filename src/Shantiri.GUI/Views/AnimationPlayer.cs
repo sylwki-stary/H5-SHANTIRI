@@ -26,11 +26,12 @@ internal sealed record SpeedChoice(float Value)
     public override string ToString() => $"{Value:0.##}×";
 }
 
-/// <summary>Odtwarza animacje modelu: lista, zegar i bieżąca poza.</summary>
-internal sealed class AnimationPlayer(IAnimator? animator) : INotifyPropertyChanged
+/// <summary>Odtwarza animacje modelu: lista, zegar, bieżąca poza i dźwięk.</summary>
+internal sealed class AnimationPlayer : INotifyPropertyChanged
 {
     private static readonly AnimationChoice None = new((ModelAnimation?)null);
 
+    private readonly CoreSession _session;
     private IResourceLibrary? _library;
     private ModelContent? _model;
     private AnimationContent? _content;
@@ -38,6 +39,24 @@ internal sealed class AnimationPlayer(IAnimator? animator) : INotifyPropertyChan
     private long _lastTick;
     private bool _isTicking;
     private int _load;
+    private ISoundVoice? _voice;
+
+    public AnimationPlayer(CoreSession session)
+    {
+        _session = session;
+        session.PropertyChanged += (_, e) =>
+        {
+            // Oba widoki z animacją mają wspólne ustawienia dźwięku.
+            if (e.PropertyName is not (nameof(CoreSession.AnimationSounds) or nameof(CoreSession.SoundVolume)))
+                return;
+            PropertyChanged?.Invoke(this, new(nameof(PlaysSound)));
+            PropertyChanged?.Invoke(this, new(nameof(Volume)));
+            if (e.PropertyName == nameof(CoreSession.AnimationSounds))
+                StartSound();
+            else if (_voice is { } voice)
+                voice.Volume = session.SoundVolume;
+        };
+    }
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -80,6 +99,21 @@ internal sealed class AnimationPlayer(IAnimator? animator) : INotifyPropertyChan
     /// <summary>Czy scena ma kamerę nagraną w grze.</summary>
     public bool HasFlight => _content?.Flight is not null;
 
+    /// <summary>Czy wybrana animacja ma dźwięk.</summary>
+    public bool HasSound => _content?.Sound is not null;
+
+    public bool PlaysSound
+    {
+        get => _session.AnimationSounds;
+        set => _session.AnimationSounds = value;
+    }
+
+    public float Volume
+    {
+        get => _session.SoundVolume;
+        set => _session.SoundVolume = value;
+    }
+
     /// <summary>Koniec paska przewijania. Bez animacji pasek też musi mieć długość, żeby stał na początku.</summary>
     public float Duration => CanPlay ? _clock.Duration : 1;
     public string TimeText => CanPlay ? $"{_clock.Time:0.00} z {_clock.Duration:0.00} s" : "";
@@ -98,6 +132,7 @@ internal sealed class AnimationPlayer(IAnimator? animator) : INotifyPropertyChan
                 return;
             _clock.Time = value;
             ShowTime();
+            StartSound();
         }
     }
 
@@ -120,6 +155,8 @@ internal sealed class AnimationPlayer(IAnimator? animator) : INotifyPropertyChan
                 return;
             field = value;
             SetClockSpeed();
+            if (_voice is { } voice)
+                voice.Speed = value.Value;
         }
     } = SpeedChoice.All.First(speed => speed.Value == 1);
 
@@ -131,11 +168,20 @@ internal sealed class AnimationPlayer(IAnimator? animator) : INotifyPropertyChan
         {
             field = value;
             UpdateTicking();
+            StartSound();
         }
     }
 
     /// <summary>Użytkownik trzyma pasek przewijania, więc zegar czeka.</summary>
-    public bool IsHeld { get; set; }
+    public bool IsHeld
+    {
+        get;
+        set
+        {
+            field = value;
+            StartSound();
+        }
+    }
 
     /// <summary>Zmienia model i listę jego animacji.</summary>
     /// <param name="wanted">Animacja, która ma zagrać od razu, o ile jest na liście.</param>
@@ -177,6 +223,13 @@ internal sealed class AnimationPlayer(IAnimator? animator) : INotifyPropertyChan
         if (!IsPlaying && !IsLooped && _clock.Time >= _clock.Duration)
             Time = 0;
         SetPlaying(!IsPlaying && CanPlay);
+        StartSound();
+    }
+
+    public void Pause()
+    {
+        SetPlaying(false);
+        StartSound();
     }
 
     private async void Load(AnimationChoice choice, bool keepsPlace = false)
@@ -186,6 +239,7 @@ internal sealed class AnimationPlayer(IAnimator? animator) : INotifyPropertyChan
         {
             (_content, _clock, Pose, Facts, Problem) = (null, new(), null, "", "");
             SetPlaying(false);
+            StartSound();
             PropertyChanged?.Invoke(this, new(null));
         }
         if (choice.Animation is not { } animation || _library is not { } library || _model is not { } model)
@@ -216,6 +270,7 @@ internal sealed class AnimationPlayer(IAnimator? animator) : INotifyPropertyChan
                 .. content.MovementSpeed == 0 ? [] : (string[])[$"Model idzie w miejscu. W grze przesuwa się o {content.MovementSpeed * content.SpeedFactor:0.##} na sekundę."],
                 .. content.Clip.Markers.Count == 0 ? [] : (string[])["Znaczniki: "
                     + string.Join(", ", content.Clip.Markers.Select(marker => $"{marker.Text} {marker.Time:0.00} s"))],
+                .. content.Sound is not { } sound ? [] : (string[])[$"Dźwięk: {sound.Content.Duration:0.00} s{(sound.IsLooped ? ", w pętli" : "")}"],
             ]);
             problem = string.Join('\n', content.Problems.Concat(content.FindMismatch(model)));
         }
@@ -223,7 +278,22 @@ internal sealed class AnimationPlayer(IAnimator? animator) : INotifyPropertyChan
         ShowTime();
         if (!keepsPlace || content is null)
             SetPlaying(content is not null);
+        StartSound();
         PropertyChanged?.Invoke(this, new(null));
+    }
+
+    /// <summary>
+    /// Zaczyna dźwięk od miejsca, w którym jest animacja, a gdy ma być cisza, tylko zatrzymuje poprzedni. Dźwięk idzie zwykłym zegarem,
+    /// także wtedy, gdy gra przyspiesza sam klip. Tempo wybrane w podglądzie zwalnia oba.
+    /// </summary>
+    // H5-Render: docs/pseudocode/sound.md §11, VA 00B1A260
+    private void StartSound()
+    {
+        _voice?.Stop();
+        _voice = null;
+        if (IsPlaying && IsVisible && !IsHeld && PlaysSound && _content is { Sound: { } sound } content
+            && sound.FindPlace(content.SpeedFactor > 0 ? _clock.Time / content.SpeedFactor : 0) is { } place)
+            _voice = _session.Sounds?.Play(sound, place, Volume, Speed.Value, sound.IsLooped);
     }
 
     private void SetClockSpeed() => _clock.Speed = Speed.Value * (_content?.SpeedFactor ?? 1);
@@ -256,14 +326,22 @@ internal sealed class AnimationPlayer(IAnimator? animator) : INotifyPropertyChan
         _lastTick = now;
         if (IsHeld)
             return;
+        var repeats = _clock.Repeats;
         if (!_clock.Advance((float)elapsed.TotalSeconds))
+        {
             SetPlaying(false);
+            // Zapętlony dźwięk kończy się z animacją, a zwykły gra do swojego końca.
+            if (_content?.Sound is { IsLooped: true })
+                StartSound();
+        }
+        else if (repeats != _clock.Repeats && _content?.Sound is { IsLooped: false })
+            StartSound(); // Założenie: każde powtórzenie w podglądzie to dla dźwięku nowa animacja.
         ShowTime();
     }
 
     private void ShowTime()
     {
-        Pose = _content is { } content && _model is { } model ? animator?.GetPose(model, content, _clock.Time, _clock.Repeats * _clock.Duration) : null;
+        Pose = _content is { } content && _model is { } model ? _session.Animator?.GetPose(model, content, _clock.Time, _clock.Repeats * _clock.Duration) : null;
         PropertyChanged?.Invoke(this, new(nameof(Pose)));
         PropertyChanged?.Invoke(this, new(nameof(Time)));
         PropertyChanged?.Invoke(this, new(nameof(TimeText)));

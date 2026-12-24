@@ -94,6 +94,8 @@ public sealed class GameCheck(IResourceLibrary library, IModelRenderer? renderer
             return library.ReadContent(file) is not null;
 
         var source = library.ReadObject(file);
+        if (library.ReadSound(file, source) is not null)
+            return true;
         if (source.Type == "AmbientLight")
         {
             foreach (var problem in library.ReadLight(file).Problem.Split('\n', StringSplitOptions.RemoveEmptyEntries))

@@ -269,7 +269,8 @@ internal sealed class ObjectModel : INotifyPropertyChanged
     public ObjectModel(CoreSession session)
     {
         _session = session;
-        Player = new(session.Animator);
+        Player = new(session);
+        Sound = new(session);
         session.PropertyChanged += (_, _) =>
         {
             // Nowy spis zna dokładniejsze rodzaje plików, a po odświeżeniu gry także inną zawartość.
@@ -290,10 +291,10 @@ internal sealed class ObjectModel : INotifyPropertyChanged
 
     /// <summary>Model zaznaczonej części, a gdy ona go nie ma, całego otwartego obiektu.</summary>
     public ModelContent? Model { get; private set; }
-    public bool HasModel => Model is not null && !HasImage && !HasText;
+    public bool HasModel => Model is not null && !HasImage && !HasText && !HasSound;
 
     /// <summary>Tekst i skrypt widać zawsze, a zapis XDB na żądanie albo wtedy, gdy obiekt nie ma nic innego do pokazania.</summary>
-    public bool HasText => Details?.Text is not null && (ShowsSource || !Details.HasSource || Model is null && !_hasImage && !_hasReason);
+    public bool HasText => Details?.Text is not null && (ShowsSource || !Details.HasSource || Model is null && !_hasImage && !_hasReason && !Sound.HasSound);
 
     /// <summary>Początek tekstu. Pole tekstowe przy bardzo długim pliku przestaje odpowiadać.</summary>
     public string? Text => !HasText ? null : Details!.Text is { Length: > MaxText } text ? text[..MaxText] : Details.Text;
@@ -385,10 +386,14 @@ internal sealed class ObjectModel : INotifyPropertyChanged
     public string ModelProblems => Model is null ? "" : string.Join('\n', Model.Problems);
     public IModelRenderer? Renderer => _session.Renderer;
     public AnimationPlayer Player { get; }
+    public SoundPreview Sound { get; }
+
+    /// <summary>Czy zaznaczona część jest dźwiękiem.</summary>
+    public bool HasSound => Sound.HasSound && !HasText;
 
     /// <summary>Dlaczego nie ma czego pokazać.</summary>
     public string PreviewNote { get; private set; } = "";
-    public string PreviewTitle => HasText ? "Podgląd tekstu" : HasImage ? "Podgląd tekstury" : HasModel ? $"Podgląd 3D: {Model!.Name}" : "Podgląd 3D";
+    public string PreviewTitle => HasText ? "Podgląd tekstu" : HasSound ? "Podgląd dźwięku" : HasImage ? "Podgląd tekstury" : HasModel ? $"Podgląd 3D: {Model!.Name}" : "Podgląd 3D";
 
     public SceneLighting Lighting { get; } = new();
 
@@ -425,6 +430,7 @@ internal sealed class ObjectModel : INotifyPropertyChanged
         (Variants, _shownVariant) = ([], null);
         (Details, Model, _rootModel, _rootAnimations, _hasImage) = (null, null, null, [], false);
         Player.Show(_library, null, [], null);
+        Sound.Show(null);
         PreviewNote = IsEmpty ? "Tu pojawi się model otwartego obiektu." : "Wczytywanie…";
         PropertyChanged?.Invoke(this, new(null));
         if (!IsEmpty)
@@ -483,6 +489,9 @@ internal sealed class ObjectModel : INotifyPropertyChanged
         _shownVariant = null;
         (Details, Model, Variants, PreviewNote) = (details, model ?? _rootModel, variants, note ?? "Ten obiekt nie ma modelu.");
         _hasReason = note is not null;
+        Sound.Show(details.Preview?.Sound);
+        if (Sound.HasSound)
+            Player.Pause(); // Sam dźwięk zasłania model, a dźwięk animacji by go zagłuszał.
         _hasImage = model is null && details.Preview is { HasTexture: true };
         PropertyChanged?.Invoke(this, new(null));
         // Pole wyboru gubi zaznaczenie, które dostaje razem z nową listą.

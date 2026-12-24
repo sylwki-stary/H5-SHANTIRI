@@ -228,6 +228,8 @@
           <TextBlock Text="{Binding FolderContent}" Style="{StaticResource OptionalText}" />
           <Image Source="{Binding DataContext.PreviewImage, ElementName=Browser}" MaxHeight="240" StretchDirection="DownOnly"
                  HorizontalAlignment="Left" Margin="0,12,0,0" AutomationProperties.Name="Podgląd tekstury" />
+          <views:SoundPanel DataContext="{Binding DataContext.Sound, ElementName=Browser}" Margin="0,12,0,0"
+                            Visibility="{Binding HasSound, Converter={StaticResource ShowWhen}}" />
           <TextBlock Text="{Binding DataContext.Preview.Facts, ElementName=Browser}" Style="{StaticResource OptionalText}" Margin="0,8,0,0" />
           <TextBlock Text="{Binding DataContext.Preview.Excerpt, ElementName=Browser}" Style="{StaticResource OptionalText}"
                      Foreground="{DynamicResource PrimaryText}" Margin="0,8,0,0" />

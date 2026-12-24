@@ -5,7 +5,7 @@ namespace Shantiri.Render;
 public sealed class RenderModule : IShantiriModule
 {
     public string Name => "Render";
-    public string Description => "Scena i rysowanie obrazu";
+    public string Description => "Scena, rysowanie obrazu i dźwięk";
     public IReadOnlyList<string> ResearchChapters { get; } =
     [
         "08-parts.md", "09-materials.md", "10-device.md", "11-scene.md", "12-light.md",
@@ -16,5 +16,6 @@ public sealed class RenderModule : IShantiriModule
         new("Podgląd 3D", "4a", IsReady: true),
         new("Efekty w podglądzie", "4c", IsReady: true),
         new("Cienie, lustra, woda i niebo", "4d", IsReady: true),
+        new("Dźwięki", "8", IsReady: true),
     ];
 }

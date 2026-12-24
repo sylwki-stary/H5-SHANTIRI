@@ -11,7 +11,7 @@ public sealed class CoreSession : INotifyPropertyChanged
     private CancellationTokenSource _loading = new();
 
     public CoreSession(IEnumerable<IShantiriModule> modules, SettingsStore store, IResourceReader? reader = null, IModelRenderer? renderer = null,
-        IAnimator? animator = null)
+        IAnimator? animator = null, ISoundPlayer? sounds = null)
     {
         Modules = [.. modules];
         var duplicate = Modules.GroupBy(m => m.Name, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
@@ -20,7 +20,7 @@ public sealed class CoreSession : INotifyPropertyChanged
 
         _store = store;
         _reader = reader;
-        (Renderer, Animator) = (renderer, animator);
+        (Renderer, Animator, Sounds) = (renderer, animator, sounds);
         _settings = store.Load(out var error);
         if (error is not null)
             ReportSettings($"Nie odczytano ustawień, użyto domyślnych. {error}");
@@ -38,6 +38,9 @@ public sealed class CoreSession : INotifyPropertyChanged
 
     /// <summary>Porusza modelami w podglądzie. Null w testach, które go nie potrzebują.</summary>
     public IAnimator? Animator { get; }
+
+    /// <summary>Odtwarza dźwięki. Null w testach, które go nie potrzebują.</summary>
+    public ISoundPlayer? Sounds { get; }
 
     /// <summary>Wskazany folder gry, także nieprawidłowy, albo null, gdy użytkownik żadnego nie wskazał.</summary>
     public GameFolder? GameFolder { get; private set; }
@@ -63,6 +66,32 @@ public sealed class CoreSession : INotifyPropertyChanged
                 return;
             SaveSettings(_settings with { SharpTextures = value });
             PropertyChanged?.Invoke(this, new(nameof(SharpTextures)));
+        }
+    }
+
+    /// <summary>Głośność wszystkich dźwięków, od 0 do 1.</summary>
+    public float SoundVolume
+    {
+        get => _settings.SoundVolume;
+        set
+        {
+            if (value == _settings.SoundVolume)
+                return;
+            SaveSettings(_settings with { SoundVolume = Math.Clamp(value, 0, 1) });
+            PropertyChanged?.Invoke(this, new(nameof(SoundVolume)));
+        }
+    }
+
+    /// <summary>Czy animacje grają razem ze swoimi dźwiękami.</summary>
+    public bool AnimationSounds
+    {
+        get => _settings.AnimationSounds;
+        set
+        {
+            if (value == _settings.AnimationSounds)
+                return;
+            SaveSettings(_settings with { AnimationSounds = value });
+            PropertyChanged?.Invoke(this, new(nameof(AnimationSounds)));
         }
     }
 

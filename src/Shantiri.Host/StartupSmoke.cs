@@ -23,6 +23,8 @@ internal static class StartupSmoke
     private const string TestTexture = "Units/test.dds";
     private const string TestGeometry = "bin/Geometries/00000000-0000-0000-0000-000000000001";
     private const string TestClip = "bin/animations/00000000-0000-0000-0000-000000000002";
+    private const string TestSound = "Sounds/Test.(Sound).xdb";
+    private const string TestWave = "bin/Sounds/00000000-0000-0000-0000-000000000004";
     private const string TestParticles = "bin/Effects/00000000-0000-0000-0000-000000000003";
 
     public static void Run(Application app, Func<string, CoreSession> createSession, string marker)
@@ -42,6 +44,7 @@ internal static class StartupSmoke
                   <Animations>
                     <Item href="#n:inline(BasicSkelAnim)" id="b"><BasicSkelAnim>
                       <uid>00000000-0000-0000-0000-000000000002</uid>
+                      <Sound href="/Sounds/Test.(Sound).xdb#xpointer(/Sound)"/>
                       <Effect href="#n:inline(Effect)" id="e"><Effect><Instances>
                         <Item href="#n:inline(ParticleInstance)" id="i"><ParticleInstance>
                           <Particle href="#n:inline(Particle)" id="p"><Particle><uid>00000000-0000-0000-0000-000000000003</uid></Particle></Particle>
@@ -62,6 +65,8 @@ internal static class StartupSmoke
                   <Textures><Item href="#n:inline(Texture)" id="t"><Texture><DestName href="/Units/test.dds"/></Texture></Item></Textures>
                 </ParticleInstance>
                 """);
+            Add(TestSound, "<Sound><uid>00000000-0000-0000-0000-000000000004</uid><VolumeBase>0.5</VolumeBase></Sound>");
+            AddBytes(TestWave, CreateSound());
             AddBytes(TestTexture, CreateTexture());
             AddBytes(TestGeometry, CreateGeometry());
             AddBytes(TestClip, CreateClip());
@@ -95,7 +100,7 @@ internal static class StartupSmoke
                 await VisitAllViews(window);
                 session.SetGameFolder(game);
                 await session.LibraryLoading;
-                if (session.Library is not { Files.Count: 7, HasLinks: true } library || library.GetMissing(library.GetFile(TestObject)!).Count != 1)
+                if (session.Library is not { Files.Count: 9, HasLinks: true } library || library.GetMissing(library.GetFile(TestObject)!).Count != 1)
                     errors.WriteLine("Nie odczytano archiwum utworzonego na próbę.");
                 await VisitAllViews(window);
                 foreach (var (view, path) in new[]
@@ -110,6 +115,7 @@ internal static class StartupSmoke
                     }
                 }
                 await CheckEffect(window, errors);
+                await CheckSound(window, errors);
                 await CheckDesigner(window, errors);
                 window.Shell.Navigate(ViewIds.Assets);
                 await Task.Delay(200);
@@ -173,6 +179,23 @@ internal static class StartupSmoke
             errors.WriteLine("Efekt otwarty osobno się nie odtwarza.");
     }
 
+    /// <summary>Otwiera dźwięk i go odtwarza. Komputer bez głośników ma powiedzieć, dlaczego nic nie słychać.</summary>
+    private static async Task CheckSound(MainWindow window, StringWriter errors)
+    {
+        window.Shell.Show(ViewIds.GameObject, TestSound);
+        await Task.Delay(500);
+        if (Find<SoundPanel>(window).FirstOrDefault(panel => panel.IsVisible) is not { } panel || Find<Button>(panel).FirstOrDefault() is not { } play)
+        {
+            errors.WriteLine("Dźwięk nie ma odsłuchu.");
+            return;
+        }
+        play.RaiseEvent(new(ButtonBase.ClickEvent));
+        await Task.Delay(1000);
+        if (Find<Slider>(panel).First().Value <= 0 && !Find<TextBlock>(panel).Any(text => text.Text.StartsWith("Windows", StringComparison.Ordinal)))
+            errors.WriteLine("Dźwięk się nie odtwarza.");
+        play.RaiseEvent(new(ButtonBase.ClickEvent));
+    }
+
     /// <summary>Otwiera obiekt, dodaje klocek do animacji, która ma już efekt, i łączy oba.</summary>
     private static async Task CheckDesigner(MainWindow window, StringWriter errors)
     {
@@ -194,6 +217,17 @@ internal static class StartupSmoke
         await Task.Delay(1000);
         if (tree.Items.Count != 1 || Find<ModelViewport>(window).FirstOrDefault() is not { Pose.Sprites.Count: 2, HasImage: true })
             errors.WriteLine("Podgląd projektanta nie pokazuje połączonych efektów.");
+    }
+
+    /// <summary>Pięć sekund ciszy w pliku WAV.</summary>
+    private static byte[] CreateSound()
+    {
+        const int rate = 8000, size = rate * 5;
+        return
+        [
+            .. "RIFF"u8, .. BitConverter.GetBytes(36 + size), .. "WAVEfmt "u8, 16, 0, 0, 0, 1, 0, 1, 0, .. BitConverter.GetBytes(rate), .. BitConverter.GetBytes(rate),
+            1, 0, 8, 0, .. "data"u8, .. BitConverter.GetBytes(size), .. Enumerable.Repeat((byte)128, size),
+        ];
     }
 
     /// <summary>Plik Granny z minutowym klipem bez ruchu kości, w jednej niespakowanej sekcji.</summary>

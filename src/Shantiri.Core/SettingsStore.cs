@@ -6,6 +6,11 @@ public sealed record AppSettings
 {
     public string? GameFolder { get; init; }
     public bool SharpTextures { get; init; }
+
+    /// <summary>Od 0 do 1. Na początku taka, jaką gra daje efektom dźwiękowym.</summary>
+    // H5-Render: docs/pseudocode/sound.md §6
+    public float SoundVolume { get; init; } = 0.75f;
+    public bool AnimationSounds { get; init; } = true;
 }
 
 /// <summary>Zapisuje ustawienia w pliku settings.json w katalogu danych programu.</summary>

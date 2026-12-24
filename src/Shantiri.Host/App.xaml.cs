@@ -8,6 +8,7 @@ using Shantiri.Core;
 using Shantiri.GUI;
 using Shantiri.Render;
 using Shantiri.Render.Models;
+using Shantiri.Render.Sound;
 
 namespace Shantiri.Host;
 
@@ -15,6 +16,7 @@ namespace Shantiri.Host;
 public partial class App : Application
 {
     private static readonly ModelRenderer Renderer = new();
+    private static readonly SoundPlayer Sounds = new();
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -39,6 +41,7 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         Renderer.Dispose();
+        Sounds.Dispose();
         base.OnExit(e);
     }
 
@@ -47,5 +50,5 @@ public partial class App : Application
         new AssetsModule(),
         new AnimationModule(),
         new RenderModule(),
-    ], new SettingsStore(dataDirectory), new GameFileReader(), Renderer, new ClipAnimator());
+    ], new SettingsStore(dataDirectory), new GameFileReader(), Renderer, new ClipAnimator(), Sounds);
 }

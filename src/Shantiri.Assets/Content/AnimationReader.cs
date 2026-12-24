@@ -107,7 +107,8 @@ internal sealed class AnimationReader(ResourceLibrary library)
             return MapReader.Animation;
         if (source.ContentFile is not { } file)
             throw new InvalidDataException("Gra nie ma pliku z ruchem tej animacji.");
-        string[] missing = source.Find("Sound") is { Link: not null } or { Object: not null } ? ["Podgląd nie ma jeszcze dźwięku tej animacji."] : [];
+        var soundProblems = new List<string>();
+        var sound = ReadSound(source.Find("Sound"), soundProblems);
         var trailProblems = new List<string>();
         var trail = ReadTrail(source, trailProblems);
         var effects = new EffectReader(library);
@@ -118,15 +119,36 @@ internal sealed class AnimationReader(ResourceLibrary library)
         string[] cut = effect is not null && FindEnd(effect) * Math.Max(speed, 0) > clip.Duration + MaxCut
             ? ["Efekt trwa dłużej niż animacja, więc podgląd nie pokazuje jego końca."] : [];
         return new(clip, speed, source.Number("MovementSpeed"),
-            [.. effects.Problems, .. cut, .. trailProblems, .. missing])
+            [.. effects.Problems, .. cut, .. trailProblems, .. soundProblems])
         {
             Effect = Join(effect, effects.ReadPlaced(animation.ObjectEffect)),
             Trail = trail,
+            Sound = sound,
         };
     }
 
     private static EffectContent? Join(EffectContent? first, EffectContent? second) => first is null ? second : second is null ? first
         : new([.. first.Emitters, .. second.Emitters], [.. first.Lights, .. second.Lights]) { Models = [.. first.Models, .. second.Models] };
+
+    // H5-Render: docs/pseudocode/sound.md §11, VA 00B1A260
+    internal GameSound? ReadSound(ResourceField? field, List<string> problems)
+    {
+        if (field is not ({ Link: not null } or { Object: not null }))
+            return null;
+        var name = field.Link is { } link ? link.Path[(link.Path.LastIndexOf('/') + 1)..] : "zapisanego w animacji";
+        try
+        {
+            if (library.ReadObject(field) is { } source)
+                return new SoundReader(library).Read(field.Link?.File ?? source.ContentFile!, source);
+            problems.Add($"Gra nie ma dźwięku tej animacji: {name}");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            // Bez dźwięku animacja dalej się nadaje do pokazania.
+            problems.Add(e.Message.StartsWith("Gra nie ma", StringComparison.Ordinal) ? $"Gra nie ma dźwięku tej animacji: {name}" : $"Nie odczytano dźwięku {name}. {e.Message}");
+        }
+        return null;
+    }
 
     // H5-Render: docs/pseudocode/animation.md (Smugi broni), VA 00B22640; wartość początkowa 250 ms: research/reports/RN-02P-S.md
     private TrailContent? ReadTrail(ResourceObject source, List<string> problems) =>

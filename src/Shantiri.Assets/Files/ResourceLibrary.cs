@@ -46,6 +46,9 @@ internal sealed class ResourceLibrary : IResourceLibrary
     public IReadOnlyList<string> Problems { get; }
     public bool HasLinks => _links is not null;
 
+    /// <summary>Katalog data na dysku. Zawsze jest w nim co najmniej jedno archiwum.</summary>
+    public string? DataFolder => Sources.FirstOrDefault(source => source.Kind == ResourceSourceKind.Archive) is { } archive ? Path.GetDirectoryName(archive.Path) : null;
+
     public IReadOnlyList<string> GetFolders(ResourceSource? source, string folder)
     {
         var index = source is null ? _allFolders : _foldersBySource.GetValueOrDefault(source);
@@ -186,6 +189,7 @@ internal sealed class ResourceLibrary : IResourceLibrary
     {
         Func<byte[], ResourceContent>? read = file.Extension == ".dds" ? bytes => DdsReader.Read(bytes, textureSize)
             : file.Extension is ".txt" or ".lua" or ".xdb" ? TextDecoder.Read
+            : SoundReader.IsSoundFile(file) ? SoundReader.Read
             : IsInside(file.Folder, "bin/Geometries") ? GeometryReader.Read
             : IsInside(file.Folder, "bin/Skeletons") ? GrannyReader.ReadSkeleton
             : IsInside(file.Folder, "bin/Animations") ? GrannyReader.ReadClip
@@ -199,6 +203,11 @@ internal sealed class ResourceLibrary : IResourceLibrary
         using var stream = Open(file, file.Winner);
         var bytes = new byte[stream.Length];
         stream.ReadExactly(bytes);
+        return Parse(bytes, read);
+    }
+
+    public static T Parse<T>(byte[] bytes, Func<byte[], T> read)
+    {
         try
         {
             return read(bytes);
@@ -208,6 +217,8 @@ internal sealed class ResourceLibrary : IResourceLibrary
             throw new InvalidDataException("Plik jest ucięty albo uszkodzony.", e);
         }
     }
+
+    public GameSound? ReadSound(ResourceFile file, ResourceObject? source) => new SoundReader(this).Read(file, source);
 
     public ResourceFile? FindTexture(ResourceObject source)
     {

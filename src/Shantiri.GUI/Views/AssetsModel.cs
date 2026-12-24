@@ -63,7 +63,7 @@ internal sealed record ResourceRow(ResourceLocation Location, ResourceFile? File
 {
     /// <summary>Plik, który można otworzyć w widoku Obiekt.</summary>
     public bool IsObject => File is { Extension: ".xdb" or ".dds" } or { Extension: ".txt" or ".lua" }
-        or { Kind: ResourceKind.Geometry or ResourceKind.Skeleton or ResourceKind.Animation };
+        or { Kind: ResourceKind.Geometry or ResourceKind.Skeleton or ResourceKind.Animation or ResourceKind.Sound };
 
     public string Name => File?.Name ?? Location.Name;
     public string Icon => File is null ? "IconFolder" : ResourceText.Icon(File.Kind);
@@ -143,6 +143,7 @@ internal sealed class AssetsModel : INotifyPropertyChanged
     public AssetsModel(CoreSession session)
     {
         _session = session;
+        Sound = new(session);
         Kind = new("Rodzaj: wszystkie", Refresh);
         ObjectType = new("Typ XDB: wszystkie", Refresh);
         Extension = new("Typ pliku: wszystkie", Refresh);
@@ -234,6 +235,8 @@ internal sealed class AssetsModel : INotifyPropertyChanged
     public ContentPreview? Preview { get; private set; }
 
     public BitmapSource? PreviewImage { get; private set; }
+
+    public SoundPreview Sound { get; }
 
     /// <summary>Co stało się z ostatnim zapisem kopii.</summary>
     public string CopyText { get; private set; } = "";
@@ -554,6 +557,7 @@ internal sealed class AssetsModel : INotifyPropertyChanged
         (Preview, PreviewImage) = (preview, image);
         Notify(nameof(Preview));
         Notify(nameof(PreviewImage));
+        Sound.Show(preview?.Sound);
     }
 
     private static string Where(ResourceQuery query, ResourceLocation location) =>
