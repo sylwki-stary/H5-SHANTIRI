@@ -118,11 +118,12 @@ internal sealed class ExchangeSource
     private List<SourceClip> ReadClips(IReadOnlyList<ClipLink> links)
     {
         var (clips, names) = (new List<SourceClip>(), new UniqueNames());
+        var (missing, broken) = (new List<string>(), new List<string>());
         foreach (var link in links)
         {
             if (Library.GetFile(link.Path) is not { } file || TryRead(() => Library.ReadObject(file, link.Id))?.ContentFile is not { } data)
             {
-                _problems.Add($"Gra nie ma animacji {link.Name}, więc jej nie zapisano.");
+                missing.Add(link.Name);
                 continue;
             }
             // Dwie nazwy często mają ten sam ruch. W edytorze jest on wtedy raz.
@@ -131,8 +132,12 @@ internal sealed class ExchangeSource
             else if (TryRead(() => Library.Read(data, GrannyReader.ReadClip)) is { } clip)
                 clips.Add(new(names.Add(link.Name), data, clip, [link]));
             else
-                _problems.Add($"Nie odczytano animacji {link.Name}, więc jej nie zapisano.");
+                broken.Add(link.Name);
         }
+        if (missing.Count > 0)
+            _problems.Add($"Bez animacji, których gra nie ma: {string.Join(", ", missing.Distinct())}.");
+        if (broken.Count > 0)
+            _problems.Add($"Bez animacji, których nie da się odczytać: {string.Join(", ", broken.Distinct())}.");
         return clips;
     }
 

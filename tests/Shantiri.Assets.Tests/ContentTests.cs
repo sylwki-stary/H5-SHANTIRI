@@ -136,15 +136,7 @@ public sealed class ContentTests
     [Fact]
     public void Clip_has_duration_tracks_and_markers()
     {
-        var file = new GrannyFile();
-        file.Int(0x4C, 1).Link(0x50, 0x100).Link(0x100, 0x110);
-        file.Text(0x110, 0x180, "attack").Float(0x114, 1.5f).Float(0x118, 0.04f).Int(0x120, 1).Link(0x124, 0x130).Link(0x130, 0x140);
-        file.Int(0x144, 1).Link(0x148, 0x240).Int(0x14C, 1).Link(0x150, 0x200).Int(0x15C, 1).Link(0x160, 0x170).Int(0x174, 1).Link(0x178, 0x1A0);
-        file.Float(0x1A0, 0.5f).Text(0x1A4, 0x190, "hit");
-        // Kość z krzywą położenia stopnia 1 i jedna liczba stała.
-        file.Text(0x200, 0x1B0, "Head").Int(0x204, 1).Int(0x208, 2).Link(0x20C, 0x280).Int(0x210, 6).Link(0x214, 0x290);
-        file.Floats(0x280, 0, 1.5f).Floats(0x290, 1, 2, 3, 4, 5, 6);
-        file.Text(0x240, 0x1C0, "Flag.Transparency").Int(0x24C, 1).Link(0x250, 0x280).Int(0x254, 1).Link(0x258, 0x290);
+        var file = CreateClip();
 
         var clip = GrannyReader.ReadClip(file.ToArray());
 
@@ -255,6 +247,21 @@ public sealed class ContentTests
     internal static byte[] Vector(byte tag, int count, byte[] data) => Block(tag, [.. Block(1, BitConverter.GetBytes(count)), .. Block(2, data)]);
 
     internal static byte[] Floats(params float[] values) => [.. values.SelectMany(BitConverter.GetBytes)];
+
+    /// <summary>Klip z jedną kością, przezroczystością jednej siatki i znacznikiem trafienia.</summary>
+    internal static GrannyFile CreateClip()
+    {
+        var file = new GrannyFile();
+        file.Int(0x4C, 1).Link(0x50, 0x100).Link(0x100, 0x110);
+        file.Text(0x110, 0x180, "attack").Float(0x114, 1.5f).Float(0x118, 0.04f).Int(0x120, 1).Link(0x124, 0x130).Link(0x130, 0x140);
+        file.Int(0x144, 1).Link(0x148, 0x240).Int(0x14C, 1).Link(0x150, 0x200).Int(0x15C, 1).Link(0x160, 0x170).Int(0x174, 1).Link(0x178, 0x1A0);
+        file.Float(0x1A0, 0.5f).Text(0x1A4, 0x190, "hit");
+        // Kość z krzywą położenia stopnia 1 i jedna liczba stała.
+        file.Text(0x200, 0x1B0, "Head").Int(0x204, 1).Int(0x208, 2).Link(0x20C, 0x280).Int(0x210, 6).Link(0x214, 0x290);
+        file.Floats(0x280, 0, 1.5f).Floats(0x290, 1, 2, 3, 4, 5, 6);
+        file.Text(0x240, 0x1C0, "Flag.Transparency").Int(0x24C, 1).Link(0x250, 0x280).Int(0x254, 1).Link(0x258, 0x290);
+        return file;
+    }
 
     /// <summary>Plik Granny z jedną niespakowaną sekcją. Korzeń zaczyna się od zera.</summary>
     internal sealed class GrannyFile

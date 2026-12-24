@@ -75,7 +75,7 @@ internal sealed class ExchangeModel : INotifyPropertyChanged
     private ResourceFile? _file;
     private string? _path;
     private ModelImport? _import;
-    private (DateTime Time, long Length) _read, _seen;
+    private (DateTime Time, long Length) _read, _seen, _described;
     private int _step; // Zmienia się, gdy wynik trwającej pracy przestaje być potrzebny.
     private string _work = "", _problem = "", _result = "";
     private (IReadOnlyDictionary<string, byte[]> Files, ImportTarget Target, string Mod)? _saved;
@@ -210,6 +210,9 @@ internal sealed class ExchangeModel : INotifyPropertyChanged
         }
     }
 
+    /// <summary>Czy jest co zapisać albo cofnąć.</summary>
+    public bool ShowsSaving => HasChanges || _hasSaved;
+
     public bool CanSave => SaveHint.Length == 0;
 
     /// <summary>Dlaczego nie można teraz zapisać. Pusty tekst, gdy można.</summary>
@@ -316,7 +319,7 @@ internal sealed class ExchangeModel : INotifyPropertyChanged
             _path = summary.Path;
             _result = Describe(summary) + (kept is null ? "" : $"\nPoprzedni plik ze zmianami jest teraz pod nazwą {Path.GetFileName(kept)}.");
             _timer.IsEnabled = IsActive;
-            _read = default;
+            (_read, _described) = (default, default);
             Refresh();
             OpenFolder();
             Watch();
@@ -373,7 +376,7 @@ internal sealed class ExchangeModel : INotifyPropertyChanged
             Refresh();
             return;
         }
-        (_path, _read, _seen, _result, _problem) = (path, default, default, "", "");
+        (_path, _read, _seen, _described, _result, _problem) = (path, default, default, default, "", "");
         _answers.Clear();
         _timer.IsEnabled = IsActive;
         Watch();
@@ -425,6 +428,9 @@ internal sealed class ExchangeModel : INotifyPropertyChanged
         if (step != _step)
             return;
         (_import, _problem, _work) = (import, problem, "");
+        if (_described != default && _described != _read)
+            _result = ""; // Opis eksportu albo zapisu do moda nie dotyczy już tego, co jest w pliku.
+        _described = _read;
         // Gdy nikt inny nie używa tych plików, nie ma o co pytać.
         if (import is { Users.Count: 0 })
             Target ??= ImportTarget.Everywhere;

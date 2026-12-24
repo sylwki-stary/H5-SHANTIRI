@@ -30,6 +30,12 @@ public interface IModelExchange
     /// <exception cref="InvalidDataException">Nie da się złożyć działającego moda. Powód jest w treści, a plik moda się nie zmienia.</exception>
     ImportSummary Save(ModelImport import, string modPath, ImportTarget target, string name = "");
 
+    /// <summary>Eksportuje model, od razu czyta go z powrotem i porównuje, bez zapisywania na dysku. Model bez poprawek ma wrócić taki sam.</summary>
+    /// <param name="isNew">Czy tej siatki albo animacji jeszcze nie sprawdzano. Używa ich wiele obiektów, a wystarczy raz.</param>
+    /// <returns>Różnice, czyli błędy programu, albo null, gdy wszystko było już sprawdzone.</returns>
+    /// <exception cref="InvalidDataException">Obiekt nie ma modelu, który da się wymieniać.</exception>
+    IReadOnlyList<string>? FindLosses(IResourceLibrary library, ResourceFile file, Func<string, bool> isNew);
+
     /// <summary>Czy mod ma zapisany model tego obiektu.</summary>
     bool HasSaved(ResourceFile file, string modPath);
 

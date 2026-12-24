@@ -337,8 +337,10 @@
           </ListView>
         </DockPanel>
       </TabItem>
-      <TabItem x:Name="ExchangeTab" Header="Wymiana" Visibility="{Binding Exchange.IsAvailable, Converter={StaticResource ShowWhen}}"
-               ToolTip="Zmiana modelu w Blenderze albo innym edytorze">
+      <TabItem x:Name="ExchangeTab" Visibility="{Binding Exchange.IsAvailable, Converter={StaticResource ShowWhen}}">
+        <TabItem.Header>
+          <TextBlock Text="Wymiana" ToolTip="Zmiana modelu w Blenderze albo innym edytorze" />
+        </TabItem.Header>
         <views:ExchangePanel DataContext="{Binding Exchange}" />
       </TabItem>
     </TabControl>

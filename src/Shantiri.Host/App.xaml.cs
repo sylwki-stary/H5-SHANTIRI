@@ -31,7 +31,7 @@ public partial class App : Application
         if (e.Args is ["--check-game", var output, .. var game])
         {
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
-            Task.Run(() => GameCheckRun.Run(output, game.FirstOrDefault(), new GameFileReader(), Renderer, new ClipAnimator()))
+            Task.Run(() => GameCheckRun.Run(output, game.FirstOrDefault(), new GameFileReader(), Renderer, new ClipAnimator(), CreateExchange()))
                 .ContinueWith(run => Shutdown(run.Result), TaskScheduler.FromCurrentSynchronizationContext());
             return;
         }
@@ -51,5 +51,7 @@ public partial class App : Application
         new AssetsModule(),
         new AnimationModule(),
         new RenderModule(),
-    ], new SettingsStore(dataDirectory), new GameFileReader(), Renderer, new ClipAnimator(), Sounds, new ModelExchange(new ClipAnimator(), PictureReader.Read));
+    ], new SettingsStore(dataDirectory), new GameFileReader(), Renderer, new ClipAnimator(), Sounds, CreateExchange());
+
+    private static ModelExchange CreateExchange() => new(new ClipAnimator(), PictureReader.Read);
 }

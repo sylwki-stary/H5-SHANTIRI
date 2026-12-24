@@ -49,7 +49,7 @@ internal static class PngFile
                     {
                         var (left, corner) = i < size ? ((byte)0, (byte)0) : (row[i - size], above[i - size]);
                         attempt[i] = (byte)(row[i] - Predict(filter, left, above[i], corner));
-                        sum += Math.Abs((sbyte)attempt[i]);
+                        sum += Math.Abs((int)(sbyte)attempt[i]);
                     }
                     if (sum < bestSum)
                         (bestFilter, bestSum, best, attempt) = (filter, sum, attempt, best);

@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using Microsoft.Win32;
 
 namespace Shantiri.GUI.Views;
@@ -10,6 +11,9 @@ public partial class ExchangePanel : UserControl
     public ExchangePanel() => InitializeComponent();
 
     private ExchangeModel Model => (ExchangeModel)DataContext;
+
+    /// <summary>Pokazuje model ze wskazanego pliku .glb.</summary>
+    public void Use(string path) => Model.Use(path);
 
     /// <summary>Plik .glb upuszczony na podgląd albo na ten panel.</summary>
     internal static void CheckDrop(ExchangeModel model, DragEventArgs e)
@@ -32,6 +36,13 @@ public partial class ExchangePanel : UserControl
 
     private void UseDropped(object sender, DragEventArgs e) => UseDropped(Model, e);
 
+    // Listy w panelu są pokazane w całości, więc kółko ma przewijać panel, a nie zatrzymywać się na liście.
+    private void ScrollPage(object sender, MouseWheelEventArgs e)
+    {
+        Page.ScrollToVerticalOffset(Page.VerticalOffset - e.Delta);
+        e.Handled = true;
+    }
+
     private void Export(object sender, RoutedEventArgs e) => Model.Export();
 
     private void OpenFolder(object sender, RoutedEventArgs e) => Model.OpenFolder();
@@ -40,7 +51,7 @@ public partial class ExchangePanel : UserControl
     {
         var dialog = new OpenFileDialog { Title = "Wskaż model", Filter = "Modele glTF (*.glb)|*.glb" };
         if (dialog.ShowDialog(Window.GetWindow(this)) == true)
-            Model.Use(dialog.FileName);
+            Use(dialog.FileName);
     }
 
     private void Save(object sender, RoutedEventArgs e) => Model.Save();

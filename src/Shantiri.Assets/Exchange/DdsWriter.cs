@@ -271,7 +271,13 @@ internal static class DdsWriter
         var mean = Vector3.Zero;
         foreach (var color in colors)
             mean += color / colors.Length;
-        var axis = Vector3.One;
+        // Początkiem jest kolor najdalszy od średniej. Stały kierunek mógłby być prostopadły do szukanego i zgubić cały odcień.
+        var axis = Vector3.Zero;
+        foreach (var color in colors)
+            if ((color - mean).LengthSquared() > axis.LengthSquared())
+                axis = color - mean;
+        if (axis.LengthSquared() < 1e-6f)
+            return (mean, mean);
         for (var round = 0; round < 8; round++)
         {
             var next = Vector3.Zero;

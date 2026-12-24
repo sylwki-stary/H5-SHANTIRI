@@ -50,7 +50,7 @@ public sealed class ModelExchange(IAnimator animator, Func<byte[], TextureImage>
         };
     }
 
-    public ImportSummary Save(ModelImport import, string modPath, ImportTarget target, string name)
+    public ImportSummary Save(ModelImport import, string modPath, ImportTarget target, string name = "")
     {
         if (!import.CanSave)
             throw new InvalidDataException(import.Open > 0 ? "Najpierw popraw to, co pokazują uwagi i pytania." : "Nie ma zmian do zapisania.");
@@ -91,6 +91,20 @@ public sealed class ModelExchange(IAnimator animator, Func<byte[], TextureImage>
         return new(root, [.. files.Keys.Order(StringComparer.OrdinalIgnoreCase)]);
     }
 
+    public IReadOnlyList<string>? FindLosses(IResourceLibrary library, ResourceFile file, Func<string, bool> isNew)
+    {
+        var source = ReadGame((ResourceLibrary)library, file, out _, isNew);
+        if (!isNew(source.GeometryFile.Path) && source.Clips.Count == 0)
+            return null;
+        var (scene, _) = new ModelExporter(source, animator).Export();
+        var importer = new ModelImporter(source, GltfReader.Read(GltfWriter.Write(scene)), animator, decode, new Dictionary<string, int>());
+        return
+        [
+            .. importer.Changes.Where(change => change.State != ModelChangeState.Same).Select(change => $"{change.Kind} {change.Name}: {change.State} {change.Details}".TrimEnd()),
+            .. importer.Notes.Select(note => note.Text), .. importer.Questions.Select(question => question.Text), .. importer.Files.Keys,
+        ];
+    }
+
     public bool HasSaved(ResourceFile file, string modPath)
     {
         try
@@ -112,12 +126,13 @@ public sealed class ModelExchange(IAnimator animator, Func<byte[], TextureImage>
     }
 
     /// <summary>Model w takim stanie, w jakim jest teraz w grze, i wszystkie pliki, z których się składa.</summary>
-    private static ExchangeSource ReadGame(ResourceLibrary library, ResourceFile file, out IReadOnlyDictionary<string, byte[]> files)
+    /// <param name="isWanted">Wybiera animacje. Bez tego są wszystkie.</param>
+    private static ExchangeSource ReadGame(ResourceLibrary library, ResourceFile file, out IReadOnlyDictionary<string, byte[]> files, Func<string, bool>? isWanted = null)
     {
         var animations = library.FindAnimations(file, library.ReadObject(file)).Where(animation => !animation.IsEffect).ToArray();
         ClipLink[] clips = [.. animations.Select(animation => animation.Field.Link is { } link ? new ClipLink(animation.Name, link.Path, link.ObjectId)
                 : animation.Field.Object is { Id: { } id } ? new ClipLink(animation.Name, file.Path, id) : null).OfType<ClipLink>()
-            .DistinctBy(clip => (clip.Path, clip.Id))];
+            .DistinctBy(clip => (clip.Path, clip.Id)).Where(clip => isWanted is null || isWanted($"{clip.Path}#{clip.Id}"))];
         var used = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
         var source = new ExchangeSource(library.WithObserver(opened => used.TryAdd(opened.Path, [])), file, clips);
         // Zestawy dla nowych animacji i dla kopii, z których korzysta tylko ten obiekt.

@@ -641,7 +641,8 @@ internal sealed class ObjectModel : INotifyPropertyChanged
             var list = model is null ? _rootAnimations : animations;
             // Efekt i jego model bez ruchu nic nie mówią, więc grają od razu.
             var plays = isAnimation || Model is { Parts.Count: 0 } || list.Any(animation => animation.Effect is not null || animation.ObjectEffect is not null);
-            Player.Show(_library, Model, list, _wantedAnimation ?? (plays && list.Count > 0 ? new(list[0]) : null), isSame: previous is not null && subject == Subject);
+            var isSame = previous is not null && subject == Subject;
+            Player.Show(_library, Model, list, _wantedAnimation ?? (isSame ? Player.Selected : null) ?? (plays && list.Count > 0 ? new(list[0]) : null), isSame);
             _wantedAnimation = null;
         }
         if (belongsToRoot && root!.Type == "BasicSkelAnim")

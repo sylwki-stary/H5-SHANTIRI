@@ -39,7 +39,7 @@ Każdy moduł zależy tylko od `Core`. Współpracują przez kontrakty z `Core`:
 
 | Moduł | Odpowiedzialność | Rozdziały badań |
 |---|---|---|
-| `Assets` | archiwa gry i mody, baza zasobów XDB, odczyt modeli, tekstur, szkieletów, klipów i terenu, zapis kopii i modów | `02-files.md`, `03-database.md`, `04-serializer.md`, `05-ndb-classes.md`, `06-geometry.md` |
+| `Assets` | archiwa gry i mody, baza zasobów XDB, odczyt modeli, tekstur, szkieletów, klipów i terenu, zapis kopii i modów, wymiana modeli z edytorami | `02-files.md`, `03-database.md`, `04-serializer.md`, `05-ndb-classes.md`, `06-geometry.md` |
 | `Animation` | odtwarzanie klipów, położenia kości, ruch cząsteczek i świateł efektu | `07-animation.md`, `13-effects.md` |
 | `Render` | karta graficzna, scena, kamera, materiały, światło, efekty, teren, klatka i odtwarzanie dźwięku | od `08-parts.md` do `16-camera.md`, a dźwięk w `docs/pseudocode/sound.md` |
 
@@ -87,6 +87,7 @@ Mniejsze tematy są folderami w module, na przykład `Render/Lighting`, a nie os
 - **`CHECK_GAME.cmd`** uruchamia zbudowany program bez okna (`Host/GameCheckRun.cs`). `Core/GameCheck.cs` otwiera każdy plik tymi samymi metodami co widok Obiekt, a modele i animacje rysuje w małym rozmiarze.
 - **Raport** dzieli wyniki na błędy programu, pliki nieodczytane, braki w samej grze i uwagi do podglądu. Rodzaj wynika z początku komunikatu, więc nowe komunikaty modułów zaczynaj od „Nie odczytano”, „Brakuje” albo „Gra nie ma”, gdy czegoś nie ma na obrazie.
 - **Czego nie widać, a winna nie jest ani karta, ani program,** tłumaczy `Core/InvisibleModel.cs`: przezroczysta tekstura, sama tafla wody, model o zerowej wielkości, pusta scena. Taki wynik jest uwagą, a nie błędem.
+- **Próba wymiany.** Każdy model i każda animacja przechodzi raz eksport i import, bez zapisu na dysku. Różnica po powrocie to błąd programu.
 - **Raport nie porównuje obrazu z grą.** Wykrywa tylko wyjątki, puste i czarne obrazy oraz to, co moduły same zgłaszają.
 
 ## Animacje
@@ -159,6 +160,31 @@ Mod zapisuje `SaveMod` ze spisu plików, a składa go `Assets/Mods`:
 Po zapisie program wczytuje spis od nowa, więc Projektant pokazuje obiekt już z moda.
 
 Kolejność prac jest w [PLAN.md](PLAN.md).
+
+## Wymiana modeli
+
+Kontrakt jest w `Core/ModelExchange.cs`, a praca w `Assets/Exchange`. W oknie to karta „Wymiana” obok właściwości obiektu (`GUI/Views/ExchangeModel.cs`).
+
+```
+gra ── ExchangeSource ── ModelExporter ── GltfScene ── GltfWriter ──> model.glb ──> edytor
+                │                                                                      │
+                └────── ModelImporter <── SceneConverter <── GltfScene <── GltfReader ──┘
+                              │
+                         pliki gry ──> podgląd i mod
+```
+
+- **Jeden plik `.glb`** (glTF 2.0) mieści siatkę, tekstury PNG, szkielet i animacje. Zapis i odczyt są własne, więc nie ma nowych bibliotek. JPEG czyta dekoder z Windows, który podaje `GUI`.
+- **Plik `.shantiri` obok modelu** to ZIP z plikami gry z chwili eksportu. Program porównuje model z nim, a nie z grą, więc pozna zmiany także wtedy, gdy są już w modzie. Model bez tego pliku jest porównywany z tym, co jest teraz w grze.
+- **Układ osi** zmienia tylko `ExchangeAxes`. W grze oś Z idzie w górę, a w glTF oś Y.
+- **Liczy się to, co widać.** Edytor zmienia kolejność wierzchołków i przelicza liczby. `PartComparer` i `ClipImporter` szukają więc różnic, które widać, a wierzchołki i krzywe bez zmian przepisują z gry co do bajtu.
+- **Szkielet z gry zostaje.** `BindFit` znajduje przesunięcie, obrót i skalę między plikiem a grą, więc model wraca do swojej wielkości. Szkielet z pliku wchodzi tylko wtedy, gdy większość kości ma nieznane nazwy i użytkownik to potwierdzi.
+- **Uwagi, pytania i problemy.** Co da się poprawić bez straty, program poprawia sam i pisze o tym. Pyta, gdy możliwe są dwa dobre wyniki. Problem blokuje zapis.
+- **Wynik to słownik plików:** ścieżka w grze i treść. `ResourceLibrary.WithFiles` nakłada go na spis, więc podgląd „Po zmianach” czyta zmieniony model tym samym kodem, co każdy inny.
+- **Zapis** ma trzy zakresy. „Wszędzie” zostawia ścieżki z gry. „Tylko ten obiekt” i „nowy obiekt” idą przez `ModelMover`, który daje kopie wszystkiemu po drodze do zmiany. Przed zapisem program czyta gotowe pliki jeszcze raz i porównuje je z podglądem, a po zapisie porównuje zawartość moda.
+- **Przywracanie.** `shantiri.txt` w modzie ma listę plików każdego modelu z sumami kontrolnymi. Dzięki niej da się wycofać jeden model bez ruszania reszty. Plik projektanta, który model zastąpił, czeka w `Shantiri/Przed` i wraca.
+- **Pliki ruchu.** `GrannyWriter` wychodzi od pliku z gry i podmienia ścieżki kości, więc znaczniki i przezroczystość zostają. Zmieniona kość dostaje ruch klatka po klatce.
+- **Pilnowanie pliku.** Panel co sekundę sprawdza datę pliku `.glb` i czyta go, gdy edytor skończy zapis. Pliki użytkownika są w `Dokumenty\SHANTIRI\Modele`. Ponowny eksport zostawia poprzedni plik z datą w nazwie.
+- **Czego `.glb` nie przenosi:** połysku, odbić, drugiej tekstury, przewijania tekstury i kolejności rysowania. Zostają z materiału gry, a panel je wymienia. Kształtów (shape keys) gra nie zna.
 
 ## Technologia
 

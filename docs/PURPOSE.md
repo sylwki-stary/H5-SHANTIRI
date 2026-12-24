@@ -11,6 +11,7 @@ Ustalił właściciel 23 grudnia 2026. Zmiana celu wymaga jego decyzji.
 3. **Podgląd 3D.** Rysuje obiekt według badań silnika, z animacjami, światłem i efektami.
 4. **Projektant.** Składa obiekty z zasobów gry jak z klocków, na przykład dodaje efekt jednostce albo łączy kilka efektów w jeden.
 5. **Edycja i eksport.** Zmienia kopie plików i zapisuje wynik jako mod. To funkcja dodatkowa.
+6. **Wymiana modeli.** Zapisuje model z teksturami, szkieletem i animacjami do pliku `.glb`, który otwiera Blender i większość edytorów, a po zmianach wkłada go z powrotem do gry jako mod. Dodał właściciel 24 grudnia 2026.
 
 ## Poza zakresem
 

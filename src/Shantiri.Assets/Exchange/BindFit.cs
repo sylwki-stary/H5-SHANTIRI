@@ -114,14 +114,23 @@ internal sealed class BindFit
         var shift = 0d;
         for (var row = 0; row < 4; row++)
             shift = Math.Max(shift, Enumerable.Range(0, 4).Sum(column => Math.Abs(matrix[row, column])));
-        double[] vector = [1, 0.1, 0.2, 0.3]; // Dowolny początek, który nie jest prostopadły do wyniku.
-        const int steps = 500;
-        for (var step = 0; step < steps; step++)
+        for (var row = 0; row < 4; row++)
+            matrix[row, row] += shift;
+        // Każde podniesienie do kwadratu podwaja liczbę kroków w stronę szukanego wektora. Przy punktach na jednej linii potrzeba ich tysięcy.
+        const int doublings = 40;
+        for (var step = 0; step < doublings; step++)
         {
-            double[] next = [.. Enumerable.Range(0, 4).Select(row => shift * vector[row] + Enumerable.Range(0, 4).Sum(column => matrix[row, column] * vector[column]))];
-            var length = Math.Sqrt(next.Sum(value => value * value));
-            vector = [.. next.Select(value => value / length)];
+            var square = new double[4, 4];
+            for (var row = 0; row < 4; row++)
+                for (var column = 0; column < 4; column++)
+                    square[row, column] = Enumerable.Range(0, 4).Sum(i => matrix[row, i] * matrix[i, column]);
+            var largest = square.Cast<double>().Max(Math.Abs);
+            for (var row = 0; row < 4; row++)
+                for (var column = 0; column < 4; column++)
+                    matrix[row, column] = square[row, column] / largest;
         }
+        double[] start = [1, 0.1, 0.2, 0.3]; // Dowolny początek, który nie jest prostopadły do wyniku.
+        double[] vector = [.. Enumerable.Range(0, 4).Select(row => Enumerable.Range(0, 4).Sum(column => matrix[row, column] * start[column]))];
         return Quaternion.Normalize(new((float)vector[1], (float)vector[2], (float)vector[3], (float)vector[0]));
 
         void Add(Vector3 from, Vector3 to, double times)

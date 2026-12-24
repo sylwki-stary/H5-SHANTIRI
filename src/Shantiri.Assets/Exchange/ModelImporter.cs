@@ -211,7 +211,7 @@ internal sealed class ModelImporter
                 _changes.Add(new(ModelChangeKind.Part, name, ModelChangeState.Same, "", mesh));
                 continue;
             }
-            _changes.Add(new(ModelChangeKind.Part, name, ModelChangeState.Changed, after != before ? $"{after} zamiast {before} trójkątów" : same < after ? $"zmienione trójkąty: {after - same} z {before}" : "ubyło trójkątów", mesh));
+            _changes.Add(new(ModelChangeKind.Part, name, ModelChangeState.Changed, after != before ? $"{CountTriangles(after)} zamiast {before}" : same < after ? $"inny kształt w {after - same} z {CountTriangles(before)}" : "ubyło trójkątów", mesh));
             if (Build(found, original, kept, isSkinned, name, mesh) is { } built)
                 changed.Add((part.Mesh, part.Index), built);
         }
@@ -224,7 +224,7 @@ internal sealed class ModelImporter
             var name = part.Material >= 0 && _source.Parts.Any(known => known.Name == part.Node) ? $"{part.Node}, {_scene.Materials[part.Material].Name}" : part.Node;
             // Animacja może ukrywać część po nazwie siatki, więc nowa część znanego obiektu dostaje jego nazwę.
             var mesh = _source.Parts.Select(known => known.Name).FirstOrDefault(known => IsNameOf(part, known)) ?? part.Node;
-            _changes.Add(new(ModelChangeKind.Part, name, ModelChangeState.New, $"trójkąty: {part.Indices.Length / 3}", mesh));
+            _changes.Add(new(ModelChangeKind.Part, name, ModelChangeState.New, CountTriangles(part.Indices.Length / 3), mesh));
             var filled = isSkinned ? Attach(part, name) : part;
             if (Build(filled, [], [.. Enumerable.Repeat(-1, part.Indices.Length)], isSkinned, name, mesh) is not { } built)
                 continue;
@@ -389,7 +389,7 @@ internal sealed class ModelImporter
                 var own = (animation ?? fallback) is { } any ? importer?.Import(any, clip.Content with { Duration = any.Duration, Tracks = [] }, out _) : null;
                 Write(clip, own ?? clip.Content with { Tracks = [] });
                 _changes.Add(new(ModelChangeKind.Animation, clip.Name, animation is null ? ModelChangeState.Missing : ModelChangeState.Changed,
-                    animation is not null ? "cały ruch z pliku" : fallback is null ? "model stoi, bo plik nie ma animacji" : $"w pliku jej nie ma, więc gra {fallback.Name}"));
+                    animation is not null ? "cały ruch z pliku" : fallback is null ? "model stoi" : $"gra {fallback.Name}"));
                 continue;
             }
             if (animation is null || importer is null)
@@ -477,6 +477,8 @@ internal sealed class ModelImporter
                 result.AddRange(source.Fields.Where(field => field.Object is { Type: "AnimSet" }));
         return result;
     }
+
+    private static string CountTriangles(int count) => $"{count} {(count == 1 ? "trójkąt" : count % 10 is >= 2 and <= 4 && count % 100 is < 12 or > 14 ? "trójkąty" : "trójkątów")}";
 
     private static string Join(IEnumerable<string> names)
     {
