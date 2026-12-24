@@ -206,11 +206,11 @@ public sealed class ContentTests
         using var game = new GameFixture();
         game.AddArchive("data/data.pak",
             ("bin/Geometries/A", "xx", GameFixture.Old), ("bin/Skeletons/A", "xx", GameFixture.Old), ("bin/animations/A", "xx", GameFixture.Old),
-            ("a.dds", "xx", GameFixture.Old), ("a.ogg", "xx", GameFixture.Old));
+            ("a.dds", "xx", GameFixture.Old), ("a.ogg", "xx", GameFixture.Old), ("a.bin", "xx", GameFixture.Old));
         var library = game.Load();
 
-        Assert.Null(library.ReadContent(library.GetFile("a.ogg")!));
-        foreach (var path in new[] { "bin/Geometries/A", "bin/Skeletons/A", "bin/Animations/A", "a.dds" })
+        Assert.Null(library.ReadContent(library.GetFile("a.bin")!));
+        foreach (var path in new[] { "bin/Geometries/A", "bin/Skeletons/A", "bin/Animations/A", "a.dds", "a.ogg" })
             Assert.Throws<InvalidDataException>(() => library.ReadContent(library.GetFile(path)!));
     }
 

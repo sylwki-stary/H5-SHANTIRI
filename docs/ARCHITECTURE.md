@@ -32,13 +32,13 @@ GUI nie zna modułów. Dostaje je przez kontrakty z `Core`.
 
 ## Moduły
 
-Każdy moduł zależy tylko od `Core`. Współpracują przez kontrakty z `Core`: `Assets` czyta i zapisuje dane, `Animation` liczy położenia kości, a `Render` rysuje. Rozdziały są w `docs/engine` w H5-Render.
+Każdy moduł zależy tylko od `Core`. Współpracują przez kontrakty z `Core`: `Assets` czyta i zapisuje dane, `Animation` liczy położenia kości, a `Render` rysuje i odtwarza dźwięk. Rozdziały są w `docs/engine` w H5-Render.
 
 | Moduł | Odpowiedzialność | Rozdziały badań |
 |---|---|---|
 | `Assets` | archiwa gry i mody, baza zasobów XDB, odczyt modeli, tekstur, szkieletów, klipów i terenu, zapis kopii i modów | `02-files.md`, `03-database.md`, `04-serializer.md`, `05-ndb-classes.md`, `06-geometry.md` |
 | `Animation` | odtwarzanie klipów, położenia kości, ruch cząsteczek i świateł efektu | `07-animation.md`, `13-effects.md` |
-| `Render` | karta graficzna, scena, kamera, materiały, światło, efekty, teren i klatka | od `08-parts.md` do `16-camera.md` |
+| `Render` | karta graficzna, scena, kamera, materiały, światło, efekty, teren, klatka i odtwarzanie dźwięku | od `08-parts.md` do `16-camera.md`, a dźwięk w `docs/pseudocode/sound.md` |
 
 Mniejsze tematy są folderami w module, na przykład `Render/Lighting`, a nie osobnymi projektami. Nowy projekt w `src` wymaga decyzji właściciela, bo każdy to kolejny plik DLL.
 
@@ -108,6 +108,15 @@ Mniejsze tematy są folderami w module, na przykład `Render/Lighting`, a nie os
 - **Słońce i chmury** należą do światła sceny (`SceneLight`). Odblaski liczy `SunGlare` na gotowym obrazie, a chmury mnożą kolor mapy cienia.
 - **Światła efektu** dodają się do światła sceny w programie wierzchołków, najwyżej 16 na jedną część. Gdy sięga jej więcej, zostają najbliższe.
 
+## Dźwięki
+
+- **Kontrakt** jest w `Core/SoundContent.cs`. `ReadSound` w `Assets` czyta obiekt `Sound` albo `Music` razem z próbkami, a `ISoundPlayer` z `Render` je odtwarza. Host przekazuje go przez `CoreSession.Sounds`.
+- **Własny odczyt formatów.** `WaveReader` zna WAV bez kompresji, IMA ADPCM i MS ADPCM, a `VorbisReader` pliki OGG. Plików MP3 program nie odtwarza i mówi to wprost.
+- **Muzyka** leży w folderze gry poza archiwami, więc nie ma jej w spisie plików. Program czyta ją tylko przez obiekt `Music` i tylko z folderu gry.
+- **Odtwarzanie.** `SoundMixer` miesza dźwięki, a `SoundPlayer` oddaje wynik Windows przez `winmm.dll`. Urządzenie jest otwarte tylko wtedy, gdy coś gra. Komputer bez głośników dostaje komunikat, a reszta programu działa.
+- **Dźwięk animacji** pilnuje `AnimationPlayer`. Po pauzie i przewinięciu dźwięk rusza od miejsca, w którym jest animacja, według reguły spóźnienia z gry. Prędkość podglądu zmienia też wysokość dźwięku.
+- **Czego nie słychać.** Program nie losuje głośności i wysokości, nie ścisza dźwięku z odległością i nie gra tła scen, map i zestawów `AmbientSoundSet`. Dźwięk z zestawu da się odsłuchać po zaznaczeniu go w drzewie.
+
 ## Sceny
 
 - **Kontrakt** jest w `Core/SceneContent.cs`. Menu główne, miasta i areny gra zapisuje tak samo, jako `ArenaDesc`, więc czyta je jeden `SceneReader`.
@@ -147,4 +156,4 @@ Kolejność prac jest w [PLAN.md](PLAN.md).
 
 WPF i .NET 10 przejęto z dawnego programu. Program korzysta z .NET zainstalowanego w systemie.
 
-Grafika to Direct3D 9Ex, bo tego API używa gra: te same tryby mieszania, test przezroczystości i filtry tekstur. Program woła je bezpośrednio (`Render/Device`), bez dodatkowej biblioteki i pliku DLL. Potrzebne `d3d9.dll` i `d3dcompiler_47.dll` są częścią Windows.
+Grafika to Direct3D 9Ex, bo tego API używa gra: te same tryby mieszania, test przezroczystości i filtry tekstur. Program woła je bezpośrednio (`Render/Device`), bez dodatkowej biblioteki i pliku DLL. Potrzebne `d3d9.dll` i `d3dcompiler_47.dll` są częścią Windows, tak samo jak `winmm.dll` od dźwięku.

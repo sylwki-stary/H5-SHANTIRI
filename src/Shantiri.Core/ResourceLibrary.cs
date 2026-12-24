@@ -41,10 +41,15 @@ public interface IResourceLibrary
     /// <exception cref="InvalidDataException">Wskazany plik nie zawiera takiego obiektu.</exception>
     ResourceObject? ReadObject(ResourceField? field);
 
-    /// <summary>Czyta teksturę DDS, siatkę, szkielet, klip animacji, tekst albo skrypt, a dla XDB jego zapis. Dla innych plików zwraca null.</summary>
+    /// <summary>Czyta teksturę DDS, siatkę, szkielet, klip animacji, dźwięk, tekst albo skrypt, a dla XDB jego zapis. Dla innych plików zwraca null.</summary>
     /// <param name="textureSize">Wystarczy najmniejszy poziom tekstury, którego dłuższy bok ma co najmniej tyle pikseli.</param>
     /// <exception cref="InvalidDataException">Plik jest uszkodzony albo ma format, którego gra nie obsługuje.</exception>
     ResourceContent? ReadContent(ResourceFile file, int textureSize = int.MaxValue);
+
+    /// <summary>Dźwięk z obiektu Sound albo Music, a bez obiektu z samego pliku. Null, gdy to nie dźwięk. Czyta cały plik, więc wołaj poza wątkiem okna.</summary>
+    /// <param name="source">Obiekt z pliku XDB, a dla innego pliku null.</param>
+    /// <exception cref="InvalidDataException">Pliku dźwięku nie ma w grze, jest uszkodzony albo ma format, którego program nie zna.</exception>
+    GameSound? ReadSound(ResourceFile file, ResourceObject? source);
 
     /// <summary>Plik DDS, który widać na obiekcie: na teksturze albo na czymś z polem Texture, na przykład na materiale.</summary>
     ResourceFile? FindTexture(ResourceObject source);

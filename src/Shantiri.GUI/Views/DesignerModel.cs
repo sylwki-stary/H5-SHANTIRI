@@ -26,7 +26,7 @@ internal sealed class DesignerModel : INotifyPropertyChanged
     public DesignerModel(CoreSession session)
     {
         _session = session;
-        Player = new(session.Animator) { FindParts = animation => Design.GetParts(animation.Key) };
+        Player = new(session) { FindParts = animation => Design.GetParts(animation.Key) };
         session.PropertyChanged += (_, _) =>
         {
             PropertyChanged?.Invoke(this, new(nameof(SharpTextures)));

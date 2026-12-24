@@ -72,6 +72,9 @@
                   <DataTrigger Binding="{Binding HasText}" Value="True">
                     <Setter Property="Visibility" Value="Collapsed" />
                   </DataTrigger>
+                  <DataTrigger Binding="{Binding HasSound}" Value="True">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                  </DataTrigger>
                 </Style.Triggers>
               </Style>
             </TextBlock.Style>
@@ -134,6 +137,9 @@
             <TextBlock DockPanel.Dock="Bottom" Text="{Binding TextNote}" Style="{StaticResource OptionalText}" Margin="0,8,0,0" />
             <TextBox Text="{Binding Text, Mode=OneWay}" Style="{DynamicResource SourceText}" AutomationProperties.Name="Treść pliku" />
           </DockPanel>
+          <Border Visibility="{Binding HasSound, Converter={StaticResource ShowWhen}}">
+            <views:SoundPanel DataContext="{Binding Sound}" />
+          </Border>
           <DockPanel Visibility="{Binding HasImage, Converter={StaticResource ShowWhen}}">
             <CheckBox DockPanel.Dock="Bottom" Content="Przezroczystość" IsChecked="{Binding ShowsAlpha}" Margin="0,8,0,0"
                       ToolTip="Pokazuje kanał alfa jako przezroczystość. W teksturach modeli kanał ten często znaczy coś innego." />
@@ -190,6 +196,13 @@
                   <ComboBox ItemsSource="{Binding Source={x:Static views:SpeedChoice.All}}" SelectedItem="{Binding Speed}" Width="88"
                             AutomationProperties.Name="Prędkość" />
                 </StackPanel>
+                <DockPanel Margin="0,8,0,0" Visibility="{Binding HasSound, Converter={StaticResource ShowWhen}}">
+                  <CheckBox Content="Dźwięk" IsChecked="{Binding PlaysSound}" VerticalAlignment="Center" Margin="0,0,20,0"
+                            ToolTip="Dźwięk, który gra zaczyna razem z tą animacją" />
+                  <Slider Maximum="1" Value="{Binding Volume}" TickFrequency="0.05" IsSnapToTickEnabled="True" SmallChange="0.05" LargeChange="0.1"
+                          IsMoveToPointEnabled="True" Width="110" HorizontalAlignment="Left" IsEnabled="{Binding PlaysSound}" AutomationProperties.Name="Głośność"
+                          ToolTip="Głośność wszystkich dźwięków w programie" />
+                </DockPanel>
                 <Button Content="Odtwórz cały efekt" HorizontalAlignment="Left" Margin="0,8,0,0" Click="OpenEffect" ToolTip="{Binding Effect}"
                         Visibility="{Binding HasEffect, Converter={StaticResource ShowWhen}}" />
                 <TextBlock Text="{Binding Problem}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="0,8,0,0" />

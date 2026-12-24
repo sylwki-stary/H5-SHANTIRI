@@ -32,6 +32,9 @@ public sealed record AnimationContent(ClipContent Clip, float SpeedFactor, float
     /// <summary>Smuga za bronią albo null.</summary>
     public TrailContent? Trail { get; init; }
 
+    /// <summary>Dźwięk, który zaczyna się razem z klipem, albo null.</summary>
+    public GameSound? Sound { get; init; }
+
     /// <summary>Przejazd kamery przez scenę albo null.</summary>
     public CameraFlight? Flight { get; init; }
 

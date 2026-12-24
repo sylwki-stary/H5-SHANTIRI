@@ -1,0 +1,67 @@
+namespace Shantiri.Core;
+
+/// <summary>Odczytany plik dźwięku.</summary>
+/// <param name="Rate">Próbek na sekundę w każdym kanale.</param>
+/// <param name="Samples">Kanały na zmianę: lewy, prawy, lewy…</param>
+/// <param name="Format">Nazwa formatu dla użytkownika.</param>
+public sealed record SoundContent(int Channels, int Rate, short[] Samples, string Format) : ResourceContent
+{
+    /// <summary>Liczba próbek w jednym kanale.</summary>
+    public int Length => Samples.Length / Channels;
+
+    /// <summary>Czas trwania w sekundach.</summary>
+    public float Duration => (float)Length / Rate;
+}
+
+/// <summary>Dźwięk razem z ustawieniami z jego obiektu.</summary>
+/// <param name="Path">Plik z próbkami: ścieżka w grze, a dla muzyki na dysku.</param>
+/// <param name="Volume">Głośność zapisana w grze, od 0 do 1.</param>
+public sealed record GameSound(string Path, SoundContent Content, bool IsLooped = false, float Volume = 1)
+{
+    /// <summary>Po dojściu do <see cref="LoopEnd"/> pętla wraca do tej próbki.</summary>
+    public int LoopStart { get; init; }
+
+    /// <summary>Zero, gdy pętla obejmuje cały dźwięk.</summary>
+    public int LoopEnd { get; init; }
+
+    /// <summary>Miejsce w dźwięku, gdy animacja, do której należy, jest w podanej chwili. Null, gdy dźwięk już się skończył.</summary>
+    /// <param name="seconds">Czas od początku animacji, zwykłym zegarem.</param>
+    // H5-Render: docs/pseudocode/sound.md §5, VA 00D04A20: spóźnienie poniżej 50 ms się nie liczy.
+    public float? FindPlace(float seconds)
+    {
+        const float unnoticed = 0.05f;
+        return seconds < unnoticed ? 0
+            : seconds < Content.Duration ? seconds
+            : IsLooped && Content.Length > 0 ? seconds % Content.Duration : null;
+    }
+}
+
+/// <summary>Odtwarza dźwięki. Implementuje go moduł Render.</summary>
+public interface ISoundPlayer
+{
+    /// <summary>Zaczyna odtwarzanie i od razu wraca. Kilka dźwięków może grać naraz.</summary>
+    /// <param name="start">Od której sekundy.</param>
+    /// <param name="isLooped">Zastępuje ustawienie z gry.</param>
+    ISoundVoice Play(GameSound sound, float start, float volume, float speed, bool isLooped);
+}
+
+/// <summary>Jeden grający dźwięk.</summary>
+public interface ISoundVoice
+{
+    bool IsPlaying { get; }
+
+    /// <summary>Dlaczego nic nie słychać, na przykład brak głośników, albo null.</summary>
+    string? Problem { get; }
+
+    /// <summary>Miejsce w dźwięku w sekundach.</summary>
+    float Time { get; }
+
+    /// <summary>Od 0 do 1. Mnoży głośność zapisaną w grze.</summary>
+    float Volume { get; set; }
+
+    /// <summary>Tempo. Razem z nim zmienia się wysokość dźwięku, jak na taśmie.</summary>
+    float Speed { get; set; }
+    bool IsLooped { get; set; }
+
+    void Stop();
+}

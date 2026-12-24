@@ -21,6 +21,9 @@ internal sealed record ContentPreview(TextureImage? Texture, string Facts, IRead
     /// <summary>Treść pliku tekstowego albo skryptu, a w pozostałych null.</summary>
     public string? Text { get; init; }
 
+    /// <summary>Dźwięk do odsłuchania, a w pozostałych null.</summary>
+    public GameSound? Sound { get; init; }
+
     /// <summary>Początek treści, tyle, ile mieści się w inspektorze.</summary>
     public string? Excerpt => Text is { Length: > MaxExcerpt } ? $"{Text[..MaxExcerpt]}…" : Text;
 
@@ -31,6 +34,16 @@ internal sealed record ContentPreview(TextureImage? Texture, string Facts, IRead
         var (facts, rows, problems) = (new List<string>(), new List<FieldRow>(), new List<string>());
         TextureImage? texture = null;
         string? text = null;
+        try
+        {
+            if (library.ReadSound(file, root) is { } sound)
+                return new(null, Describe(sound.Content),
+                    [new("Zawartość: dźwięk", sound.Path, 0, false), .. CreateRows(sound.Content)], null) { Sound = sound };
+        }
+        catch (Exception e) when (IsReadProblem(e))
+        {
+            return new(null, "", [], e.Message);
+        }
         foreach (var part in root is null ? [file] : FindFiles(library, root, MaxDepth, problems).Distinct())
         {
             try
@@ -65,6 +78,8 @@ internal sealed record ContentPreview(TextureImage? Texture, string Facts, IRead
         return bitmap;
     }
 
+    private static string Channels(int count) => count switch { 1 => "mono", 2 => "stereo", _ => ResourceText.Count(count, "kanał", "kanały", "kanałów") };
+
     private static bool IsReadProblem(Exception e) => e is IOException or UnauthorizedAccessException or InvalidDataException;
 
     private static List<ResourceFile> FindFiles(IResourceLibrary library, ResourceObject root, int depth, List<string> problems)
@@ -97,6 +112,7 @@ internal sealed record ContentPreview(TextureImage? Texture, string Facts, IRead
             + $"\nWymiary: {geometry.Max.X - geometry.Min.X:N2} × {geometry.Max.Y - geometry.Min.Y:N2} × {geometry.Max.Z - geometry.Min.Z:N2}",
         TextContent text => $"{ResourceText.Count(text.Text.AsSpan().TrimEnd('\n').Count('\n') + 1, "wiersz", "wiersze", "wierszy")}, "
             + $"{ResourceText.Count(text.Text.Length, "znak", "znaki", "znaków")}, {text.Encoding}",
+        SoundContent sound => $"{SoundPreview.FormatTime(sound.Duration)}, {sound.Rate:N0} Hz, {Channels(sound.Channels)}, {sound.Format}",
         SkeletonContent skeleton => ResourceText.Count(skeleton.Bones.Count, "kość", "kości", "kości"),
         ClipContent clip => $"{clip.Duration:N2} s, {ResourceText.Count(clip.Tracks.Count, "ścieżka kości", "ścieżki kości", "ścieżek kości")}, "
             + ResourceText.Count(clip.Markers.Count, "znacznik", "znaczniki", "znaczników"),
@@ -116,6 +132,13 @@ internal sealed record ContentPreview(TextureImage? Texture, string Facts, IRead
             .Select((part, p) => new FieldRow($"Część {p + 1}",
                 $"{Vertices(part.Vertices.Length)}, {Triangles(part.Indices.Length / 3)}{(part.Skin.Length > 0 ? ", porusza się z kośćmi" : "")}", 2, false))
             .Prepend(new($"Siatka {m + 1}", "", 1, false))),
+        SoundContent sound =>
+        [
+            new("Czas", $"{sound.Duration:N3} s", 1, false),
+            new("Próbki", $"{sound.Length:N0}, {sound.Rate:N0} na sekundę", 1, false),
+            new("Kanały", Channels(sound.Channels), 1, false),
+            new("Format", sound.Format, 1, false),
+        ],
         SkeletonContent skeleton => skeleton.Bones.Select(bone =>
             new FieldRow(bone.Name, bone.Parent < 0 ? "kość główna" : $"pod kością {skeleton.Bones[bone.Parent].Name}", 1, false)),
         ClipContent clip =>

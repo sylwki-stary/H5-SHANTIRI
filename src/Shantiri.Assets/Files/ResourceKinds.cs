@@ -37,7 +37,7 @@ internal static partial class ResourceKinds
         ["Music"] = ResourceKind.Sound,
     };
 
-    // Pliki BIN nie mają typu w nazwie, za to leżą w osobnych katalogach (H5-Render: docs/engine, rozdziały 6, 7 i 13).
+    // Pliki BIN nie mają typu w nazwie, za to leżą w osobnych katalogach (H5-Render: docs/engine, rozdziały 6, 7 i 13, oraz docs/pseudocode/sound.md).
     private static readonly Dictionary<string, ResourceKind> ByBinFolder = new(StringComparer.OrdinalIgnoreCase)
     {
         ["Geometries"] = ResourceKind.Geometry,
@@ -46,6 +46,8 @@ internal static partial class ResourceKinds
         ["Animations"] = ResourceKind.Animation,
         ["Effects"] = ResourceKind.Particles,
         ["Lights"] = ResourceKind.Light,
+        ["Sounds"] = ResourceKind.Sound,
+        ["SoundsLoc"] = ResourceKind.Sound,
     };
 
     public static ResourceKind FromPath(string path)
