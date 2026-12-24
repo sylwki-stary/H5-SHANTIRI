@@ -45,9 +45,14 @@ internal sealed class EffectAnimator(AnimationContent animation, float time, flo
                 if ((color & 0xF8F8F8F8) == 0 || picture >= emitter.Pictures.Count || emitter.Pictures[picture] is not { } image)
                     continue;
 
+                // Kilka nagrań w plikach gry ma rozmiar i obrót, które nie są liczbami. Założenie: takiej cząsteczki nie widać.
+                var (size, rotation) = (KeySampler.Read(particle.Size, frame), KeySampler.Read(particle.Rotation, frame));
+                if (!float.IsFinite(size.X + size.Y + rotation))
+                    continue;
+
                 var from = emitter.KeepsPlace && recording.FrameRate > 0 ? GetPlaceAtBirth(emitter, age - particle.Birth / recording.FrameRate) : place;
-                yield return new(image, Vector3.Transform(KeySampler.Read(particle.Position, frame), from), KeySampler.Read(particle.Size, frame) * scale,
-                    emitter.Pivot, KeySampler.Read(particle.Rotation, frame), color, i, number, emitter.Priority)
+                yield return new(image, Vector3.Transform(KeySampler.Read(particle.Position, frame), from), size * scale,
+                    emitter.Pivot, rotation, color, i, number, emitter.Priority)
                 {
                     Area = area is null ? null : area with { Place = from },
                     Shadow = emitter.Shadow,

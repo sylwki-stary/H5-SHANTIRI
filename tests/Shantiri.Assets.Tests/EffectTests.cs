@@ -103,6 +103,16 @@ public sealed class EffectTests : IDisposable
     }
 
     [Fact]
+    public void Particle_file_full_of_zeros_is_a_gap_in_the_game()
+    {
+        _game.AddLoose(ParticleFile, new byte[100]);
+        AddText("effect.xdb", "<Effect><Instances><Item href=\"#n:inline(ParticleInstance)\" id=\"a\"><ParticleInstance><Particle href=\"zero.xdb#xpointer(/Particle)\"/></ParticleInstance></Item></Instances></Effect>");
+        AddText("zero.xdb", "<Particle><uid>00000000-0000-0000-0000-000000000003</uid></Particle>");
+
+        Assert.Equal([$"Gra nie ma danych cząsteczek efektu, bo plik ma same zera: {ParticleFile}."], Read("effect.xdb").Problems);
+    }
+
+    [Fact]
     public void Rain_fills_the_area_around_the_camera()
     {
         _game.AddLoose(ParticleFile, CreateParticles());

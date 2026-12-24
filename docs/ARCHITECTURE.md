@@ -82,6 +82,7 @@ Mniejsze tematy są folderami w module, na przykład `Render/Lighting`, a nie os
 
 - **`CHECK_GAME.cmd`** uruchamia zbudowany program bez okna (`Host/GameCheckRun.cs`). `Core/GameCheck.cs` otwiera każdy plik tymi samymi metodami co widok Obiekt, a modele i animacje rysuje w małym rozmiarze.
 - **Raport** dzieli wyniki na błędy programu, pliki nieodczytane, braki w samej grze i uwagi do podglądu. Rodzaj wynika z początku komunikatu, więc nowe komunikaty modułów zaczynaj od „Nie odczytano”, „Brakuje” albo „Gra nie ma”, gdy czegoś nie ma na obrazie.
+- **Czego nie widać, a winna nie jest ani karta, ani program,** tłumaczy `Core/InvisibleModel.cs`: przezroczysta tekstura, sama tafla wody, model o zerowej wielkości, pusta scena. Taki wynik jest uwagą, a nie błędem.
 - **Raport nie porównuje obrazu z grą.** Wykrywa tylko wyjątki, puste i czarne obrazy oraz to, co moduły same zgłaszają.
 
 ## Animacje

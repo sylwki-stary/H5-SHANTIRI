@@ -65,8 +65,8 @@ internal sealed class EffectWriter(ResourceLibrary library)
     {
         if (depth > MaxDepth)
             throw new InvalidDataException("Klocek efektu zawiera obiekty zagnieżdżone w kółko.");
-        if (field.Name == "SrcName")
-            return; // Gra nie ma takiego pola.
+        if (Database.ObjectReader.IsSourcePath(field.Name))
+            return; // Gra nie ma takich pól.
         if (FindInline(field) is { } inline)
         {
             Line(depth, $"<{field.Name} href=\"#n:inline({inline.Type})\" id=\"item_{Guid.NewGuid().ToString("D").ToUpperInvariant()}\">");

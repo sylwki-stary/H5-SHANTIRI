@@ -27,10 +27,13 @@ internal sealed class ModelReader(ResourceLibrary library, bool isOnMap = false)
     {
         for (var step = 0; step < MaxDepth; step++)
         {
+            // Gra ma też modele, w których pole siatki jest puste.
+            if (source.Type == "Model" && !IsSet(source.Find("Geometry")))
+                return allowsEmpty ? new(name, [], default, default, []) : throw new InvalidDataException("Ten model jest pusty, bo nie wskazuje siatki.");
             var geometry = source.Type switch
             {
                 "Geometry" => source,
-                "Model" => library.ReadObject(source.Find("Geometry")) ?? throw new InvalidDataException("Model nie ma siatki."),
+                "Model" => library.ReadObject(source.Find("Geometry")) ?? throw new InvalidDataException("Gra nie ma siatki tego modelu."),
                 _ => null,
             };
             if (geometry?.Find("NumMeshes") is { Text: "0" })
@@ -53,6 +56,8 @@ internal sealed class ModelReader(ResourceLibrary library, bool isOnMap = false)
         if (geometry.ContentFile is not { } file)
             throw new InvalidDataException("Gra nie ma pliku z danymi siatki.");
         var meshes = library.Read(file, GeometryReader.Read).Meshes;
+        if (meshes.All(mesh => mesh.Parts.All(part => part.Indices.Length == 0)))
+            throw new InvalidDataException("Ten model jest pusty, bo jego siatka nie ma żadnych trójkątów.");
         var count = (int)geometry.Number("NumMeshes");
         if (count != meshes.Count)
             Report($"Opis siatki podaje {count} siatek, a plik ma {meshes.Count}");
@@ -103,12 +108,17 @@ internal sealed class ModelReader(ResourceLibrary library, bool isOnMap = false)
     private SkeletonContent? ReadSkeleton(ResourceObject model)
     {
         var field = model.Find("Skeleton");
-        if (field is not { Object: not null } and not { Link: not null })
+        if (!IsSet(field))
             return null;
         try
         {
-            if (library.ReadObject(field) is { ContentFile: { } file })
-                return library.Read(file, GrannyReader.ReadSkeleton);
+            if (library.ReadObject(field) is { } source)
+            {
+                if (source.ContentFile is { } file)
+                    return library.Read(file, GrannyReader.ReadSkeleton);
+                Report("Gra nie ma pliku ze szkieletem, więc model się nie porusza");
+                return null;
+            }
         }
         catch (Exception e) when (IsReadProblem(e))
         {
@@ -136,6 +146,11 @@ internal sealed class ModelReader(ResourceLibrary library, bool isOnMap = false)
     private ModelMaterial CreateMaterial(ResourceField field, int index)
     {
         var name = field.Link is { Path: var path } ? path[(path.LastIndexOf('/') + 1)..] : $"materiał {index + 1}";
+        if (!IsSet(field))
+        {
+            Report("Model nie podaje materiału, więc część jest szara", name);
+            return DefaultMaterial;
+        }
         ResourceObject? source;
         try
         {
@@ -219,7 +234,7 @@ internal sealed class ModelReader(ResourceLibrary library, bool isOnMap = false)
     private ModelTexture? ReadTexture(ResourceObject material, string fieldName, string materialName)
     {
         var field = material.Find(fieldName);
-        if (field is not { Object: not null } and not { Link: not null })
+        if (field is null || !IsSet(field))
             return null;
         var key = field.Link is { } link ? $"{link.Path}#{link.ObjectId}" : $"{materialName}#{fieldName}";
         if (_textures.TryGetValue(key, out var known))
@@ -227,10 +242,25 @@ internal sealed class ModelReader(ResourceLibrary library, bool isOnMap = false)
 
         var texture = ReadTexture(library, field);
         if (texture is null)
-            Report("Nie odczytano tekstury", $"{materialName}, pole {fieldName}");
+            Report(IsImageMissing(field) ? "Gra nie ma obrazu tekstury" : "Nie odczytano tekstury", $"{materialName}, pole {fieldName}");
         _textures.Add(key, texture);
         return texture;
     }
+
+    /// <summary>Czy opis tekstury jest w grze, a nie ma pliku z jej obrazem. Kilka starych opisów nie podaje nawet jego nazwy.</summary>
+    private bool IsImageMissing(ResourceField field)
+    {
+        try
+        {
+            return library.ReadObject(field) is { ContentFile: null };
+        }
+        catch (Exception e) when (IsReadProblem(e))
+        {
+            return false;
+        }
+    }
+
+    private static bool IsSet(ResourceField? field) => field is { Object: not null } or { Link: not null };
 
     /// <summary>Null, gdy tekstury brakuje albo jest uszkodzona. Szczegóły pokazuje sama tekstura w przeglądarce.</summary>
     public static ModelTexture? ReadTexture(ResourceLibrary library, ResourceField field)

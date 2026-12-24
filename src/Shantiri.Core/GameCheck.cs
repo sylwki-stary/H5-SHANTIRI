@@ -40,7 +40,7 @@ public readonly record struct GameCheckProgress(int Done, int Count, int Finding
 /// <param name="animator">Bez niego animacje są tylko czytane.</param>
 public sealed class GameCheck(IResourceLibrary library, IModelRenderer? renderer, IAnimator? animator)
 {
-    private const int Side = 64, MaxWorkers = 6, SlowestShown = 15;
+    private const int Side = 64, LargeSide = 512, MaxWorkers = 6, SlowestShown = 15;
     private const float FieldOfView = 35;
     private const string MapType = "AdvMapDesc";
 
@@ -177,23 +177,30 @@ public sealed class GameCheck(IResourceLibrary library, IModelRenderer? renderer
         // Obiekty, które się w scenie ruszają, dokłada dopiero animator.
         var pose = model.Scene is null ? null : animator?.GetPose(model, new(new("", 1, 0, [], [], []), 1, 0, []), 0);
         // Płaskiego albo jednostronnego modelu z jednej strony może nie być widać, a kamera sceny może patrzeć w puste miejsce.
-        TextureImage?[] pictures = model.Scene is null ? [Draw(model, FindCamera(model, 0)), Draw(model, FindCamera(model, 180)), Draw(model, FindCamera(model, 0) with { Pitch = 60 })]
-            : [.. Enumerable.Range(0, 4).Select(turn => Draw(model, model.Scene.Camera with { Yaw = model.Scene.Camera.Yaw + turn * 90 }, pose))];
-        var looks = pictures.Select(picture => Look(picture!)).ToArray();
+        SceneCamera[] cameras = model.Scene is { Camera: var start }
+            ? [.. Enumerable.Range(0, 4).Select(turn => start with { Yaw = start.Yaw + turn * 90 }),
+                start with { Target = (model.Min + model.Max) / 2, Distance = Vector3.Distance(model.Min, model.Max), Pitch = -60 }]
+            : [FindCamera(model, 0), FindCamera(model, 180), FindCamera(model, 0) with { Pitch = 60 }];
+        var looks = cameras.Select(camera => Look(Draw(model, camera, pose)!)).ToArray();
+        // Drobny wzór z progiem przezroczystości znika na małym obrazie, bo rysuje się wtedy z rozmytej tekstury.
         if (looks.All(look => look.IsEmpty))
-            Add(GameCheckKind.Failure, file, model.Scene is null ? "Modelu nie widać w podglądzie." : "Obraz sceny jest pusty.", where);
+            looks = [.. cameras.Select(camera => Look(Draw(model, camera, pose, LargeSide)!))];
+        if (looks.All(look => look.IsEmpty))
+            Add(InvisibleModel.Explain(model) is { } reason ? (GameCheckKind.Note, reason) : (GameCheckKind.Failure, model.Scene is null ? "Modelu nie widać w podglądzie." : "Obraz sceny jest pusty."));
         else if (looks.All(look => look.IsEmpty || look.IsBlack))
-            Add(GameCheckKind.Failure, file, "Obraz jest cały czarny.", where);
+            Add((GameCheckKind.Failure, "Obraz jest cały czarny."));
+
+        void Add((GameCheckKind Kind, string Text) found) => this.Add(found.Kind, file, found.Text, where);
     }
 
-    private TextureImage? Draw(ModelContent model, SceneCamera camera, ModelPose? pose = null)
+    private TextureImage? Draw(ModelContent model, SceneCamera camera, ModelPose? pose = null, int side = Side)
     {
         if (renderer is null)
             return null;
         lock (_drawing)
         {
             _pictures++;
-            return renderer.Draw(model, new(model.Scene?.Light ?? SceneLight.Default, camera, Side, Side, new(0.5f), pose));
+            return renderer.Draw(model, new(model.Scene?.Light ?? SceneLight.Default, camera, side, side, new(0.5f), pose));
         }
     }
 
@@ -217,9 +224,18 @@ public sealed class GameCheck(IResourceLibrary library, IModelRenderer? renderer
     }
 
     private static bool IsFinite(ModelPose pose) =>
-        pose.Bones.All(bone => float.IsFinite(bone.GetDeterminant()) && float.IsFinite(bone.Translation.LengthSquared())) && pose.Opacity.All(float.IsFinite)
+        pose.Bones.All(IsFinite) && pose.Opacity.All(float.IsFinite)
         && pose.Sprites.All(sprite => float.IsFinite(sprite.Position.LengthSquared() + sprite.Size.LengthSquared()))
         && pose.Lights.All(light => float.IsFinite(light.Position.LengthSquared() + light.Radius)) && pose.Models.All(model => IsFinite(model.Pose));
+
+    // Wyznacznik się nie nadaje. Model, który wyrasta z punktu, ma w odwrotnej macierzy skalę rzędu 1e12, a jej sześcian nie mieści się w liczbie.
+    private static bool IsFinite(Matrix4x4 bone)
+    {
+        for (var at = 0; at < 16; at++)
+            if (!float.IsFinite(bone[at / 4, at % 4]))
+                return false;
+        return true;
+    }
 
     private void Try(ResourceFile file, string where, Action check)
     {
@@ -229,7 +245,7 @@ public sealed class GameCheck(IResourceLibrary library, IModelRenderer? renderer
         }
         catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException)
         {
-            if (e.Message.StartsWith("Gra nie ma", StringComparison.Ordinal) || e.Message.StartsWith("Ten model jest pusty", StringComparison.Ordinal))
+            if (IsGap(e.Message) || e.Message.StartsWith("Ten model jest pusty", StringComparison.Ordinal))
                 Describe(file, where, e.Message);
             else
                 Add(GameCheckKind.Unread, file, e.Message, where);
@@ -250,11 +266,14 @@ public sealed class GameCheck(IResourceLibrary library, IModelRenderer? renderer
     private void Describe(ResourceFile file, string where, string problem)
     {
         var isRead = !problem.StartsWith("Nie odczytano", StringComparison.Ordinal) && !problem.StartsWith("Brakuje", StringComparison.Ordinal);
-        var kind = problem.StartsWith("Gra nie ma", StringComparison.Ordinal) ? GameCheckKind.MissingInGame
+        var kind = IsGap(problem) ? GameCheckKind.MissingInGame
             : isRead ? GameCheckKind.Note
             : IsMissing(file, problem) ? GameCheckKind.MissingInGame : GameCheckKind.Unread;
         Add(kind, file, problem, where);
     }
+
+    private static bool IsGap(string problem) =>
+        problem.StartsWith("Gra nie ma", StringComparison.Ordinal) || problem.StartsWith("Ten plik XDB jest pusty", StringComparison.Ordinal);
 
     /// <summary>
     /// Czy przyczyną jest brak pliku w grze: samego wymienionego albo czegoś, co on wskazuje. Pomyłka niczego nie ukrywa,

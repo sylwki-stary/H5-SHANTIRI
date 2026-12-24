@@ -80,6 +80,9 @@ internal sealed class MapReader(ResourceLibrary library)
         }
 
         var middle = new Vector2(terrain.Width, terrain.Height);
+        // Środek podziemi jest często litą skałą, na której nic nie widać. Podgląd zaczyna więc od najbliższego obiektu.
+        if (underground && objects.Count > 0)
+            middle = objects.Select(item => new Vector2(item.Place.M41, item.Place.M42)).MinBy(place => Vector2.DistanceSquared(place, middle));
         var camera = new SceneCamera(new(middle, terrain.Sample(middle).Full), CameraDistance, 0, CameraPitch, SceneReader.FindHeightAngle(CameraFieldOfView));
         var scene = new SceneContent(actors, [.. objects.SelectMany(item => item.Lights)], camera, ReadLight(source, underground))
         {

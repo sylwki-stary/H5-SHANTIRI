@@ -52,6 +52,12 @@ internal sealed class ObjectReader(Func<string, ResourceFile?> findFile)
         return to < 0 ? null : text[from..to];
     }
 
+    /// <summary>
+    /// Czy pole ma ścieżkę źródła, z którego twórcy gry przygotowali plik: sceny z programu graficznego albo jej ustawień.
+    /// Klasy silnika nie mają takich pól (H5-Render: research/evidence/RN140A-fields.csv), więc brak tego pliku niczego nie psuje.
+    /// </summary>
+    internal static bool IsSourcePath(string name) => name is "SrcName" or "ExpScene" or "ExpSrcClip" or "ExpSrcClipFolder" or "ExpSettingsFile";
+
     private sealed class Document(ResourceFile file, XmlNode root, Func<string, ResourceFile?> findFile)
     {
         private Dictionary<string, XmlNode>? _inline;
@@ -74,9 +80,7 @@ internal sealed class ObjectReader(Func<string, ResourceFile?> findFile)
 
             if (!string.IsNullOrEmpty(node.Href))
             {
-                // Ścieżka źródła, z którego twórcy gry przygotowali plik. Klasy silnika nie mają takiego pola
-                // (H5-Render: research/evidence/RN140A-fields.csv), więc brak tego pliku niczego nie psuje.
-                if (node.Name == "SrcName")
+                if (IsSourcePath(node.Name))
                     return new(node.Name, node.Href, []);
                 var link = CreateLink(node.Href);
                 return new(node.Name, link.Path, []) { Link = link };

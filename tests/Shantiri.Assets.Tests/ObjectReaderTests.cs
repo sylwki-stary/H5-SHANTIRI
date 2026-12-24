@@ -56,6 +56,8 @@ public sealed class ObjectReaderTests
     [Theory]
     [InlineData("<Bump/>")]
     [InlineData("<Bump href=\"\"/>")]
+    [InlineData("<ExpScene href=\"/src/arena.mb\"/>")]
+    [InlineData("<ExpSrcClipFolder href=\"/src/Clip/\"/>")]
     [InlineData("<SrcName href=\"/src/imp.mb\"/>")] // źródła, z którego powstał plik, gra nie czyta
     public void Empty_and_unused_links_are_not_missing(string field) => Assert.Null(Read($"<Model>{field}</Model>").Fields[0].Link);
 

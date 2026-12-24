@@ -69,6 +69,28 @@ public sealed class GameCheckTests : IDisposable
     }
 
     [Fact]
+    public void Models_the_game_hides_on_purpose_are_not_faults()
+    {
+        AddText("glass.xdb", Model("<Texture href=\"/t.xdb#xpointer(/Texture)\"/><AlphaMode>AM_TRANSPARENT</AlphaMode>"));
+        AddText("water.xdb", Model("<DielMirror>1</DielMirror><Effect>M_REFLECT_WATER</Effect>"));
+        AddText("solid.xdb", Model("<Texture href=\"/t.xdb#xpointer(/Texture)\"/><AlphaMode>AM_OPAQUE</AlphaMode>"));
+        AddText("arena.xdb", "<ArenaDesc/>");
+        AddText("t.xdb", "<Texture><DestName href=\"t.dds\"/></Texture>");
+        _game.AddLoose("t.dds", Dds(2, 2, 1, 32, 0xFF00, new byte[16]));
+
+        var findings = Run(new FakeRenderer(isVisible: false)).Result.Findings;
+
+        Assert.Equal((GameCheckKind.Note, "Model jest przezroczysty: jego tekstura nie ma w tych miejscach krycia."), Find("glass.xdb"));
+        Assert.Equal((GameCheckKind.Note, "Ta woda pokazuje tylko odbicie, a w samym modelu nie ma co się odbić."), Find("water.xdb"));
+        Assert.Equal((GameCheckKind.Failure, "Modelu nie widać w podglądzie."), Find("solid.xdb"));
+        Assert.Equal((GameCheckKind.Note, "Ta scena nie ma w plikach gry żadnego modelu do pokazania."), Find("arena.xdb"));
+
+        (GameCheckKind, string) Find(string name) => findings.Where(finding => finding.File.Name == name).Select(finding => (finding.Kind, finding.Text)).Single();
+        static string Model(string material) =>
+            $"<Model><Materials><Item href=\"#n:inline(Material)\" id=\"m\"><Material>{material}</Material></Item></Materials><Geometry href=\"/geometry.xdb#xpointer(/Geometry)\"/></Model>";
+    }
+
+    [Fact]
     public void Failure_of_one_file_does_not_stop_the_rest()
     {
         var (result, library) = Run(new FakeRenderer(isVisible: true, failsOn: "model.xdb"));
