@@ -41,7 +41,7 @@ public interface IResourceLibrary
     /// <exception cref="InvalidDataException">Wskazany plik nie zawiera takiego obiektu.</exception>
     ResourceObject? ReadObject(ResourceField? field);
 
-    /// <summary>Czyta teksturę DDS, siatkę, szkielet albo klip animacji. Dla innych plików zwraca null.</summary>
+    /// <summary>Czyta teksturę DDS, siatkę, szkielet, klip animacji, tekst albo skrypt, a dla XDB jego zapis. Dla innych plików zwraca null.</summary>
     /// <param name="textureSize">Wystarczy najmniejszy poziom tekstury, którego dłuższy bok ma co najmniej tyle pikseli.</param>
     /// <exception cref="InvalidDataException">Plik jest uszkodzony albo ma format, którego gra nie obsługuje.</exception>
     ResourceContent? ReadContent(ResourceFile file, int textureSize = int.MaxValue);
@@ -50,7 +50,8 @@ public interface IResourceLibrary
     ResourceFile? FindTexture(ResourceObject source);
 
     /// <summary>
-    /// Składa model z siatki, materiałów i tekstur. Obiekt może być modelem, siatką albo czymś, co wskazuje model, na przykład postacią.
+    /// Składa model z siatki, materiałów i tekstur. Obiekt może być modelem, siatką albo czymś, co wskazuje model, na przykład postacią,
+    /// stworzeniem, bohaterem albo innym obiektem mapy. Obiekt mapy z pustym modelem dostaje pustą scenę, w której gra jego efekt.
     /// Dla animacji i zestawu animacji bierze model pierwszej postaci albo efektu, które ich używają. Efekt, cząsteczki i światło
     /// dostają pustą scenę, w której gra ich animacja, a mapa jedno ze swoich pięter. Dla innych obiektów zwraca null.
     /// </summary>
@@ -88,6 +89,20 @@ public interface IResourceLibrary
     /// <exception cref="InvalidDataException">Nie da się złożyć działającego moda. Powód jest w treści, a plik moda się nie zmienia.</exception>
     ModSummary SaveMod(string path, ResourceFile file, IReadOnlyList<ClipEffect> effects);
 
+    /// <summary>Zapisuje na dysku kopię jednej wersji pliku, z jej datą. Istniejący plik zastępuje.</summary>
+    /// <exception cref="InvalidDataException">Gra także nie odczytałaby tego pliku.</exception>
+    void SaveCopy(ResourceFile file, ResourceVersion version, string path);
+
+    /// <summary>
+    /// Zapisuje kopie całego folderu razem z podfolderami, w nowym folderze o tej samej nazwie. Niczego nie zastępuje. Plik, którego nie da się
+    /// zapisać, trafia do problemów, a reszta idzie dalej. Działa długo, więc wołaj poza wątkiem okna.
+    /// </summary>
+    /// <param name="source">Źródło, z którego są wersje plików, albo null, gdy mają być te, które wczyta gra.</param>
+    /// <param name="target">Folder na dysku, w którym powstanie nowy.</param>
+    /// <param name="progress">Dostaje liczbę zapisanych plików.</param>
+    /// <param name="cancellation">Przerywa między plikami. Zapisane zostają.</param>
+    CopySummary SaveCopies(ResourceSource? source, string folder, string target, IProgress<int>? progress = null, CancellationToken cancellation = default);
+
     /// <summary>
     /// Czyta wszystkie pliki XDB i tworzy spis, który zna ich typy i powiązania. Działa długo, więc wołaj poza wątkiem okna.
     /// </summary>
@@ -108,6 +123,10 @@ public interface IResourceLibrary
 /// <param name="Added">Nowe pliki, których używają tylko pliki zastąpione.</param>
 /// <param name="NeededMods">Inne mody, z których pochodzą zmieniane pliki.</param>
 public sealed record ModSummary(IReadOnlyList<string> Replaced, IReadOnlyList<string> Added, IReadOnlyList<string> NeededMods);
+
+/// <param name="Folder">Nowy folder na dysku.</param>
+/// <param name="Problems">Pliki, których nie zapisano, z przyczyną.</param>
+public sealed record CopySummary(string Folder, int Saved, int Count, IReadOnlyList<string> Problems);
 
 public enum ResourceSourceKind
 {
@@ -209,6 +228,9 @@ public sealed record ResourceQuery
 
     /// <summary>Słowa oddzielone spacją. Każde musi być w ścieżce.</summary>
     public string Text { get; init; } = "";
+
+    /// <summary>Słowa mogą być także w treści tekstów i skryptów. Pierwsze takie szukanie czyta je wszystkie.</summary>
+    public bool InTexts { get; init; }
     public ResourceKind? Kind { get; init; }
 
     /// <summary>Typ obiektu XDB.</summary>

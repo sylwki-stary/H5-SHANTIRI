@@ -13,6 +13,7 @@
         <MenuItem Header="Otwórz" InputGestureText="Enter" Click="OpenSelected" IsEnabled="{Binding CanOpenSelected}" />
         <MenuItem Header="Pokaż w folderze" Click="RevealSelected" IsEnabled="{Binding CanRevealSelected}" />
         <MenuItem Header="Kopiuj ścieżkę" InputGestureText="Ctrl+C" Click="CopyPath" />
+        <MenuItem Header="Zapisz kopię…" Click="SaveCopy" />
       </ContextMenu>
       <Style x:Key="FilterBox" TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
         <Setter Property="Width" Value="156" />
@@ -60,6 +61,8 @@
             <ComboBoxItem Content="Tu i w podfolderach" />
             <ComboBoxItem Content="W całym źródle" />
           </ComboBox>
+          <ToggleButton DockPanel.Dock="Right" Margin="0,0,8,0" Content="Też w treści" IsChecked="{Binding InTexts}"
+                        ToolTip="Szuka także w treści tekstów i skryptów, na przykład nazwy stworzenia. Pierwsze szukanie trwa dłużej." />
           <TextBox x:Name="Search" DockPanel.Dock="Right" Width="280" Margin="8,0" Tag="Szukaj po nazwie lub ścieżce"
                    Text="{Binding Text, UpdateSourceTrigger=PropertyChanged, Delay=200}"
                    ToolTip="Każde słowo musi być w ścieżce pliku (Ctrl+F)" AutomationProperties.Name="Szukaj" />
@@ -226,6 +229,8 @@
           <Image Source="{Binding DataContext.PreviewImage, ElementName=Browser}" MaxHeight="240" StretchDirection="DownOnly"
                  HorizontalAlignment="Left" Margin="0,12,0,0" AutomationProperties.Name="Podgląd tekstury" />
           <TextBlock Text="{Binding DataContext.Preview.Facts, ElementName=Browser}" Style="{StaticResource OptionalText}" Margin="0,8,0,0" />
+          <TextBlock Text="{Binding DataContext.Preview.Excerpt, ElementName=Browser}" Style="{StaticResource OptionalText}"
+                     Foreground="{DynamicResource PrimaryText}" Margin="0,8,0,0" />
           <TextBlock Text="{Binding DataContext.Preview.Problem, ElementName=Browser}" Style="{StaticResource OptionalText}"
                      Foreground="{DynamicResource WarningText}" Margin="0,8,0,0" />
           <WrapPanel Margin="0,12,0,0">
@@ -234,8 +239,13 @@
             <Button Content="Dodaj do projektanta" Margin="0,0,8,8" Click="AddToDesigner"
                     ToolTip="Dodaje ten klocek do obiektu otwartego w projektancie"
                     Visibility="{Binding IsBlock, Converter={StaticResource ShowWhen}}" />
-            <Button Content="Kopiuj ścieżkę" Margin="0,0,0,8" Click="CopyPath" />
+            <Button Content="Kopiuj ścieżkę" Margin="0,0,8,8" Click="CopyPath" />
+            <Button Content="Zapisz kopię…" Margin="0,0,0,8" Click="SaveCopy"
+                    ToolTip="Zapisuje na dysku ten plik albo cały folder z podfolderami. Pliki gry zostają bez zmian." />
           </WrapPanel>
+          <TextBlock Text="{Binding DataContext.CopyText, ElementName=Browser}" Style="{StaticResource OptionalText}" />
+          <Button Content="Przerwij zapisywanie" HorizontalAlignment="Left" Margin="0,8,0,0" Click="StopCopying"
+                  Visibility="{Binding DataContext.IsCopying, ElementName=Browser, Converter={StaticResource ShowWhen}}" />
           <StackPanel Visibility="{Binding IsFile, Converter={StaticResource ShowWhen}}">
             <TextBlock Text="Ścieżka w grze" Style="{DynamicResource Strong}" Margin="0,12,0,4" />
             <TextBlock Text="{Binding Path}" Style="{DynamicResource Secondary}" />
@@ -261,6 +271,7 @@
                         <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" />
                       </DockPanel>
                       <TextBlock Text="{Binding Info}" Style="{DynamicResource Secondary}" />
+                      <Button Content="Zapisz tę wersję…" HorizontalAlignment="Left" Margin="0,8,0,0" Tag="{Binding Version}" Click="SaveVersion" />
                     </StackPanel>
                   </Border>
                   <DataTemplate.Triggers>

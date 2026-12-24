@@ -118,17 +118,24 @@ internal sealed class SceneReader(ResourceLibrary library)
         IReadOnlyList<ResourceField> Ruins(int index) => levels.ElementAtOrDefault(index) is { } found ? Part(found, "ruins")?.Fields ?? [] : [];
     }
 
-    // W grze jest to klip spoczynku. Z kilku podgląd bierze pierwszy.
-    internal AnimationContent? ReadIdle(ResourceField? field)
+    /// <summary>Klip, który gra powtarza, gdy obiekt stoi.</summary>
+    // H5-Render: docs/pseudocode/adventure-object-base.md, VA 004B6400
+    internal const string Idle = "idle00";
+
+    /// <param name="clip">Klip, który gra powtarza. Bez niego podgląd bierze pierwszy klip spoczynku.</param>
+    internal AnimationContent? ReadIdle(ResourceField? field, string clip = Idle)
     {
         if (!IsSet(field))
             return null;
         var animations = TryRead(() => library.ReadObject(field))?.Items("animations") ?? [];
-        var idle = animations.FirstOrDefault(item => Part(item, "Kind")?.Text.StartsWith("idle", StringComparison.OrdinalIgnoreCase) == true) ?? animations.FirstOrDefault();
+        var idle = FindKind(clip) ?? FindKind("idle") ?? animations.FirstOrDefault();
         if (idle is not null && ReadMotion(idle) is { } content)
             return content;
         _problems.Add($"Nie odczytano ruchu z zestawu {FileOf(field)}, więc jego model stoi.");
         return null;
+
+        ResourceField? FindKind(string start) =>
+            animations.FirstOrDefault(item => Part(item, "Kind")?.Text.StartsWith(start, StringComparison.OrdinalIgnoreCase) == true);
     }
 
     /// <summary>Wszystkie klipy zestawu, które da się odczytać.</summary>

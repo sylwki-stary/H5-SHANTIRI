@@ -14,7 +14,15 @@ internal sealed record ContentPreview(TextureImage? Texture, string Facts, IRead
     // Postać wskazuje model, a on pliki z siatką i szkieletem.
     private const int MaxDepth = 3;
 
+    private const int MaxExcerpt = 600;
+
     public bool HasTexture => Texture is not null;
+
+    /// <summary>Treść pliku tekstowego albo skryptu, a w pozostałych null.</summary>
+    public string? Text { get; init; }
+
+    /// <summary>Początek treści, tyle, ile mieści się w inspektorze.</summary>
+    public string? Excerpt => Text is { Length: > MaxExcerpt } ? $"{Text[..MaxExcerpt]}…" : Text;
 
     /// <summary>Czyta pliki, więc wołaj poza wątkiem okna. Zwraca null, gdy nie ma czego pokazać.</summary>
     /// <param name="root">Obiekt z pliku XDB, a dla innego pliku null.</param>
@@ -22,6 +30,7 @@ internal sealed record ContentPreview(TextureImage? Texture, string Facts, IRead
     {
         var (facts, rows, problems) = (new List<string>(), new List<FieldRow>(), new List<string>());
         TextureImage? texture = null;
+        string? text = null;
         foreach (var part in root is null ? [file] : FindFiles(library, root, MaxDepth, problems).Distinct())
         {
             try
@@ -29,6 +38,7 @@ internal sealed record ContentPreview(TextureImage? Texture, string Facts, IRead
                 if (library.ReadContent(part, textureSize) is not { } content)
                     continue;
                 texture ??= (content as TextureContent)?.Image;
+                text ??= (content as TextContent)?.Text;
                 facts.Add(Describe(content));
                 rows.Add(new($"Zawartość: {ResourceText.Kind(part.Kind).ToLowerInvariant()}", part.Path, 0, false));
                 rows.AddRange(CreateRows(content));
@@ -39,7 +49,7 @@ internal sealed record ContentPreview(TextureImage? Texture, string Facts, IRead
             }
         }
         return facts.Count + problems.Count == 0 ? null
-            : new(texture, string.Join('\n', facts), rows, problems.Count == 0 ? null : string.Join('\n', problems));
+            : new(texture, string.Join('\n', facts), rows, problems.Count == 0 ? null : string.Join('\n', problems)) { Text = text };
     }
 
     /// <param name="hasAlpha">Bez przezroczystości widać cały obraz. W teksturach modeli kanał alfa często znaczy coś innego.</param>
@@ -85,6 +95,8 @@ internal sealed record ContentPreview(TextureImage? Texture, string Facts, IRead
                 Vertices(geometry.Meshes.Sum(mesh => mesh.Parts.Sum(part => part.Vertices.Length))),
                 Triangles(geometry.Meshes.Sum(mesh => mesh.Parts.Sum(part => part.Indices.Length / 3))))
             + $"\nWymiary: {geometry.Max.X - geometry.Min.X:N2} × {geometry.Max.Y - geometry.Min.Y:N2} × {geometry.Max.Z - geometry.Min.Z:N2}",
+        TextContent text => $"{ResourceText.Count(text.Text.AsSpan().TrimEnd('\n').Count('\n') + 1, "wiersz", "wiersze", "wierszy")}, "
+            + $"{ResourceText.Count(text.Text.Length, "znak", "znaki", "znaków")}, {text.Encoding}",
         SkeletonContent skeleton => ResourceText.Count(skeleton.Bones.Count, "kość", "kości", "kości"),
         ClipContent clip => $"{clip.Duration:N2} s, {ResourceText.Count(clip.Tracks.Count, "ścieżka kości", "ścieżki kości", "ścieżek kości")}, "
             + ResourceText.Count(clip.Markers.Count, "znacznik", "znaczniki", "znaczników"),

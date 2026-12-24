@@ -388,7 +388,7 @@ internal sealed class DesignerModel : INotifyPropertyChanged
         var root = library.ReadObject(file);
         if (library.ReadModel(file, root) is not { } model)
             return new(null, ObjectDesign.Empty, [], "Ten obiekt nie ma modelu, więc nie ma do czego dodać efektu.");
-        var clips = ObjectDesign.FindClips(library.FindAnimations(file, root).Where(animation => animation.Effect is null));
+        var clips = ObjectDesign.FindClips(library.FindAnimations(file, root).Where(animation => animation is { Effect: null, IsEffect: false }));
         if (clips.Count == 0)
             return new(null, ObjectDesign.Empty, [], library.HasLinks
                 ? "Ten obiekt nie ma animacji. Efekt należy w grze do animacji, więc nie ma go do czego dodać."

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Shantiri.Assets.Content;
 using Shantiri.Assets.Maps;
 using Shantiri.Assets.Database;
@@ -11,6 +12,7 @@ internal sealed class ResourceLibrary : IResourceLibrary
     private readonly ResourceFile[] _files;
     private readonly Dictionary<string, ResourceFile> _byPath;
     private readonly LinkIndex? _links;
+    private readonly ConcurrentDictionary<string, string> _texts;
     private readonly Dictionary<string, string[]> _allFolders;
     private readonly Dictionary<ResourceSource, Dictionary<string, string[]>> _foldersBySource;
 
@@ -18,6 +20,7 @@ internal sealed class ResourceLibrary : IResourceLibrary
     {
         Sources = sources;
         Problems = problems;
+        _texts = new(StringComparer.OrdinalIgnoreCase);
         _files = [.. files.OrderBy(file => file.Path, StringComparer.OrdinalIgnoreCase)];
         _allFolders = IndexFolders(_files.Select(file => file.Folder));
         _foldersBySource = _files
@@ -30,7 +33,7 @@ internal sealed class ResourceLibrary : IResourceLibrary
     /// <summary>Te same pliki i foldery, uzupełnione o typy i powiązania.</summary>
     private ResourceLibrary(ResourceLibrary other, LinkIndex links)
     {
-        (Sources, Problems, _allFolders, _foldersBySource) = (other.Sources, other.Problems, other._allFolders, other._foldersBySource);
+        (Sources, Problems, _allFolders, _foldersBySource, _texts) = (other.Sources, other.Problems, other._allFolders, other._foldersBySource, other._texts);
         _links = links;
         _files = [.. other._files.Select(file => links.GetObjectType(file) is { } type
             ? file with { ObjectType = type, Kind = ResourceKinds.FromType(type) }
@@ -59,6 +62,8 @@ internal sealed class ResourceLibrary : IResourceLibrary
         var sizes = new Dictionary<ResourceSize, int>();
         var words = query.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var searched = 0;
+        if (query.InTexts && words.Length > 0)
+            ReadTexts(cancellation);
 
         foreach (var file in _files)
         {
@@ -72,7 +77,8 @@ internal sealed class ResourceLibrary : IResourceLibrary
                 continue;
             if (query.MissingLinks && GetMissing(file).Count == 0)
                 continue;
-            if (!words.All(word => file.Path.Contains(word, StringComparison.OrdinalIgnoreCase)))
+            if (!words.All(word => file.Path.Contains(word, StringComparison.OrdinalIgnoreCase)
+                || query.InTexts && _texts.TryGetValue(file.Path, out var text) && text.Contains(word, StringComparison.CurrentCultureIgnoreCase)))
                 continue;
 
             var size = ResourceQuery.SizeOf(file.Winner.Size);
@@ -104,6 +110,11 @@ internal sealed class ResourceLibrary : IResourceLibrary
         return new(folders, Sort(files, query), searched, kinds, types, extensions, winners, sizes);
     }
 
+    /// <summary>Czyta teksty i skrypty, których treści jeszcze nie zna. Zostają w pamięci, bo następne szukanie też ich potrzebuje.</summary>
+    private void ReadTexts(CancellationToken cancellation) =>
+        Parallel.ForEach(_files.Where(file => file.Extension is ".txt" or ".lua" && !_texts.ContainsKey(file.Path)), new() { CancellationToken = cancellation }, file =>
+            _texts[file.Path] = SceneReader.TryRead(() => Read(file, TextDecoder.Read).Text) ?? "");
+
     public Stream Open(ResourceFile file, ResourceVersion version) => version.Source.Kind == ResourceSourceKind.LooseFiles
         ? File.OpenRead(Path.Combine(version.Source.Path, file.Path))
         : ZipArchiveReader.Open(version.Source.Path, version.Position);
@@ -127,9 +138,12 @@ internal sealed class ResourceLibrary : IResourceLibrary
             return new SceneReader(this).Read(source, file.Name);
         if (MapReader.IsMap(source))
             return new MapReader(this).Read(source, file.Name, underground);
+        if (ObjectLook.Find(this, source) is { } look)
+            return look.IsOnlyEffect(this) && ReadObject(look.Effect) is { } effect ? new EffectReader(this).ReadStage(effect, file.Name)
+                : ReadObject(look.Model) is { } found ? new ModelReader(this).Read(SceneReader.FileOf(look.Model), found) : null;
         if (source.Type is not ("AnimSet" or "BasicSkelAnim"))
             return new ModelReader(this).Read(file.Name, source);
-        foreach (var (user, owner) in new AnimationReader(this).FindOwners(file))
+        foreach (var (user, owner) in new AnimationReader(this).FindAllOwners(file))
             if (new ModelReader(this).Read(user.Name, owner) is { } model)
                 return model;
         return null;
@@ -154,9 +168,22 @@ internal sealed class ResourceLibrary : IResourceLibrary
                 .Select(source => source.Name).Distinct()]);
     }
 
+    public void SaveCopy(ResourceFile file, ResourceVersion version, string path) => ResourceExporter.SaveFile(this, file, version, path, FileMode.Create);
+
+    public CopySummary SaveCopies(ResourceSource? source, string folder, string target, IProgress<int>? progress, CancellationToken cancellation) =>
+        ResourceExporter.SaveFolder(this,
+            [
+                .. from file in _files
+                   where IsInside(file.Folder, folder)
+                   let version = source is null ? file.Winner : file.Versions.FirstOrDefault(version => version.Source == source)
+                   where version is not null
+                   select (file, version),
+            ], folder, target, progress, cancellation);
+
     public ResourceContent? ReadContent(ResourceFile file, int textureSize)
     {
         Func<byte[], ResourceContent>? read = file.Extension == ".dds" ? bytes => DdsReader.Read(bytes, textureSize)
+            : file.Extension is ".txt" or ".lua" or ".xdb" ? TextDecoder.Read
             : IsInside(file.Folder, "bin/Geometries") ? GeometryReader.Read
             : IsInside(file.Folder, "bin/Skeletons") ? GrannyReader.ReadSkeleton
             : IsInside(file.Folder, "bin/Animations") ? GrannyReader.ReadClip

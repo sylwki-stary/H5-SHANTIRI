@@ -44,6 +44,10 @@ internal sealed class EffectReader(ResourceLibrary library)
         return Compose(parts);
     }
 
+    /// <summary>Efekt, który ma sam obiekt, a nie jego ruch. Kości gra przy nim pomija.</summary>
+    // H5-Render: docs/pseudocode/attachments.md §5, VA 00B19B70
+    public EffectContent? ReadPlaced(ResourceField? field) => IsSet(field) ? ReadPlaced([(field!, Matrix4x4.Identity)]) : null;
+
     /// <summary>Czy obiekt gra sam, bez postaci. Egzemplarz modelu nie, bo pokazuje się go jak zwykły model.</summary>
     public static bool HasStage(ResourceObject source) => source.Type is "Effect" or "ParticleInstance" or "LightInstance";
 

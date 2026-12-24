@@ -13,6 +13,12 @@ public sealed record ModelAnimation(string Name, string Source, ResourceField Fi
 
     /// <summary>Efekt, którego częścią jest model z tą animacją, albo null.</summary>
     public ResourceFile? Effect { get; init; }
+
+    /// <summary>Nie jest to ruch, tylko cały przebieg efektu.</summary>
+    public bool IsEffect => Field.Object is { Type: "Effect" };
+
+    /// <summary>Pole z efektem, który obiekt mapy ma cały czas, bez względu na animację, albo null.</summary>
+    public ResourceField? ObjectEffect { get; init; }
 }
 
 /// <param name="SpeedFactor">O ile gra przyspiesza klip.</param>

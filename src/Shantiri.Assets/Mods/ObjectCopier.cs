@@ -75,8 +75,12 @@ internal sealed class ObjectCopier
             return;
         }
         foreach (var field in node.Children)
-            if (field.Name is "ArenaAnimSet" or "AdvMapAnimSet" or "AnimSet" or "SkelAnim" or "Skeleton" or "Model")
+            if (field.Name is "ArenaAnimSet" or "AdvMapAnimSet" or "AnimSet" or "SkelAnim" or "Skeleton" or "Model"
+                or "Visual" or "AnimCharacter" or "MonsterShared" or "HeroCharacterAdventure" or "Exterior")
                 Follow(text, field);
+            else if (field.Name == "States")
+                foreach (var state in field.Children)
+                    Visit(text, state, "");
             else if (field.Name is "animations" or "Animations")
                 foreach (var item in field.Children)
                     if ((field.Name == "Animations" ? item : item.Children.FirstOrDefault(part => part.Name == "Anim")) is { } link)

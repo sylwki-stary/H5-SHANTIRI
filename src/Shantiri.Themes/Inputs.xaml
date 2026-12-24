@@ -37,6 +37,20 @@
     </Setter>
   </Style>
 
+  <!-- Zapis pliku: zaznaczanie i kopiowanie bez zmian. Długie wiersze przewija się w bok. -->
+  <Style x:Key="SourceText" TargetType="TextBox">
+    <Setter Property="FontFamily" Value="Cascadia Mono, Consolas, Courier New" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource PrimaryText}" />
+    <Setter Property="CaretBrush" Value="{DynamicResource PrimaryText}" />
+    <Setter Property="SelectionBrush" Value="{DynamicResource Accent}" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="IsReadOnly" Value="True" />
+    <Setter Property="IsUndoEnabled" Value="False" />
+    <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
+    <Setter Property="HorizontalScrollBarVisibility" Value="Auto" />
+  </Style>
+
   <Style TargetType="ComboBox">
     <Setter Property="Background" Value="{DynamicResource FrameBackground}" />
     <Setter Property="Foreground" Value="{DynamicResource PrimaryText}" />

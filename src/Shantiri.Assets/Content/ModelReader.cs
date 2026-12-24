@@ -33,8 +33,9 @@ internal sealed class ModelReader(ResourceLibrary library, bool isOnMap = false)
                 "Model" => library.ReadObject(source.Find("Geometry")) ?? throw new InvalidDataException("Model nie ma siatki."),
                 _ => null,
             };
-            if (allowsEmpty && geometry?.Find("NumMeshes") is { Text: "0" })
-                return new(name, [], default, default, []);
+            if (geometry?.Find("NumMeshes") is { Text: "0" })
+                return allowsEmpty ? new(name, [], default, default, [])
+                    : throw new InvalidDataException("Ten model jest pusty. Gra używa takich w obiektach, które pokazują sam efekt.");
             if (source.Type == "Geometry")
                 return Read(name, source, [], null);
             if (geometry is not null)

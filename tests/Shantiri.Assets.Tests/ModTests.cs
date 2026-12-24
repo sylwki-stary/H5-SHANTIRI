@@ -60,6 +60,22 @@ public sealed class ModTests : IDisposable
 
     public void Dispose() => _game.Dispose();
 
+    [Theory]
+    [InlineData("<Creature><Visual href=\"/Looks/Knight.xdb#xpointer(/CreatureVisual)\"/></Creature>")]
+    [InlineData("<AdvMapHeroShared><HeroCharacterAdventure href=\"/Units/Knight.(Character).xdb#xpointer(/Character)\"/></AdvMapHeroShared>")]
+    public void Creature_and_hero_are_saved_through_their_character(string source)
+    {
+        _game.AddArchive("data/more.pak", ("Units/Object.xdb", source, GameFixture.Old),
+            ("Looks/Knight.xdb", "<CreatureVisual><AnimCharacter href=\"/Units/Knight.(Character).xdb#xpointer(/Character)\"/></CreatureVisual>", GameFixture.Old));
+        var library = Load();
+
+        Assert.Equal(["Units/Object.xdb"], Save(library, "Units/Object.xdb", "idle00", Fire(library)).Replaced);
+        library = Load();
+        var file = library.GetFile("Units/Object.xdb")!;
+        var clip = library.FindAnimations(file, library.ReadObject(file)).First(animation => animation.Name == "idle00");
+        Assert.Equal(3, library.ReadEffect(library.ReadObject(clip.Field)!, "")!.Parts.Count);
+    }
+
     [Fact]
     public void Saved_object_is_read_back_and_nothing_else_changes()
     {

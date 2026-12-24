@@ -69,6 +69,9 @@
                   <DataTrigger Binding="{Binding HasModel}" Value="True">
                     <Setter Property="Visibility" Value="Collapsed" />
                   </DataTrigger>
+                  <DataTrigger Binding="{Binding HasText}" Value="True">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                  </DataTrigger>
                 </Style.Triggers>
               </Style>
             </TextBlock.Style>
@@ -107,6 +110,10 @@
               <TextBlock Text="{Binding Problem, ElementName=Viewport}" Style="{StaticResource OptionalText}"
                          Foreground="{DynamicResource WarningText}" />
             </Grid>
+          </DockPanel>
+          <DockPanel Visibility="{Binding HasText, Converter={StaticResource ShowWhen}}">
+            <TextBlock DockPanel.Dock="Bottom" Text="{Binding TextNote}" Style="{StaticResource OptionalText}" Margin="0,8,0,0" />
+            <TextBox Text="{Binding Text, Mode=OneWay}" Style="{DynamicResource SourceText}" AutomationProperties.Name="Treść pliku" />
           </DockPanel>
           <DockPanel Visibility="{Binding HasImage, Converter={StaticResource ShowWhen}}">
             <CheckBox DockPanel.Dock="Bottom" Content="Przezroczystość" IsChecked="{Binding ShowsAlpha}" Margin="0,8,0,0"
@@ -196,6 +203,8 @@
                      Foreground="{DynamicResource WarningText}" Margin="0,8,0,0" />
           <Button Content="Pokaż w zasobach" HorizontalAlignment="Left" Margin="0,8,0,0" Click="ShowInAssets"
                   Visibility="{Binding CanShow, Converter={StaticResource ShowWhen}}" />
+          <CheckBox Content="Pokaż zapis XDB" IsChecked="{Binding DataContext.ShowsSource, ElementName=Editor}" Margin="0,8,0,0"
+                    ToolTip="Tekst pliku w miejscu podglądu 3D" Visibility="{Binding HasSource, Converter={StaticResource ShowWhen}}" />
           <Button Content="{Binding DataContext.DesignerText, ElementName=Editor}" HorizontalAlignment="Left" Margin="0,8,0,0" Click="OpenDesigner"
                   ToolTip="Postać i jej efekty otwierają się jako klocki, a sam efekt trafia do obiektu, który jest w projektancie"
                   Visibility="{Binding DataContext.Player.TakesEffects, ElementName=Editor, Converter={StaticResource ShowWhen}}" />

@@ -30,14 +30,48 @@ internal sealed class AnimationReader(ResourceLibrary library)
             return [new("Cała scena", file.ShortName, new("", "", []) { Object = source })];
         if (MapReader.IsMap(source))
             return [new("Cała mapa", file.ShortName, new("", "", []) { Object = source })];
+        if (ObjectLook.Find(library, source) is { } look)
+            return FindForLook(file, look);
         AddFrom(file, source, "");
         if (_found.Count == 0 && source.Type == "Model")
-            foreach (var (user, owner) in FindOwners(file))
+            foreach (var (user, owner) in FindAllOwners(file).TakeWhile(item => _found.Count == 0 || !ObjectLook.IsMapObject(item.File.ObjectType)))
                 if (user.ObjectType == "Effect")
                     Add(owner.Find("SkelAnim"), $"Część efektu {user.ShortName}", effect: user);
                 else
                     AddFrom(user, owner, $", {user.Name}");
         return _found;
+    }
+
+    /// <summary>Ruchy obiektu, każdy razem z efektem, który obiekt ma cały czas. Bez ruchu gra sam efekt.</summary>
+    private IReadOnlyList<ModelAnimation> FindForLook(ResourceFile file, ObjectLook look)
+    {
+        var hasEffect = SceneReader.IsSet(look.Effect);
+        if (!look.IsOnlyEffect(library))
+        {
+            if (look.Character is { } character)
+                AddFrom(file, character, "");
+            else
+            {
+                AddFrom(file, new("", default, null, look.Animations is { } set ? [set with { Name = "AnimSet" }] : []), "");
+                if (TryRead(() => library.ReadObject(look.Model)) is { } model)
+                    AddFrom(file, model, "");
+            }
+            if (_found.Count > 0)
+                return hasEffect ? [.. _found.Select(animation => animation with { ObjectEffect = look.Effect })] : _found;
+        }
+        return hasEffect && TryRead(() => library.ReadObject(look.Effect)) is { } effect
+            ? [new("Efekt obiektu", SceneReader.FileOf(look.Effect), new("", "", []) { Object = effect }) { ObjectEffect = look.Effect }] : [];
+    }
+
+    /// <summary>Jak niżej, a na końcu obiekty mapy, bo wiele z nich ma ruch bez żadnej postaci.</summary>
+    public IEnumerable<(ResourceFile File, ResourceObject Object)> FindAllOwners(ResourceFile file)
+    {
+        foreach (var owner in FindOwners(file))
+            yield return owner;
+        var users = library.GetUsers(file);
+        foreach (var user in users.Concat(users.Where(user => user.ObjectType == "AnimSet").SelectMany(library.GetUsers)).Where(user => ObjectLook.IsMapObject(user.ObjectType)).Distinct())
+            if (TryRead(() => library.ReadObject(user)) is { } owner)
+                yield return (user, owner);
     }
 
     /// <summary>
@@ -86,10 +120,13 @@ internal sealed class AnimationReader(ResourceLibrary library)
         return new(clip, speed, source.Number("MovementSpeed"),
             [.. effects.Problems, .. cut, .. trailProblems, .. missing])
         {
-            Effect = effect,
+            Effect = Join(effect, effects.ReadPlaced(animation.ObjectEffect)),
             Trail = trail,
         };
     }
+
+    private static EffectContent? Join(EffectContent? first, EffectContent? second) => first is null ? second : second is null ? first
+        : new([.. first.Emitters, .. second.Emitters], [.. first.Lights, .. second.Lights]) { Models = [.. first.Models, .. second.Models] };
 
     // H5-Render: docs/pseudocode/animation.md (Smugi broni), VA 00B22640; wartość początkowa 250 ms: research/reports/RN-02P-S.md
     private TrailContent? ReadTrail(ResourceObject source, List<string> problems) =>

@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
+using Microsoft.Win32;
 using Shantiri.Core;
 
 namespace Shantiri.GUI.Views;
@@ -187,6 +188,42 @@ public partial class AssetsView : UserControl, IResourceView
             MessageBox.Show(Window.GetWindow(this)!, "Schowek jest zajęty przez inny program. Spróbuj ponownie.", ProductInfo.Name);
         }
     }
+
+    private void SaveCopy(object sender, RoutedEventArgs e)
+    {
+        if (Model.Selected is { File: { } file })
+        {
+            SaveVersion(file, Model.Location.Source is { } source ? file.Versions.FirstOrDefault(version => version.Source == source) ?? file.Winner : file.Winner);
+            return;
+        }
+        var folder = Model.Selected?.Location ?? Model.Location;
+        var dialog = new OpenFolderDialog { Title = $"Gdzie zapisać kopię folderu {folder.Name}" };
+        if (dialog.ShowDialog(Window.GetWindow(this)) == true && IsAllowed(dialog.FolderName))
+            _ = Model.SaveFolderAsync(folder, dialog.FolderName);
+    }
+
+    private void SaveVersion(object sender, RoutedEventArgs e)
+    {
+        if (Model.Selected is { File: { } file })
+            SaveVersion(file, (ResourceVersion)((Button)sender).Tag);
+    }
+
+    private void SaveVersion(ResourceFile file, ResourceVersion version)
+    {
+        var dialog = new SaveFileDialog { Title = $"Kopia ze źródła {version.Source.Name}", FileName = file.Name, Filter = "Wszystkie pliki|*.*" };
+        if (dialog.ShowDialog(Window.GetWindow(this)) == true && IsAllowed(dialog.FileName))
+            _ = Model.SaveCopyAsync(file, version, dialog.FileName);
+    }
+
+    private bool IsAllowed(string path)
+    {
+        if (Model.CheckTarget(path) is not { } problem)
+            return true;
+        MessageBox.Show(Window.GetWindow(this)!, problem, ProductInfo.Name);
+        return false;
+    }
+
+    private void StopCopying(object sender, RoutedEventArgs e) => Model.StopCopying();
 
     private void ToggleInspector(object sender, RoutedEventArgs e)
     {
