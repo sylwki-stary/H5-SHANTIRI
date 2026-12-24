@@ -47,9 +47,9 @@ internal sealed class AnimationPlayer(IAnimator? animator) : INotifyPropertyChan
     public IReadOnlyList<AnimationChoice> Choices { get; private set; } = [];
     public bool HasChoices => Choices.Count > 0;
 
-    /// <summary>Czy da się tu dodać efekt. Gra czyta go z animacji postaci, a z ruchu modelu w efekcie nie.</summary>
+    /// <summary>Czy da się tu dodać efekt. Gra czyta go z animacji postaci, a z ruchu modelu w efekcie nie. Scen projektant nie składa.</summary>
     // H5-Render: docs/engine/13a-effect-functions.md §1, VA 00B766D0
-    public bool TakesEffects => Choices.Any(choice => choice.Animation is { Effect: null });
+    public bool TakesEffects => _model?.Scene is null && Choices.Any(choice => choice.Animation is { Effect: null });
 
     /// <summary>Dlaczego lista jest pusta.</summary>
     public string EmptyText { get; private set; } = "";
@@ -76,6 +76,9 @@ internal sealed class AnimationPlayer(IAnimator? animator) : INotifyPropertyChan
     /// <summary>Efekt, w którym gra wybrany model, albo null.</summary>
     public string? Effect => Selected?.Animation?.Effect?.Path;
     public bool HasEffect => Effect is not null;
+
+    /// <summary>Czy scena ma kamerę nagraną w grze.</summary>
+    public bool HasFlight => _content?.Flight is not null;
 
     /// <summary>Koniec paska przewijania. Bez animacji pasek też musi mieć długość, żeby stał na początku.</summary>
     public float Duration => CanPlay ? _clock.Duration : 1;

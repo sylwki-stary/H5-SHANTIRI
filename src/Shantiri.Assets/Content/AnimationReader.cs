@@ -25,6 +25,8 @@ internal sealed class AnimationReader(ResourceLibrary library)
     {
         if (EffectReader.HasStage(source))
             return [new(file.ShortName, "Cały przebieg", new("", "", []) { Object = source })];
+        if (SceneReader.IsScene(source))
+            return [new("Cała scena", file.ShortName, new("", "", []) { Object = source })];
         AddFrom(file, source, "");
         if (_found.Count == 0 && source.Type == "Model")
             foreach (var (user, owner) in FindOwners(file))
@@ -62,6 +64,8 @@ internal sealed class AnimationReader(ResourceLibrary library)
             throw new InvalidDataException("Gra nie ma tej animacji.");
         if (EffectReader.HasStage(source))
             return new EffectReader(library).ReadAlone(source);
+        if (SceneReader.IsScene(source))
+            return new SceneReader(library).ReadAnimation(source);
         if (source.ContentFile is not { } file)
             throw new InvalidDataException("Gra nie ma pliku z ruchem tej animacji.");
         string[] missing = source.Find("Sound") is { Link: not null } or { Object: not null } ? ["Podgląd nie ma jeszcze dźwięku tej animacji."] : [];

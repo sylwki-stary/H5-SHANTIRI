@@ -13,15 +13,17 @@ public sealed class ClipAnimator : IAnimator
         time = Math.Clamp(time, 0, clip.Duration);
         var motion = model.Skeleton is { } skeleton ? new BoneMotion(skeleton, clip, animation.MovementSpeed) : null;
         var effect = new EffectAnimator(animation, time, passed, (bone, moment) => motion?.Find(bone, moment) ?? Matrix4x4.Identity);
-        return GetPose(model, clip, motion, time) with
+        var pose = GetPose(model, clip, motion, time) with
         {
             Sprites = [.. (animation.Effect?.Emitters ?? []).SelectMany(effect.GetSprites)],
             Lights = [.. (animation.Effect?.Lights ?? []).Select(effect.GetLight).OfType<PointLight>()],
             Trails = animation.Trail is { } trail && motion is not null
                 ? [.. TrailAnimator.GetTrails(trail, model.Skeleton!, effect.ToSeconds(time), (bone, seconds) => motion.Find(bone, effect.ToClip(seconds)).Translation)] : [],
             Models = [.. (animation.Effect?.Models ?? []).Select(effect.GetModel)],
+            Camera = animation.Flight is { } flight ? SceneAnimator.GetCamera(flight, effect.Seconds) : null,
             Seconds = effect.Seconds,
         };
+        return model.Scene is { } scene ? SceneAnimator.AddActors(pose, scene, effect.Seconds, this) : pose;
     }
 
     /// <summary>Poza samego modelu, bez efektu.</summary>

@@ -25,6 +25,9 @@ public sealed record AnimationContent(ClipContent Clip, float SpeedFactor, float
 
     /// <summary>Smuga za bronią albo null.</summary>
     public TrailContent? Trail { get; init; }
+
+    /// <summary>Przejazd kamery przez scenę albo null.</summary>
+    public CameraFlight? Flight { get; init; }
 }
 
 /// <summary>Smuga, którą ciągną za sobą kości o nazwach zaczynających się od "SL_".</summary>
@@ -44,6 +47,9 @@ public sealed record ModelPose(Matrix4x4[] Bones, float[] Opacity)
 
     /// <summary>Modele efektu. W każdej chwili jednej animacji są to te same modele, także wtedy, gdy ich nie widać.</summary>
     public IReadOnlyList<PosedModel> Models { get; init; } = [];
+
+    /// <summary>Miejsce kamery w nagranym przejeździe albo null, gdy animacja go nie ma.</summary>
+    public SceneCamera? Camera { get; init; }
 
     /// <summary>Sekundy od początku odtwarzania, zwykłym zegarem. Według nich przesuwają się tekstury.</summary>
     public float Seconds { get; init; }

@@ -243,7 +243,7 @@ public sealed class EffectTests : IDisposable
         return [.. BitConverter.GetBytes(content.Length), .. content];
     }
 
-    private static byte[] CreateLight() => Envelope(
+    internal static byte[] CreateLight() => Envelope(
     [
         .. Block(1, Floats(30)), .. Block(2, Floats(0.5f)), .. Block(3, Floats(2)),
         .. Block(4, Vector(2, 1, Key(0, Floats(1, 2, 3)))), .. Block(5, Vector(2, 1, Key(0, Floats(0.1f, 0.2f, 0.3f)))), .. Block(6, Vector(2, 1, Key(0, Floats(6)))),

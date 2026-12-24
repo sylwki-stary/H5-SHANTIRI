@@ -32,6 +32,18 @@ internal sealed class EffectReader(ResourceLibrary library)
 
     public EffectContent? Read(IReadOnlyList<EffectPart> parts) => parts.Count == 0 ? null : Compose(parts);
 
+    /// <summary>Zbiera w jeden wiele efektów, z których każdy ma swoje miejsce na scenie.</summary>
+    public EffectContent ReadPlaced(IReadOnlyList<(ResourceField Effect, Matrix4x4 Place)> effects)
+    {
+        var parts = new List<EffectPart>();
+        foreach (var (field, place) in effects)
+            if (TryRead(field) is { } effect)
+                parts.AddRange(ReadParts(effect).Select(part => part with { Place = part.Place with { Origin = place, Bone = "" } }));
+            else
+                _problems.Add($"Nie odczytano efektu: {FileOf(field)}.");
+        return Compose(parts);
+    }
+
     /// <summary>Czy obiekt gra sam, bez postaci. Egzemplarz modelu nie, bo pokazuje się go jak zwykły model.</summary>
     public static bool HasStage(ResourceObject source) => source.Type is "Effect" or "ParticleInstance" or "LightInstance";
 
@@ -97,8 +109,6 @@ internal sealed class EffectReader(ResourceLibrary library)
 
     private EffectContent Compose(IReadOnlyList<EffectPart> parts)
     {
-        if (parts.Count(part => part.Kind == EffectPartKind.Light) > EffectContent.MaxLights)
-            _problems.Add($"Efekt ma więcej niż {EffectContent.MaxLights} świateł, więc części z nich nie widać.");
         return new([.. parts.Where(part => part.Kind == EffectPartKind.Particles).Select(ReadEmitter).OfType<ParticleEmitter>()],
             [.. parts.Where(part => part.Kind == EffectPartKind.Light).Select(ReadLight).OfType<EffectLight>()])
         {

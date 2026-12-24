@@ -274,6 +274,35 @@ public sealed class ModelRendererTests
         Assert.Equal(0.75f, LightConstants.CreateLitPart(default, Vector3.One, isAnimated: true).W);
     }
 
+    [Fact]
+    public void Part_gets_only_the_lights_that_reach_it()
+    {
+        PointLight[] lights = [Light(3), Light(9), Light(2) with { IsStill = true }, .. Enumerable.Range(0, EffectContent.MaxLights).Select(_ => Light(4))];
+
+        var found = LightConstants.FindLights(lights, new(-1), new(1), hasLightmap: false);
+
+        Assert.Equal(EffectContent.MaxLights, found.Length);
+        Assert.Equal([lights[2], lights[0]], found[..2]);
+        // Nieruchome światło jest już w gotowym obrazie.
+        Assert.DoesNotContain(lights[2], LightConstants.FindLights(lights, new(-1), new(1), hasLightmap: true));
+
+        static PointLight Light(float x) => new(new(x, 0, 0), 5, Vector3.One);
+    }
+
+    [Fact]
+    public void Shadow_of_a_scene_covers_only_what_the_camera_sees()
+    {
+        var light = SceneLight.Default with { Pitch = 0 }; // prosto w dół
+        var view = ViewTransform.Create(Camera with { Target = new(0, 0, 5) }, Vector3.Zero, 1, 1);
+
+        var shadow = ShadowProjection.CreateForView(light, new(-900, -900, -9), new(900, 900, 9), view)!;
+
+        // Kamera stoi w punkcie (0, -10) i patrzy na północ. Widać 200 jednostek, czyli po 63 na boki.
+        Assert.InRange(1 / new Vector3(shadow.RowU.X, shadow.RowU.Y, shadow.RowU.Z).Length(), 100, 250);
+        Assert.InRange(1 / new Vector3(shadow.RowV.X, shadow.RowV.Y, shadow.RowV.Z).Length(), 100, 250);
+        Assert.Null(ShadowProjection.CreateForView(light, new(-900, -900, -9), new(900, -800, 9), view));
+    }
+
     // Rysowanie wymaga Windows. Poza nim test jest pominięty, a nie zaliczony.
     [Fact]
     public void Picture_shows_light_texture_and_background()
@@ -411,6 +440,51 @@ public sealed class ModelRendererTests
             [0, 1, 2, 0, 2, 3], []);
 
         static ModelTexture Flat(byte blue, byte green, byte red, byte cover = 255) => new([new(1, 1, [blue, green, red, cover])], false, false);
+    }
+
+    [Fact]
+    public void Picture_of_a_scene_has_fog_lightmaps_and_a_sky_dome()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Direct3D 9 jest tylko w Windows.");
+        // Ściana stoi 10 jednostek od kamery, w połowie mgły.
+        var light = SceneLight.Default with { Ambient = new(0.125f), Pitch = 90, Yaw = 90, Fog = new(new(0, 0, 0.4f), 5, 15, 100, 200) };
+        var wall = new ModelMaterial { Texture = Flat(200, 0, 0), IsSelfLit = true };
+        using var renderer = new ModelRenderer();
+
+        Assert.Equal((151, 0, 0), Draw([Wall(wall)], isScene: true));
+        Assert.Equal((200, 0, 0), Draw([Wall(wall)], isScene: false));
+        Assert.Equal((200, 0, 0), Draw([Wall(wall with { IsInFog = false })], isScene: true));
+        // Tło sceny ma kolor mgły. Część, która dodaje kolor do tła, i cząsteczka tracą połowę jasności.
+        Assert.Equal((102, 0, 0), Draw([], isScene: true));
+        Assert.Equal((202, 0, 0), Draw([Wall(wall with { Alpha = MaterialAlpha.Transparent, IsAdditive = true })], isScene: true));
+        ParticleSprite spark = new(new(CreatePicture([80, 80, 80, 0]).Texture, false), Vector3.Zero, new(2, 2), default, 0, 0xFFFF0000, 0, 0, 0);
+        Assert.InRange(Draw([], isScene: true, new([], []) { Sprites = [spark] }).Red, 39, 41);
+
+        // Gotowe światło zastępuje tło: 4 · 200 · (słońce 0, tło 0,125 + obraz 0,25 − tło 0,125).
+        light = light with { Light = new(0.125f), Fog = null };
+        Assert.InRange(Draw([Wall(new() { Texture = Flat(200, 0, 0) }) with { Lightmap = Flat(64, 64, 64) }], isScene: true).Blue, 200, 202);
+
+        // Kopuła nieba jest za wszystkim i nie zasłania ściany.
+        var sky = new ModelMaterial { Texture = Flat(0, 200, 0), Kind = MaterialKind.Sky, Alpha = MaterialAlpha.Overlay, CastsShadow = false };
+        light = light with { SkyDome = new("sky", [new(CreateQuad(5), sky)], new(-9), new(9), []) };
+        Assert.Equal((0, 200, 0), Draw([], isScene: true));
+        Assert.Equal((200, 0, 0), Draw([Wall(wall)], isScene: true));
+
+        (int Blue, int Green, int Red) Draw(ModelPart[] parts, bool isScene, ModelPose? pose = null)
+        {
+            var model = new ModelContent("test", parts, new(-1, 0, -1), new(1, 0, 1), []) { Scene = isScene ? new([], [], Camera, null) : null };
+            var image = renderer.Draw(model, new(light, Camera, 64, 32, default, pose));
+            var middle = (16 * 64 + 32) * 4;
+            return (image.Pixels[middle], image.Pixels[middle + 1], image.Pixels[middle + 2]);
+        }
+
+        static ModelPart Wall(ModelMaterial material) => new(CreateQuad(0), material);
+
+        static MeshPart CreateQuad(float y) => new(
+            [.. new Vector2[] { new(-1, -1), new(1, -1), new(1, 1), new(-1, 1) }.Select(corner => new MeshVertex(new(corner.X, y, corner.Y), -Vector3.UnitY, default, default, uint.MaxValue))],
+            [0, 1, 2, 0, 2, 3], []);
+
+        static ModelTexture Flat(byte blue, byte green, byte red) => new([new(1, 1, [blue, green, red, 255])], false, false);
     }
 
     /// <summary>Obrazek 4 na 4 w jednym kolorze: niebieski, zielony, czerwony, krycie.</summary>

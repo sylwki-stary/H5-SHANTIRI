@@ -5,7 +5,7 @@ namespace Shantiri.Core;
 /// <summary>Efekt gotowy do odtworzenia: nagrania cząsteczek i świateł razem z obrazkami, a także modele.</summary>
 public sealed record EffectContent(IReadOnlyList<ParticleEmitter> Emitters, IReadOnlyList<EffectLight> Lights)
 {
-    /// <summary>Tyle świateł efektu naraz mieści program karty graficznej.</summary>
+    /// <summary>Tyle świateł naraz pada na jedną część modelu, bo tyle mieści program karty graficznej.</summary>
     public const int MaxLights = 16;
 
     public IReadOnlyList<EffectModel> Models { get; init; } = [];
@@ -14,7 +14,11 @@ public sealed record EffectContent(IReadOnlyList<ParticleEmitter> Emitters, IRea
 /// <summary>Miejsce części efektu względem kości, a bez kości względem całego modelu.</summary>
 /// <param name="Rotation">Obrót zapisany w pliku. Nie musi być znormalizowany.</param>
 /// <param name="Bone">Nazwa kości albo pusty tekst, gdy efekt nie jest do żadnej przyczepiony.</param>
-public sealed record EffectPlace(Vector3 Position, Quaternion Rotation, float Scale, string Bone);
+public sealed record EffectPlace(Vector3 Position, Quaternion Rotation, float Scale, string Bone)
+{
+    /// <summary>Miejsce całego efektu na scenie.</summary>
+    public Matrix4x4 Origin { get; init; } = Matrix4x4.Identity;
+}
 
 /// <param name="Speed">Tempo nagrania.</param>
 /// <param name="Offset">Opóźnienie w sekundach. Ujemne zaczyna nagranie od środka.</param>
@@ -94,4 +98,8 @@ public readonly record struct ParticleSprite(EffectPicture Picture, Vector3 Posi
 public sealed record ParticleArea(Vector2 Size, Matrix4x4 Place);
 
 /// <summary>Światło punktowe w jednej chwili.</summary>
-public readonly record struct PointLight(Vector3 Position, float Radius, Vector3 Color);
+public readonly record struct PointLight(Vector3 Position, float Radius, Vector3 Color)
+{
+    /// <summary>Światło należy do sceny, a nie do efektu.</summary>
+    public bool IsStill { get; init; }
+}

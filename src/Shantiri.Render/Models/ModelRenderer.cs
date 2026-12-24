@@ -5,7 +5,7 @@ using static Shantiri.Render.Device.Direct3D9;
 
 namespace Shantiri.Render.Models;
 
-/// <summary>Rysuje jeden model razem z modelami jego efektu. Pamięta ostatnie i ich tekstury, więc obracanie nie wysyła ich ponownie na kartę.</summary>
+/// <summary>Rysuje jeden model razem z modelami jego efektu albo całą scenę. Pamięta ostatnie i ich tekstury, więc obracanie nie wysyła ich ponownie na kartę.</summary>
 public sealed class ModelRenderer : IModelRenderer
 {
     private const int MaxSide = 4096;
@@ -79,6 +79,7 @@ public sealed class ModelRenderer : IModelRenderer
         private readonly ComObject _reflection, _reflectionSurface, _reflectionDepth;
         private readonly ComObject _plain, _bump, _detail, _gloss, _mirror, _transparentMirror;
         private readonly ComObject _clouds, _sky, _layeredWater, _reflectingWater, _terrain;
+        private readonly ComObject _lightmapped, _lightmappedDetail, _lightmappedGloss;
         private readonly SpriteRenderer _sprites;
         private readonly ShadowMap _shadowMap;
         private readonly int _samples;
@@ -127,6 +128,9 @@ public sealed class ModelRenderer : IModelRenderer
                 _layeredWater = Share(_device.CreatePixelShader(source, "LayeredWater"));
                 _reflectingWater = Share(_device.CreatePixelShader(source, "ReflectingWater"));
                 _terrain = Share(_device.CreatePixelShader(source, "Terrain"));
+                _lightmapped = Share(_device.CreatePixelShader(source, "Lightmapped"));
+                _lightmappedDetail = Share(_device.CreatePixelShader(source, "LightmappedDetail"));
+                _lightmappedGloss = Share(_device.CreatePixelShader(source, "LightmappedGloss"));
                 _shadowMap = new(_device, source);
                 _sprites = new(_device, source);
             }
@@ -157,7 +161,15 @@ public sealed class ModelRenderer : IModelRenderer
         public TextureImage Draw(ModelContent model, ModelView view, int width, int height)
         {
             var still = new ModelPose([], [.. model.Parts.Select(_ => 1f)]);
-            Show([new(model, Matrix4x4.Identity, view.Pose ?? still), .. view.Pose?.Models ?? []]);
+            // Mgła i kopuła nieba należą do sceny. Pojedynczy model byłby za nimi gorzej widoczny.
+            if (model.Scene is null)
+                view = view with { Light = view.Light with { Fog = null, SkyDome = null } };
+            else if (view.Light.Fog is { } fog)
+                view = view with { Background = fog.Color };
+            // Kopuła jedzie za kamerą, ale tylko w poziomie. H5-Render: docs/engine/14b-terrain-helpers.md §5, VA 00B24720
+            PosedModel[] sky = view.Light.SkyDome is { } dome
+                ? [new(dome, Matrix4x4.CreateTranslation(ViewTransform.FindEye(view.Camera) * new Vector3(1, 1, 0)), new([], [.. dome.Parts.Select(_ => 1f)]))] : [];
+            Show([new(model, Matrix4x4.Identity, view.Pose ?? still), .. view.Pose?.Models ?? [], .. sky]);
             if (_canvas is null || _canvas.Width != width || _canvas.Height != height)
             {
                 _canvas?.Dispose();
@@ -188,7 +200,8 @@ public sealed class ModelRenderer : IModelRenderer
         {
             var min = parts.Buffers.Aggregate(new Vector3(float.MaxValue), (corner, part) => Vector3.Min(corner, part.Min));
             var max = parts.Buffers.Aggregate(new Vector3(float.MinValue), (corner, part) => Vector3.Max(corner, part.Max));
-            var shadow = ShadowProjection.Create(view.Light, min, max);
+            var shadow = model.Scene is null ? ShadowProjection.Create(view.Light, min, max)
+                : ShadowProjection.CreateForView(view.Light, model.Min, model.Max, ViewTransform.Create(view.Camera, model.Min, 1, (float)canvas.Width / canvas.Height));
             foreach (var sprite in view.Pose?.Sprites ?? [])
             {
                 // Deszcz i śnieg przenoszą się w okolicę kamery.
@@ -261,8 +274,9 @@ public sealed class ModelRenderer : IModelRenderer
             _device.SetPixelConstants(1, new Vector4(light.Gloss, 1));
             _device.SetPixelConstants(5, new Vector4(light.ToSun, 0));
             var hasEnvironment = SetEnvironment(view.Light);
-            var pointLights = (view.Pose?.Lights ?? []).Where(point => point.Radius > 0).Take(EffectContent.MaxLights).ToArray();
-            _device.SetVertexConstants(13, LightConstants.CreatePoints(pointLights, view.Light.PointLights));
+            _device.SetVertexConstants(50, LightConstants.CreateFog(view.Light.Fog));
+            _device.SetPixelConstants(9, new Vector4(light.Ambient, 0));
+            var pointLights = view.Pose?.Lights ?? [];
             UseModelShader();
             var centers = Array.ConvertAll(parts.Buffers, part => part.Center);
             foreach (var (index, pass) in DrawOrder.SortParts(parts.Content, centers, parts.Opacity, transform.Forward))
@@ -273,24 +287,26 @@ public sealed class ModelRenderer : IModelRenderer
                 // Cząsteczki i części przezroczyste są w grze w jednej kolejce, od najdalszych.
                 if (part.Material.Alpha == MaterialAlpha.Transparent && _sprites.DrawFartherThan(DrawOrder.GetDepth(centers[index], transform.Forward)))
                     UseModelShader();
-                if (pointLights.Length > 0)
+                var lights = part.Material.IsSelfLit ? [] : LightConstants.FindLights(pointLights, buffers.Min, buffers.Max, part.Lightmap is not null);
+                if (lights.Length > 0)
+                {
                     _device.SetVertexConstants(12, LightConstants.CreateLitPart(centers[index], buffers.Max - centers[index], part.Mesh.Skin.Length > 0));
-                SetMaterial(part.Material, parts.Opacity[index], pass, light, hasEnvironment, view.Seconds);
+                    _device.SetVertexConstants(13, LightConstants.CreatePoints(lights, view.Light.PointLights));
+                }
+                _device.SetVertexShader(lights.Length > 0 ? _litVertexShader : _vertexShader);
+                SetMaterial(part, parts.Opacity[index], pass, light, hasEnvironment, view);
                 if (part.Material.Alpha == MaterialAlpha.Transparent)
                     buffers.Sort(transform.Forward);
                 buffers.Draw();
             }
             _sprites.DrawRest();
 
-            void UseModelShader()
-            {
-                _device.SetVertexDeclaration(_declaration);
-                _device.SetVertexShader(pointLights.Length > 0 ? _litVertexShader : _vertexShader);
-            }
+            void UseModelShader() => _device.SetVertexDeclaration(_declaration);
         }
 
-        private void SetMaterial(ModelMaterial material, float opacity, PartPass pass, LightConstants light, bool hasEnvironment, float seconds)
+        private void SetMaterial(ModelPart part, float opacity, PartPass pass, LightConstants light, bool hasEnvironment, ModelView view)
         {
+            var material = part.Material;
             _device.SetVertexConstants(10, new Vector4(light.Back(material), 0), new(material.Color, material.IsSelfLit ? 1 : 0));
             _device.SetVertexConstants(49, new Vector4(material.UsesVertexAlpha ? 1 : 0, material.Zoom, 0, 0));
             SetStates(material, pass);
@@ -315,18 +331,24 @@ public sealed class ModelRenderer : IModelRenderer
                 { Kind: MaterialKind.Water, Bump: { } bump } => (_layeredWater, bump),
                 { Kind: not MaterialKind.Generic } => IsReflecting(material) ? (_reflectingWater, material.Bump) : (_plain, null),
                 { Alpha: MaterialAlpha.Transparent } => material.IsMirror && hasEnvironment ? (_transparentMirror, material.Mirror) : (_plain, null),
-                { Gloss: { } gloss } => (_gloss, gloss),
-                { Detail: { } detail } => (_detail, detail),
+                { Gloss: { } gloss } => (part.Lightmap is null ? _gloss : _lightmappedGloss, gloss),
+                { Detail: { } detail } => (part.Lightmap is null ? _detail : _lightmappedDetail, detail),
+                _ when part.Lightmap is not null => (_lightmapped, null),
                 { Bump: { } bump } => (_bump, bump),
                 _ => (_plain, null),
             };
             SetTexture(1, extra, _white);
+            SetTexture(5, part.Lightmap, _white);
             _device.SetPixelShader(shader);
             _device.SetPixelConstants(0, new Vector4(LightConstants.GlossWeights(material.SpecFactor), 0));
             // Test przezroczystości sprawdza samą teksturę, więc w przejściu z głębią krycie nie działa.
             _device.SetPixelConstants(2, new(material.DetailScale), new Vector4(pass == PartPass.Depth ? 1 : opacity));
             _device.SetPixelConstants(6, new Vector4(material.DielMirror, material.MetalMirror, 0, 0));
-            SetMotion(material, seconds);
+            // Materiał, który dodaje kolor do tła, znika we mgle do czerni, więc jej nie rozjaśnia.
+            // H5-Render: docs/pseudocode/materials.md (mieszanie i mgła), VA 00899350
+            var fog = view.Light.Fog is { } found && material.IsInFog ? new Vector4(material.IsAdditive && pass != PartPass.Mirror ? Vector3.Zero : found.Color, 1) : default;
+            _device.SetPixelConstants(7, fog, new(material.Color, 0));
+            SetMotion(material, view.Seconds);
         }
 
         private void SetMotion(ModelMaterial material, float seconds)

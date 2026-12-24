@@ -9,8 +9,9 @@ using Shantiri.Core;
 namespace Shantiri.GUI.Views;
 
 /// <summary>
-/// Podgląd modelu. Lewy przycisk myszy obraca, prawy przesuwa, kółko zbliża, a dwuklik wraca do początku.
+/// Podgląd modelu albo sceny. Lewy przycisk myszy obraca, prawy przesuwa, kółko zbliża, a dwuklik wraca do początku.
 /// To samo robią strzałki, strzałki z klawiszem Shift, plus i minus oraz Home.
+/// Gdy scena ma nagrany przejazd kamery, obraz idzie za nim, a pierwszy ruch myszy albo klawisza zatrzymuje kamerę w tym miejscu i oddaje sterowanie.
 /// Rysuje tylko wtedy, gdy coś się zmieni, na przykład poza, i poza wątkiem okna. Bez animacji sam odmierza czas ruchomym materiałom.
 /// </summary>
 public sealed class ModelViewport : FrameworkElement
@@ -23,15 +24,18 @@ public sealed class ModelViewport : FrameworkElement
 
     public static readonly DependencyProperty RendererProperty = Register<IModelRenderer>(nameof(Renderer), view => view.Redraw());
     public static readonly DependencyProperty LightProperty = Register<SceneLight>(nameof(Light), view => view.Redraw());
-    public static readonly DependencyProperty ModelProperty = Register<ModelContent>(nameof(Model), view => { view.UpdateTicking(); view.ResetCamera(); });
+    public static readonly DependencyProperty ModelProperty = Register<ModelContent>(nameof(Model), view => { view.UpdateTicking(); view.ResetCamera(); view.SetCurrentValue(FollowsCameraProperty, true); });
     public static readonly DependencyProperty PoseProperty = Register<ModelPose>(nameof(Pose), view => { view.UpdateTicking(); view.Redraw(); });
     public static readonly DependencyProperty BackgroundProperty = Register<SolidColorBrush>(nameof(Background), view => view.Redraw());
+    public static readonly DependencyProperty FollowsCameraProperty = DependencyProperty.Register(nameof(FollowsCamera), typeof(bool), typeof(ModelViewport),
+        new FrameworkPropertyMetadata(true, FrameworkPropertyMetadataOptions.BindsTwoWayByDefault, (sender, _) => ((ModelViewport)sender).Redraw()));
     private static readonly DependencyPropertyKey ProblemKey = DependencyProperty.RegisterReadOnly(
         nameof(Problem), typeof(string), typeof(ModelViewport), new(""));
     public static readonly DependencyProperty ProblemProperty = ProblemKey.DependencyProperty;
 
     private float _yaw = StartYaw, _pitch = StartPitch, _zoom = 1;
     private Vector3 _target;
+    private float _floor; // Obrót i zbliżanie nie schodzą kamerą sceny niżej, bo pod gruntem nic nie widać.
     private Point _mouse;
     private WriteableBitmap? _image;
     private bool _isDrawing, _isOutdated, _isTicking;
@@ -54,6 +58,9 @@ public sealed class ModelViewport : FrameworkElement
     public ModelPose? Pose { get => (ModelPose?)GetValue(PoseProperty); set => SetValue(PoseProperty, value); }
     public SolidColorBrush? Background { get => (SolidColorBrush?)GetValue(BackgroundProperty); set => SetValue(BackgroundProperty, value); }
 
+    /// <summary>Czy obraz idzie za kamerą nagraną w grze. Bez przejazdu kamery nic nie zmienia.</summary>
+    public bool FollowsCamera { get => (bool)GetValue(FollowsCameraProperty); set => SetValue(FollowsCameraProperty, value); }
+
     /// <summary>Dlaczego nie udało się narysować modelu. Puste, gdy wszystko działa.</summary>
     public string Problem => (string)GetValue(ProblemProperty);
 
@@ -62,10 +69,44 @@ public sealed class ModelViewport : FrameworkElement
 
     public void ResetCamera()
     {
-        (_yaw, _pitch, _zoom) = (StartYaw, StartPitch, 1);
-        _target = Model is { } model ? (model.Min + model.Max) / 2 : default;
+        SetCurrentValue(FollowsCameraProperty, false);
+        if (Model?.Scene is { } scene)
+            Place(scene.Camera);
+        else
+            Place(new(Model is { } model ? (model.Min + model.Max) / 2 : default, 0, StartYaw, StartPitch, FieldOfView));
         Redraw();
     }
+
+    // Odległość wynika z modelu albo ze sceny, a tu wraca do początkowej.
+    private void Place(SceneCamera camera)
+    {
+        (_target, _yaw, _pitch, _zoom) = (camera.Target, camera.Yaw, camera.Pitch, 1);
+        _floor = FindEyeHeight();
+        if (Model?.Scene is { Camera: var start })
+            _floor = Math.Min(_floor, start.Target.Z - start.Distance * MathF.Sin(start.Pitch * MathF.PI / 180));
+    }
+
+    private float FindEyeHeight() => _target.Z - FindDistance() * MathF.Sin(_pitch * MathF.PI / 180);
+
+    private void KeepAboveFloor()
+    {
+        if (Model?.Scene is not null)
+            _pitch = Math.Min(_pitch, MathF.Asin(Math.Clamp((_target.Z - _floor) / FindDistance(), -1, 1)) * 180 / MathF.PI);
+    }
+
+    /// <summary>Zostawia kamerę tam, gdzie doprowadził ją przejazd. Od tej chwili rusza nią użytkownik.</summary>
+    private void TakeCamera()
+    {
+        if (FindFlightCamera() is { } camera)
+            Place(camera);
+        SetCurrentValue(FollowsCameraProperty, false);
+    }
+
+    private SceneCamera? FindFlightCamera() => FollowsCamera && Model?.Scene is not null ? Pose?.Camera : null;
+
+    private SceneCamera FindCamera() => FindFlightCamera() ?? new(_target, FindDistance(), _yaw, _pitch, FindFieldOfView());
+
+    private float FindFieldOfView() => Model?.Scene?.Camera.FieldOfView ?? FieldOfView;
 
     protected override void OnRender(DrawingContext context)
     {
@@ -99,6 +140,8 @@ public sealed class ModelViewport : FrameworkElement
         var position = e.GetPosition(this);
         var (x, y) = ((float)(position.X - _mouse.X), (float)(position.Y - _mouse.Y));
         _mouse = position;
+        if (x == 0 && y == 0)
+            return; // Samo kliknięcie nie zatrzymuje przejazdu kamery.
         if (e.RightButton == MouseButtonState.Pressed)
             Move(x, y);
         else if (e.LeftButton == MouseButtonState.Pressed)
@@ -142,8 +185,10 @@ public sealed class ModelViewport : FrameworkElement
 
     private void Turn(float yaw, float pitch)
     {
+        TakeCamera();
         _yaw = (_yaw + yaw) % 360;
         _pitch = Math.Clamp(_pitch + pitch, -MaxPitch, MaxPitch);
+        KeepAboveFloor();
         Redraw();
     }
 
@@ -152,24 +197,30 @@ public sealed class ModelViewport : FrameworkElement
     {
         if (ActualHeight < 1)
             return;
-        var unitsPerPixel = 2 * FindDistance() * MathF.Tan(FieldOfView * MathF.PI / 360) / (float)ActualHeight;
+        TakeCamera();
+        var unitsPerPixel = 2 * FindDistance() * MathF.Tan(FindFieldOfView() * MathF.PI / 360) / (float)ActualHeight;
         var (yawSin, yawCos) = MathF.SinCos(_yaw * MathF.PI / 180);
         var (pitchSin, pitchCos) = MathF.SinCos(_pitch * MathF.PI / 180);
         var right = new Vector3(yawCos, yawSin, 0);
         var up = new Vector3(yawSin * pitchSin, -yawCos * pitchSin, pitchCos);
         _target += (up * y - right * x) * unitsPerPixel;
+        _floor = Math.Min(_floor, FindEyeHeight());
         Redraw();
     }
 
     private void Zoom(float steps)
     {
+        TakeCamera();
         _zoom = Math.Clamp(_zoom * MathF.Pow(ZoomStep, steps), MinZoom, MaxZoom);
+        KeepAboveFloor();
         Redraw();
     }
 
-    /// <summary>Odległość, z której cały model mieści się w obrazie, podzielona przez przybliżenie.</summary>
+    /// <summary>Odległość kamery sceny albo taka, z której cały model mieści się w obrazie. Dzieli ją przybliżenie.</summary>
     private float FindDistance()
     {
+        if (Model?.Scene is { } scene)
+            return scene.Camera.Distance / _zoom;
         var radius = Model is { } model ? Math.Max(Vector3.Distance(model.Min, model.Max) / 2, 0.001f) : 1;
         var half = MathF.Tan(FieldOfView * MathF.PI / 360) * (float)Math.Min(1, ActualWidth / Math.Max(1, ActualHeight));
         return radius / MathF.Sin(MathF.Atan(half)) / _zoom;
@@ -224,7 +275,7 @@ public sealed class ModelViewport : FrameworkElement
 
         var scale = VisualTreeHelper.GetDpi(this);
         var color = Background?.Color ?? default;
-        var view = new ModelView(light, new(_target, FindDistance(), _yaw, _pitch, FieldOfView),
+        var view = new ModelView(light, FindCamera(),
             (int)Math.Ceiling(ActualWidth * scale.DpiScaleX), (int)Math.Ceiling(ActualHeight * scale.DpiScaleY), new Vector3(color.R, color.G, color.B) / 255,
             // Przy zmianie modelu nowa poza przychodzi chwilę później niż sam model.
             Pose is { } pose && pose.Opacity.Length == model.Parts.Count ? pose : null,

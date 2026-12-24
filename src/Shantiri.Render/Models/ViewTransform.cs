@@ -18,7 +18,7 @@ internal sealed record ViewTransform(Vector3 Eye, Vector3 Forward, Vector3 Right
         var forward = new Vector3(-yawSin * pitchCos, yawCos * pitchCos, pitchSin);
         var right = new Vector3(yawCos, yawSin, 0);
         var up = Vector3.Cross(right, forward);
-        var eye = camera.Target - forward * camera.Distance;
+        var eye = FindEye(camera);
 
         // Tylko tyle głębi, ile zajmuje model, bo jej dokładność jest ograniczona.
         var middle = Vector3.Dot(center - eye, forward);
@@ -35,6 +35,14 @@ internal sealed record ViewTransform(Vector3 Eye, Vector3 Forward, Vector3 Right
         ]);
 
         Vector4 Row(Vector3 axis, float offset) => new(axis, offset - Vector3.Dot(axis, eye));
+    }
+
+    // H5-Render: docs/engine/16-camera.md, VA 007CD770
+    public static Vector3 FindEye(SceneCamera camera)
+    {
+        var (yawSin, yawCos) = MathF.SinCos(camera.Yaw * MathF.PI / 180);
+        var (pitchSin, pitchCos) = MathF.SinCos(camera.Pitch * MathF.PI / 180);
+        return camera.Target - new Vector3(-yawSin * pitchCos, yawCos * pitchCos, pitchSin) * camera.Distance;
     }
 
     /// <summary>
