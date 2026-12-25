@@ -195,6 +195,8 @@ public partial class ObjectView : UserControl
 
     private void OpenDesigner(object sender, RoutedEventArgs e) => Shell.Show(ViewIds.Designer, Model.Roots[0].Path);
 
+    private void UseAsTemplate(object sender, RoutedEventArgs e) => Shell.Show(ViewIds.MapObject, Model.Roots[0].Path);
+
     private void ShowInAssets(object sender, RoutedEventArgs e)
     {
         if (Model.Details is { } details)

@@ -42,8 +42,11 @@ internal sealed class XdbText
             _changes[old.Span.Start] = (old.Span.End, element);
         else if (node.CloseStart >= 0)
             _changes[node.CloseStart] = (node.CloseStart, _changes.TryGetValue(node.CloseStart, out var known) ? known.Text + element : element);
+        else if (node.Span.End - 2 is var end && end > node.Span.Start && _text[end] == '/')
+            _changes[end] = _changes.TryGetValue(end, out var added) // Obiekt zapisany jednym znacznikiem trzeba otworzyć.
+                ? (node.Span.End, added.Text.Insert(added.Text.Length - node.Name.Length - 3, element)) : (node.Span.End, $">{element}</{node.Name}>");
         else
-            throw new InvalidDataException($"Obiekt {node.Name} w pliku {_file.Name} jest pusty.");
+            throw new InvalidDataException($"Obiekt {node.Name} w pliku {_file.Name} jest ucięty.");
     }
 
     /// <summary>Element w takiej postaci, w jakiej jest w pliku.</summary>

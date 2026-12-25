@@ -1,0 +1,553 @@
+<!-- Projekty w zakładkach. Pierwsza zakładka to ekran startowy, a w pozostałych jest układ z makiety: projekt, podgląd z klockami pod spodem, a po prawej wybór klocka i zapis. -->
+<UserControl x:Class="Shantiri.GUI.Views.MapObjectView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:views="clr-namespace:Shantiri.GUI.Views">
+  <UserControl.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="Shared.xaml" />
+      </ResourceDictionary.MergedDictionaries>
+      <!-- Znika, gdy lista ma pozycje. -->
+      <Style x:Key="ShowWhenNoTemplates" TargetType="TextBlock" BasedOn="{StaticResource Secondary}">
+        <Setter Property="Visibility" Value="Collapsed" />
+        <Style.Triggers>
+          <DataTrigger Binding="{Binding Start.Templates.Rows.Count}" Value="0">
+            <Setter Property="Visibility" Value="Visible" />
+          </DataTrigger>
+        </Style.Triggers>
+      </Style>
+
+      <!-- Pola właściwości, po jednym wzorze na rodzaj wartości -->
+      <DataTemplate x:Key="FlagEditor">
+        <CheckBox Content="{Binding Title}" IsChecked="{Binding IsOn}" />
+      </DataTemplate>
+      <DataTemplate x:Key="NumberEditor">
+        <TextBox Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" Width="120" HorizontalAlignment="Left" AutomationProperties.Name="{Binding Title}" />
+      </DataTemplate>
+      <DataTemplate x:Key="ChoiceEditor">
+        <ComboBox ItemsSource="{Binding Options}" SelectedItem="{Binding Selected}" AutomationProperties.Name="{Binding Title}" />
+      </DataTemplate>
+      <DataTemplate x:Key="ChoicesEditor">
+        <StackPanel>
+          <ItemsControl ItemsSource="{Binding Values}" Focusable="False">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <DockPanel Margin="0,0,0,4">
+                  <Button DockPanel.Dock="Right" Content="Usuń" Click="RemoveValue" Margin="8,0,0,0" />
+                  <TextBlock Text="{Binding Text}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip="{Binding Text}" />
+                </DockPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <DockPanel>
+            <TextBlock Text="Dodaj" Style="{DynamicResource Secondary}" VerticalAlignment="Center" Margin="0,0,8,0" />
+            <ComboBox ItemsSource="{Binding Options}" SelectedItem="{Binding Added}" AutomationProperties.Name="{Binding Title}" />
+          </DockPanel>
+        </StackPanel>
+      </DataTemplate>
+      <DataTemplate x:Key="TileEditor">
+        <StackPanel Orientation="Horizontal">
+          <TextBlock Text="X" Style="{DynamicResource Secondary}" VerticalAlignment="Center" Margin="0,0,6,0" />
+          <TextBox Text="{Binding X, UpdateSourceTrigger=PropertyChanged}" Width="60" AutomationProperties.Name="Kolumna" />
+          <TextBlock Text="Y" Style="{DynamicResource Secondary}" VerticalAlignment="Center" Margin="12,0,6,0" />
+          <TextBox Text="{Binding Y, UpdateSourceTrigger=PropertyChanged}" Width="60" AutomationProperties.Name="Wiersz" />
+        </StackPanel>
+      </DataTemplate>
+      <Style x:Key="PropertyValue" TargetType="ContentControl">
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="ContentTemplate" Value="{StaticResource ChoiceEditor}" />
+        <Style.Triggers>
+          <DataTrigger Binding="{Binding Kind}" Value="Flag">
+            <Setter Property="ContentTemplate" Value="{StaticResource FlagEditor}" />
+          </DataTrigger>
+          <DataTrigger Binding="{Binding Kind}" Value="Number">
+            <Setter Property="ContentTemplate" Value="{StaticResource NumberEditor}" />
+          </DataTrigger>
+          <DataTrigger Binding="{Binding Kind}" Value="Choices">
+            <Setter Property="ContentTemplate" Value="{StaticResource ChoicesEditor}" />
+          </DataTrigger>
+          <DataTrigger Binding="{Binding Kind}" Value="Tile">
+            <Setter Property="ContentTemplate" Value="{StaticResource TileEditor}" />
+          </DataTrigger>
+        </Style.Triggers>
+      </Style>
+    </ResourceDictionary>
+  </UserControl.Resources>
+
+  <DockPanel x:Name="Designer">
+    <Border DockPanel.Dock="Top" Background="{DynamicResource FrameBackground}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1">
+      <ListBox x:Name="Tabs" Style="{DynamicResource FileTabs}" ItemContainerStyle="{DynamicResource FileTab}" SelectionMode="Single"
+               SelectionChanged="ShowSelectedTab" AutomationProperties.Name="Otwarte projekty">
+        <ListBox.ItemsPanel>
+          <ItemsPanelTemplate>
+            <WrapPanel />
+          </ItemsPanelTemplate>
+        </ListBox.ItemsPanel>
+        <ListBox.ItemTemplate>
+          <DataTemplate>
+            <DockPanel ToolTip="{Binding About}" Background="Transparent" MouseDown="CloseWithMiddleButton">
+              <Button DockPanel.Dock="Right" Style="{DynamicResource TabClose}" Margin="8,0,0,0" Click="CloseTab" Focusable="False"
+                      Visibility="{Binding IsProject, Converter={StaticResource ShowWhen}}"
+                      ToolTip="Zamknij (Ctrl+W albo środkowy przycisk myszy). Projekt zostaje na liście w zakładce Projekty." AutomationProperties.Name="Zamknij zakładkę" />
+              <ContentPresenter ContentTemplate="{StaticResource ItemIcon}" Content="{Binding}" Margin="0,0,6,0" />
+              <TextBlock Text="{Binding Title}" MaxWidth="220" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+            </DockPanel>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </Border>
+
+    <Grid>
+      <!-- Ekran startowy -->
+      <Grid Margin="24,20" Visibility="{Binding IsStart, Converter={StaticResource ShowWhen}}">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" MinWidth="280" MaxWidth="460" />
+          <ColumnDefinition Width="16" />
+          <ColumnDefinition Width="*" MinWidth="280" MaxWidth="620" />
+        </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="16" />
+          <RowDefinition />
+        </Grid.RowDefinitions>
+
+        <Border Style="{DynamicResource Card}">
+          <StackPanel>
+            <TextBlock Text="Nowy projekt" Style="{DynamicResource SectionHeading}" />
+            <TextBlock Text="Czysty plik Shared, który uzupełniasz od zera." Style="{DynamicResource Secondary}" Margin="0,0,0,12" />
+            <TextBlock Text="Typ Shared" Style="{DynamicResource Caption}" Margin="0,0,0,2" />
+            <ComboBox x:Name="NewTypeBox" ItemsSource="{Binding Start.Types}" SelectedItem="{Binding Start.NewType}" AutomationProperties.Name="Typ Shared" />
+            <TextBlock Text="{Binding Start.NewType.About}" Style="{DynamicResource Secondary}" Margin="0,6,0,12" MinHeight="54" />
+            <TextBlock Text="Nazwa projektu" Style="{DynamicResource Caption}" Margin="0,0,0,2" />
+            <TextBox x:Name="NewNameBox" Text="{Binding Start.NewName, UpdateSourceTrigger=PropertyChanged}" KeyDown="CreateOnEnter" AutomationProperties.Name="Nazwa nowego projektu" />
+            <TextBlock Text="{Binding Start.NewHint}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="0,4,0,0" />
+            <Button x:Name="CreateButton" Content="Utwórz czysty plik" Style="{DynamicResource PrimaryButton}" HorizontalAlignment="Left" Margin="0,12,0,0"
+                    Click="CreateProject" IsEnabled="{Binding Start.CanCreate}" />
+          </StackPanel>
+        </Border>
+
+        <Border Grid.Row="2" Style="{DynamicResource Card}">
+          <DockPanel>
+            <TextBlock DockPanel.Dock="Top" Text="Twoje projekty" Style="{DynamicResource SectionHeading}" />
+            <WrapPanel DockPanel.Dock="Bottom" Margin="0,8,0,0" Visibility="{Binding Start.HasProjects, Converter={StaticResource ShowWhen}}">
+              <Button Content="Otwórz" Click="OpenProject" IsEnabled="{Binding Start.HasSelected}" Margin="0,0,8,0" />
+              <Button Content="Usuń projekt" Click="RemoveProject" IsEnabled="{Binding Start.HasSelected}" ToolTip="Usuwa projekt z programu. Obiekt zapisany w modzie zostaje." />
+            </WrapPanel>
+            <Grid>
+              <TextBlock Text="{Binding Start.ProjectsText}" Style="{StaticResource OptionalText}" />
+              <ListBox x:Name="ProjectItems" ItemsSource="{Binding Start.Projects}" SelectedItem="{Binding Start.Selected}" MouseDoubleClick="OpenClickedProject"
+                       ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Twoje projekty">
+                <ListBox.ItemTemplate>
+                  <DataTemplate>
+                    <StackPanel ToolTip="{Binding Info}">
+                      <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Text="{Binding Info}" Style="{DynamicResource Caption}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                    </StackPanel>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+            </Grid>
+          </DockPanel>
+        </Border>
+
+        <Border Grid.Column="2" Grid.RowSpan="3" Style="{DynamicResource Card}">
+          <DockPanel>
+            <StackPanel DockPanel.Dock="Top">
+              <TextBlock Text="Edytuj istniejące" Style="{DynamicResource SectionHeading}" />
+              <TextBlock Text="Projekt zaczyna od kopii wybranego obiektu. Obiekt z gry się nie zmieni, a własny zmienisz przy zapisie." Style="{DynamicResource Secondary}" Margin="0,0,0,12" />
+              <TextBlock Text="Typ Shared" Style="{DynamicResource Caption}" Margin="0,0,0,2" />
+              <ComboBox ItemsSource="{Binding Start.Templates.Kinds}" SelectedItem="{Binding Start.Templates.Kind}" Margin="0,0,0,8" AutomationProperties.Name="Typ obiektów na liście" />
+              <TextBox Text="{Binding Start.Templates.Text, UpdateSourceTrigger=PropertyChanged, Delay=200}" Tag="Szukaj" Margin="0,0,0,8" AutomationProperties.Name="Szukaj obiektu" />
+            </StackPanel>
+            <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+              <TextBlock Text="Nazwa projektu" Style="{DynamicResource Caption}" Margin="0,0,0,2" />
+              <TextBox x:Name="CopyNameBox" Text="{Binding Start.CopyName, UpdateSourceTrigger=PropertyChanged}" KeyDown="CreateOnEnter" AutomationProperties.Name="Nazwa projektu z obiektu" />
+              <TextBlock Text="{Binding Start.CopyHint}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="0,4,0,0" />
+              <Button x:Name="CopyButton" Content="Otwórz jako projekt" Style="{DynamicResource PrimaryButton}" HorizontalAlignment="Left" Margin="0,12,0,0"
+                      Click="CopyObject" IsEnabled="{Binding Start.CanCopy}" />
+            </StackPanel>
+            <Grid>
+              <TextBlock Text="{Binding Start.Templates.EmptyText}" Style="{StaticResource ShowWhenNoTemplates}" Margin="0,4,0,0" />
+              <ListBox x:Name="TemplateItems" ItemsSource="{Binding Start.Templates.Rows}" SelectedItem="{Binding Start.Templates.Selected}" SelectionChanged="ShowSelected"
+                       MouseDoubleClick="CopyClickedObject" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Obiekty z gry">
+                <ListBox.ItemTemplate>
+                  <DataTemplate>
+                    <StackPanel ToolTip="{Binding File.Path}">
+                      <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Text="{Binding Info}" Style="{DynamicResource Caption}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                    </StackPanel>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+            </Grid>
+          </DockPanel>
+        </Border>
+      </Grid>
+
+      <Grid Visibility="{Binding IsProject, Converter={StaticResource ShowWhen}}">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition x:Name="ProjectColumn" Width="268" MinWidth="180" />
+          <ColumnDefinition Width="4" />
+          <ColumnDefinition MinWidth="320" />
+          <ColumnDefinition Width="4" />
+          <ColumnDefinition x:Name="BlockColumn" Width="336" MinWidth="260" />
+        </Grid.ColumnDefinitions>
+
+        <HeaderedContentControl Header="Projekt" Style="{DynamicResource Panel}">
+          <DockPanel>
+            <StackPanel DockPanel.Dock="Top">
+              <TextBox x:Name="ProjectNameBox" Text="{Binding ProjectName, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Nazwa projektu"
+                       ToolTip="Nazwa zakładki. Od niej powstaje też nazwa pliku, gdy zapisujesz obiekt pierwszy raz." />
+              <TextBlock Text="{Binding ProjectNameHint}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="0,4,0,0" />
+              <TextBlock Text="{Binding Origin}" Style="{StaticResource OptionalText}" Margin="0,8,0,0" />
+              <StackPanel Margin="0,12,0,0" Visibility="{Binding IsReady, Converter={StaticResource ShowWhen}}">
+                <TextBlock Text="Jak działa w grze" Style="{DynamicResource Strong}" Margin="0,0,0,4" />
+                <TextBlock Text="{Binding About}" TextWrapping="Wrap" />
+              </StackPanel>
+              <TextBlock Text="Elementy projektu" Style="{DynamicResource Strong}" Margin="0,16,0,6" />
+            </StackPanel>
+            <Button DockPanel.Dock="Bottom" x:Name="FolderButton" Content="Otwórz folder projektu" Click="OpenFolder" HorizontalAlignment="Left" Margin="0,12,0,0"
+                    ToolTip="Leżą w nim lokalne kopie podpiętych plików. Gdy zmienisz któryś w innym programie, obiekt weźmie go po powrocie do tego okna." />
+            <WrapPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+              <Button Content="Wstaw" Click="InsertShelf" IsEnabled="{Binding CanInsertShelf}" Margin="0,0,8,0" ToolTip="Wstawia element w miejsce, do którego pasuje" />
+              <Button Content="Pokaż" Click="OpenShelf" IsEnabled="{Binding HasSelectedShelf}" Margin="0,0,8,0" ToolTip="Pokazuje plik w zasobach" />
+              <Button Content="Usuń" Click="RemoveShelf" IsEnabled="{Binding HasSelectedShelf}" ToolTip="Zdejmuje element z tej listy. Obiekt się nie zmienia." />
+            </WrapPanel>
+            <Grid>
+              <StackPanel Visibility="{Binding IsShelfEmpty, Converter={StaticResource ShowWhen}}">
+                <TextBlock Style="{DynamicResource Secondary}"
+                           Text="Tu trafiają pliki, które chcesz mieć pod ręką. W zasobach zaznacz plik i wybierz „Dodaj do projektu”." />
+                <Button Content="Przejdź do zasobów" HorizontalAlignment="Left" Margin="0,8,0,0" Click="OpenAssets" />
+              </StackPanel>
+              <ListBox x:Name="ShelfItems" ItemsSource="{Binding Shelf}" SelectedItem="{Binding SelectedShelf}" MouseDoubleClick="InsertClicked"
+                       ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Elementy projektu">
+                <ListBox.ItemTemplate>
+                  <DataTemplate>
+                    <DockPanel ToolTip="{Binding Path}">
+                      <ContentPresenter ContentTemplate="{StaticResource ItemIcon}" Content="{Binding}" Margin="0,0,8,0" />
+                      <StackPanel>
+                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding Info}" Style="{DynamicResource Caption}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                      </StackPanel>
+                    </DockPanel>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+            </Grid>
+          </DockPanel>
+        </HeaderedContentControl>
+        <GridSplitter Grid.Column="1" />
+
+        <HeaderedContentControl Grid.Column="2" Header="Składany obiekt" Style="{DynamicResource Panel}" Background="{DynamicResource WindowBackground}">
+          <Grid>
+            <TextBlock Text="{Binding EmptyText}" Style="{DynamicResource Secondary}" Visibility="{Binding IsEmpty, Converter={StaticResource ShowWhen}}" />
+            <DockPanel Visibility="{Binding IsReady, Converter={StaticResource ShowWhen}}">
+              <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                <Button DockPanel.Dock="Right" Content="Ponów" Click="Redo" IsEnabled="{Binding CanRedo}" Margin="8,0,0,0" />
+                <Button DockPanel.Dock="Right" Content="Cofnij" Click="Undo" IsEnabled="{Binding CanUndo}" Margin="8,0,0,0" />
+                <TextBlock Text="{Binding Title}" Style="{DynamicResource Strong}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+              </DockPanel>
+
+              <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+                <TextBlock Text="Klocki obiektu" Style="{DynamicResource Strong}" Margin="0,0,0,6" />
+                <ListBox x:Name="Parts" ItemsSource="{Binding Parts}" SelectedItem="{Binding SelectedPart}" ScrollViewer.CanContentScroll="False"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" MaxHeight="190" AutomationProperties.Name="Klocki obiektu">
+                  <ListBox.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <UniformGrid Columns="3" />
+                    </ItemsPanelTemplate>
+                  </ListBox.ItemsPanel>
+                  <ListBox.ItemContainerStyle>
+                    <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                      <Setter Property="Padding" Value="8,6" />
+                    </Style>
+                  </ListBox.ItemContainerStyle>
+                  <ListBox.ItemTemplate>
+                    <DataTemplate>
+                      <DockPanel ToolTip="{Binding About}">
+                        <ContentPresenter ContentTemplate="{StaticResource ItemIcon}" Content="{Binding}" Margin="0,0,8,0" />
+                        <StackPanel>
+                          <TextBlock Text="{Binding Title}" Style="{DynamicResource Caption}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                          <TextBlock x:Name="Value" Text="{Binding Value}" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                      </DockPanel>
+                      <DataTemplate.Triggers>
+                        <DataTrigger Binding="{Binding IsMissing}" Value="True">
+                          <Setter TargetName="Value" Property="Foreground" Value="{DynamicResource WarningText}" />
+                        </DataTrigger>
+                      </DataTemplate.Triggers>
+                    </DataTemplate>
+                  </ListBox.ItemTemplate>
+                </ListBox>
+              </StackPanel>
+
+              <WrapPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                <CheckBox Content="Pola mapy" IsChecked="{Binding ShowsTiles}" VerticalAlignment="Center" Margin="0,0,16,4"
+                          ToolTip="Kolorowe pola pod obiektem: zajęte, wejścia i te, na których grunt rysuje model" />
+                <CheckBox Content="Zajęty przez gracza" IsChecked="{Binding ShowsOwned}" VerticalAlignment="Center" Margin="0,0,16,4"
+                          Visibility="{Binding CanBeOwned, Converter={StaticResource ShowWhen}}" />
+                <Button Content="Pokaż cały model" Click="ResetCamera" Margin="0,0,0,4" />
+              </WrapPanel>
+              <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0" DataContext="{Binding Player}">
+                <ComboBox ItemsSource="{Binding Choices}" SelectedItem="{Binding Selected}" Width="180" Margin="0,0,8,0" AutomationProperties.Name="Animacja w podglądzie" />
+                <Button Content="{Binding PlayText}" MinWidth="88" Click="TogglePlaying" IsEnabled="{Binding CanPlay}" />
+                <TextBlock DockPanel.Dock="Right" Text="{Binding TimeText}" Style="{DynamicResource Secondary}" VerticalAlignment="Center" />
+                <Slider Maximum="{Binding Duration, Mode=OneWay}" Value="{Binding Time}" SmallChange="0.04" LargeChange="0.2" IsEnabled="{Binding CanPlay}"
+                        IsMoveToPointEnabled="True" Margin="8,0" VerticalAlignment="Center" AutomationProperties.Name="Miejsce w animacji"
+                        Thumb.DragStarted="HoldTimeline" Thumb.DragCompleted="ReleaseTimeline" />
+              </DockPanel>
+              <ScrollViewer DockPanel.Dock="Bottom" MaxHeight="56" VerticalScrollBarVisibility="Auto" Focusable="False">
+                <TextBlock Text="{Binding Player.Problem}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="0,8,0,0" />
+              </ScrollViewer>
+
+              <Border Background="{DynamicResource FrameBackground}" MinHeight="120">
+                <Grid>
+                  <views:ModelViewport x:Name="Viewport" Subject="{Binding Subject}" Reach="{Binding GroundReach, Mode=OneWay}" Model="{Binding Model}" Pose="{Binding Pose}" Light="{Binding Lighting.Light}"
+                                       SharpTextures="{Binding SharpTextures, Mode=OneWay}" Renderer="{Binding Renderer}" Background="{DynamicResource FrameBackground}"
+                                       Visibility="{Binding HasModel, Converter={StaticResource ShowWhen}}" AutomationProperties.Name="Składany obiekt"
+                                       FocusVisualStyle="{DynamicResource FocusFrameInside}" />
+                  <TextBlock Text="{Binding LookText}" Style="{StaticResource OptionalText}" Margin="12" />
+                  <TextBlock Text="{Binding Problem, ElementName=Viewport}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="12" />
+                </Grid>
+              </Border>
+            </DockPanel>
+          </Grid>
+        </HeaderedContentControl>
+        <GridSplitter Grid.Column="3" />
+
+        <DockPanel Grid.Column="4" Background="{DynamicResource PanelBackground}">
+          <!-- Zapis -->
+          <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="12">
+            <StackPanel>
+              <ScrollViewer MaxHeight="170" VerticalScrollBarVisibility="Auto" Focusable="False" Visibility="{Binding IsReady, Converter={StaticResource ShowWhen}}">
+                <ItemsControl x:Name="ProblemItems" ItemsSource="{Binding Problems}" Focusable="False">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <StackPanel Margin="0,0,0,8">
+                        <TextBlock Text="{Binding Text}" TextWrapping="Wrap">
+                          <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                              <Setter Property="Foreground" Value="{DynamicResource WarningText}" />
+                              <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsBlocking}" Value="True">
+                                  <Setter Property="Foreground" Value="{DynamicResource ErrorText}" />
+                                </DataTrigger>
+                              </Style.Triggers>
+                            </Style>
+                          </TextBlock.Style>
+                        </TextBlock>
+                        <Button Content="Dopasuj do modelu" Click="Fit" HorizontalAlignment="Left" Margin="0,4,0,0"
+                                ToolTip="Bierze animacje i dziury w gruncie od obiektu z gry, który ma ten sam model"
+                                Visibility="{Binding IsFit, Converter={StaticResource ShowWhen}}" />
+                      </StackPanel>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+              <StackPanel Visibility="{Binding AsksTarget, Converter={StaticResource ShowWhen}}" Margin="0,0,0,4">
+                <TextBlock Text="{Binding TargetText}" TextWrapping="Wrap" Margin="0,0,0,4" />
+                <RadioButton GroupName="ChangeTarget" IsChecked="{Binding ChangesOnlyThis}" Margin="0,0,0,4" ToolTip="Obiekt dostaje w modzie własne kopie zmienionych plików. Inne obiekty zostają przy plikach gry.">
+                  <TextBlock Text="Zmień tylko ten obiekt" TextWrapping="Wrap" />
+                </RadioButton>
+                <RadioButton GroupName="ChangeTarget" IsChecked="{Binding ChangesEverywhere}" Margin="0,0,0,4" ToolTip="Mod ma zmienione pliki pod tymi samymi ścieżkami co gra, więc widać je w każdym obiekcie, który ich używa.">
+                  <TextBlock Text="Zmień wszędzie, gdzie gra używa tych plików" TextWrapping="Wrap" />
+                </RadioButton>
+              </StackPanel>
+              <TextBlock Text="{Binding SaveHint}" Style="{StaticResource OptionalText}" Margin="0,0,0,8" />
+              <TextBlock Text="Nazwa moda" Style="{DynamicResource Caption}" Margin="0,0,0,2" />
+              <TextBox Text="{Binding ModName, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Nazwa moda" />
+              <Button x:Name="SaveButton" Content="Zapisz obiekt w modzie" Style="{DynamicResource PrimaryButton}" Click="Save" IsEnabled="{Binding CanSave}" Margin="0,8,0,0"
+                      ToolTip="Zapisuje obiekt w katalogu UserMODs gry. Pliki gry pozostają bez zmian." />
+              <ScrollViewer MaxHeight="130" VerticalScrollBarVisibility="Auto" Focusable="False">
+                <TextBlock Text="{Binding SaveResult}" Margin="0,8,0,0">
+                  <TextBlock.Style>
+                    <Style TargetType="TextBlock" BasedOn="{StaticResource OptionalText}">
+                      <Setter Property="Foreground" Value="{DynamicResource SuccessText}" />
+                      <Style.Triggers>
+                        <DataTrigger Binding="{Binding SaveFailed}" Value="True">
+                          <Setter Property="Foreground" Value="{DynamicResource ErrorText}" />
+                        </DataTrigger>
+                      </Style.Triggers>
+                    </Style>
+                  </TextBlock.Style>
+                </TextBlock>
+              </ScrollViewer>
+            </StackPanel>
+          </Border>
+
+          <TabControl x:Name="Details" Padding="12">
+            <TabItem Header="Klocek">
+              <Grid>
+                <TextBlock Text="Tu wybiera się klocki, gdy obiekt jest otwarty." Style="{DynamicResource Secondary}"
+                           Visibility="{Binding IsEmpty, Converter={StaticResource ShowWhen}}" />
+
+                <DockPanel Visibility="{Binding PicksAsset, Converter={StaticResource ShowWhen}}">
+                  <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                    <TextBlock Text="{Binding SelectedPart.Title}" Style="{DynamicResource Strong}" />
+                    <TextBlock Text="{Binding SelectedPart.About}" Style="{DynamicResource Secondary}" />
+                  </StackPanel>
+                  <Grid>
+                    <Grid.RowDefinitions>
+                      <RowDefinition Height="*" MinHeight="72" />
+                      <RowDefinition Height="8" />
+                      <RowDefinition Height="1.2*" MinHeight="120" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Wszystkie odnośniki klocka aż do końca -->
+                    <TreeView x:Name="BranchItems" ItemsSource="{Binding Branch.Rows}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Gałąź klocka">
+                      <TreeView.ItemContainerStyle>
+                        <Style TargetType="TreeViewItem" BasedOn="{StaticResource {x:Type TreeViewItem}}">
+                          <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
+                          <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}" />
+                          <Setter Property="Padding" Value="2,2" />
+                          <Setter Property="AutomationProperties.Name" Value="{Binding}" />
+                        </Style>
+                      </TreeView.ItemContainerStyle>
+                      <TreeView.ItemTemplate>
+                        <HierarchicalDataTemplate ItemsSource="{Binding Children}">
+                          <DockPanel ToolTip="{Binding About}">
+                            <ContentPresenter ContentTemplate="{StaticResource ItemIcon}" Content="{Binding}" Margin="0,0,6,0" />
+                            <TextBlock DockPanel.Dock="Right" x:Name="Status" Text="{Binding Status}" Style="{DynamicResource Caption}" TextWrapping="NoWrap" VerticalAlignment="Center" Margin="8,0,0,0" />
+                            <TextBlock TextTrimming="CharacterEllipsis" VerticalAlignment="Center"><Run Text="{Binding Title, Mode=OneWay}" Foreground="{DynamicResource SecondaryText}" /><Run Text="  " /><Run x:Name="Value" Text="{Binding Value, Mode=OneWay}" /></TextBlock>
+                          </DockPanel>
+                          <HierarchicalDataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding IsFree}" Value="True">
+                              <Setter TargetName="Value" Property="Foreground" Value="{DynamicResource SecondaryText}" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding IsMissing}" Value="True">
+                              <Setter TargetName="Value" Property="Foreground" Value="{DynamicResource WarningText}" />
+                              <Setter TargetName="Status" Property="Foreground" Value="{DynamicResource WarningText}" />
+                            </DataTrigger>
+                          </HierarchicalDataTemplate.Triggers>
+                        </HierarchicalDataTemplate>
+                      </TreeView.ItemTemplate>
+                    </TreeView>
+                    <GridSplitter Grid.Row="1" />
+
+                    <DockPanel Grid.Row="2">
+                      <WrapPanel DockPanel.Dock="Top">
+                        <Button x:Name="PickFileButton" Content="Z dysku…" Click="PickFile" IsEnabled="{Binding CanPick}" Margin="0,0,6,6"
+                                ToolTip="Podpina w zaznaczonym miejscu twój plik: obraz jako teksturę, nagranie jako dźwięk albo gotowy XDB razem z plikami, które wskazuje" />
+                        <Button Content="Wyjmij" Click="RemoveBlock" IsEnabled="{Binding CanRemoveBlock}" Margin="0,0,6,6" ToolTip="Zostawia zaznaczone miejsce puste" />
+                        <Button Content="Kopiuj" Click="CopyBranch" IsEnabled="{Binding CanCopy}" Margin="0,0,6,6"
+                                ToolTip="Kopiuje zaznaczony plik i wszystko, co wskazuje, do folderu projektu, żeby można je było zmieniać w innych programach" />
+                        <Button Content="Przywróć" Click="RestoreFile" IsEnabled="{Binding CanRestore}" Margin="0,0,6,6" ToolTip="Zaznaczony plik znowu będzie taki jak w grze" />
+                        <Button Content="Pokaż" Click="ShowFile" IsEnabled="{Binding CanShow}" Margin="0,0,0,6" ToolTip="Pokazuje zaznaczony plik w zasobach" />
+                      </WrapPanel>
+                      <TextBlock DockPanel.Dock="Top" x:Name="BranchNote" Text="{Binding BranchNote}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="0,0,0,6" />
+                      <TextBlock DockPanel.Dock="Top" Text="{Binding Branch.Note}" Style="{StaticResource OptionalText}" Margin="0,0,0,6" />
+                      <DockPanel Visibility="{Binding CanPick, Converter={StaticResource ShowWhen}}">
+                        <TextBlock DockPanel.Dock="Top" x:Name="PlaceText" Text="{Binding PlaceText}" Style="{DynamicResource Strong}" TextTrimming="CharacterEllipsis" Margin="0,0,0,6" />
+                        <views:SoundPanel DockPanel.Dock="Top" DataContext="{Binding Sound}" Margin="0,0,0,8"
+                                          Visibility="{Binding HasSound, Converter={StaticResource ShowWhen}}" />
+                        <TextBox DockPanel.Dock="Top" Text="{Binding Assets.Text, UpdateSourceTrigger=PropertyChanged, Delay=200}" Tag="Szukaj w pasujących zasobach" Margin="0,0,0,8"
+                                 AutomationProperties.Name="Szukaj w pasujących zasobach" />
+                        <CheckBox DockPanel.Dock="Top" Content="Tylko elementy projektu" IsChecked="{Binding Assets.OnlyCollected}" Margin="0,0,0,8" />
+                        <Grid>
+                          <TextBlock Text="{Binding Assets.EmptyText}" Style="{DynamicResource Secondary}"
+                                     Visibility="{Binding Assets.IsEmpty, Converter={StaticResource ShowWhen}}" />
+                          <ListBox x:Name="AssetItems" ItemsSource="{Binding Assets.Rows}" SelectedItem="{Binding Assets.Selected}" SelectionChanged="ShowSelected"
+                                   ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Pasujące zasoby">
+                            <ListBox.ItemTemplate>
+                              <DataTemplate>
+                                <DockPanel ToolTip="{Binding Path}">
+                                  <views:Thumbnail x:Name="Picture" Width="36" Height="36" Margin="0,0,8,0" File="{Binding File}"
+                                                   Library="{Binding DataContext.Assets.Library, ElementName=Designer}" Visibility="Collapsed" />
+                                  <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding File.Folder}" Style="{DynamicResource Caption}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                  </StackPanel>
+                                </DockPanel>
+                                <DataTemplate.Triggers>
+                                  <DataTrigger Binding="{Binding File.ObjectType}" Value="Texture">
+                                    <Setter TargetName="Picture" Property="Visibility" Value="Visible" />
+                                  </DataTrigger>
+                                </DataTemplate.Triggers>
+                              </DataTemplate>
+                            </ListBox.ItemTemplate>
+                          </ListBox>
+                        </Grid>
+                      </DockPanel>
+                    </DockPanel>
+                  </Grid>
+                </DockPanel>
+
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False" Visibility="{Binding PicksTiles, Converter={StaticResource ShowWhen}}">
+                  <StackPanel>
+                    <TextBlock Text="Pola na mapie" Style="{DynamicResource Strong}" />
+                    <TextBlock Text="Wybierz rodzaj i klikaj pola. Drugie kliknięcie zwalnia pole. Te same pola widać pod obiektem w podglądzie." Style="{DynamicResource Secondary}"
+                               Margin="0,0,0,8" />
+                    <WrapPanel Margin="0,0,0,8">
+                      <RadioButton GroupName="Tools" Content="Zajęte" IsChecked="{Binding PlacesBlocked}" Margin="0,0,16,0" ToolTip="Nikt tędy nie przejdzie" />
+                      <RadioButton GroupName="Tools" Content="Wejście" IsChecked="{Binding PlacesEntry}" Margin="0,0,16,0" ToolTip="Z tego pola bohater odwiedza obiekt" />
+                      <RadioButton GroupName="Tools" Content="Wolne" IsChecked="{Binding PlacesNothing}" />
+                    </WrapPanel>
+                    <ItemsControl x:Name="TileItems" ItemsSource="{Binding Tiles}" Focusable="False" MaxWidth="360">
+                      <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                          <UniformGrid Columns="{Binding TileColumns}" />
+                        </ItemsPanelTemplate>
+                      </ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                          <Button Style="{DynamicResource MapTile}" Tag="{Binding Look}" Content="{Binding Mark}" ToolTip="{Binding Text}" Click="PressTile"
+                                  AutomationProperties.Name="{Binding Text}" />
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock Style="{DynamicResource Secondary}" Margin="0,8,0,0"
+                               Text="Z: pole zajęte. W: wejście, z którego bohater odwiedza obiekt. +: środek obiektu. Góra planszy to dodatnia oś Y mapy, gdy obiekt nie jest obrócony." />
+                    <Button Content="{Binding TakeTilesText}" Click="TakeTiles" HorizontalAlignment="Left" Margin="0,8,0,0"
+                            ToolTip="Bierze pola od obiektu z gry, który ma ten sam model" Visibility="{Binding CanTakeTiles, Converter={StaticResource ShowWhen}}" />
+                  </StackPanel>
+                </ScrollViewer>
+
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False" Visibility="{Binding PicksProperties, Converter={StaticResource ShowWhen}}">
+                  <StackPanel>
+                    <TextBlock Text="Właściwości" Style="{DynamicResource Strong}" />
+                    <TextBlock Text="Pola pliku Shared, które nie są klockami. Wartości do wyboru pochodzą z obiektów gry tego samego typu." Style="{DynamicResource Secondary}" Margin="0,0,0,12" />
+                    <ItemsControl x:Name="PropertyItems" ItemsSource="{Binding Properties}" Focusable="False">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                          <StackPanel Margin="0,0,0,14">
+                            <TextBlock x:Name="Caption" Text="{Binding Title}" Margin="0,0,0,4" ToolTip="{Binding FieldName}" />
+                            <ContentControl Style="{StaticResource PropertyValue}" Content="{Binding}" />
+                            <TextBlock Text="{Binding Problem}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="0,2,0,0" />
+                            <TextBlock Text="{Binding About}" Style="{DynamicResource Caption}" Margin="0,3,0,0" />
+                          </StackPanel>
+                          <DataTemplate.Triggers>
+                            <!-- Pole do zaznaczenia ma nazwę obok siebie. -->
+                            <DataTrigger Binding="{Binding Kind}" Value="Flag">
+                              <Setter TargetName="Caption" Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                          </DataTemplate.Triggers>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                </ScrollViewer>
+
+                <StackPanel Visibility="{Binding PicksTexts, Converter={StaticResource ShowWhen}}">
+                  <TextBlock Text="Nazwa" Style="{DynamicResource Caption}" Margin="0,0,0,2" />
+                  <TextBox x:Name="NameBox" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" AutomationProperties.Name="Nazwa obiektu" />
+                  <TextBlock Text="Opis" Style="{DynamicResource Caption}" Margin="0,0,0,2" />
+                  <TextBox Text="{Binding Description, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" VerticalContentAlignment="Top" TextWrapping="Wrap" MinHeight="96" MaxHeight="260"
+                           VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Opis obiektu" />
+                  <TextBlock Style="{DynamicResource Secondary}" Margin="0,8,0,0"
+                             Text="Gra pokazuje je graczowi. Nazwa pliku powstaje od nazwy projektu i po pierwszym zapisie się nie zmienia, bo mapy znają obiekt po ścieżce." />
+                </StackPanel>
+              </Grid>
+            </TabItem>
+            <TabItem x:Name="SourceTab" Header="Plik XDB">
+              <DockPanel>
+                <TextBlock DockPanel.Dock="Top" Text="Tak zapisze się obiekt. Każdy klocek to jeden odnośnik href." Style="{DynamicResource Secondary}" Margin="0,0,0,8" />
+                <TextBox x:Name="SourceBox" Text="{Binding Source, Mode=OneWay}" Style="{DynamicResource SourceText}" AutomationProperties.Name="Zapis XDB obiektu" />
+              </DockPanel>
+            </TabItem>
+          </TabControl>
+        </DockPanel>
+      </Grid>
+    </Grid>
+  </DockPanel>
+</UserControl>

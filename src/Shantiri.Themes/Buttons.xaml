@@ -183,6 +183,43 @@
     </Style.Triggers>
   </Style>
 
+  <!-- Pole planszy mapy. Tag to rodzaj pola: Blocked, Entry albo Hole. -->
+  <Style x:Key="MapTile" TargetType="Button">
+    <Setter Property="Background" Value="{DynamicResource FrameBackground}" />
+    <Setter Property="Foreground" Value="{DynamicResource SecondaryText}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource FieldBorder}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Margin" Value="1" />
+    <Setter Property="FocusVisualStyle" Value="{DynamicResource FocusFrame}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="3"
+                  Height="{Binding ActualWidth, RelativeSource={RelativeSource Self}}">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+    <Style.Triggers>
+      <Trigger Property="Tag" Value="Blocked">
+        <Setter Property="Background" Value="{DynamicResource TileBlocked}" />
+        <Setter Property="Foreground" Value="{DynamicResource AccentText}" />
+      </Trigger>
+      <Trigger Property="Tag" Value="Entry">
+        <Setter Property="Background" Value="{DynamicResource TileEntry}" />
+        <Setter Property="Foreground" Value="{DynamicResource AccentText}" />
+      </Trigger>
+      <Trigger Property="Tag" Value="Hole">
+        <Setter Property="Background" Value="{DynamicResource TileHole}" />
+        <Setter Property="Foreground" Value="{DynamicResource AccentText}" />
+      </Trigger>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+
   <!-- Pozycja nawigacji: Tag to ikona, Content to nazwa. -->
   <Style x:Key="NavigationItem" TargetType="RadioButton">
     <Setter Property="Foreground" Value="{DynamicResource SecondaryText}" />
@@ -195,7 +232,7 @@
             <StackPanel>
               <ContentControl Style="{DynamicResource Icon}" Width="22" Height="22" Tag="{TemplateBinding Tag}"
                               Foreground="{TemplateBinding Foreground}" />
-              <ContentPresenter HorizontalAlignment="Center" Margin="0,4,0,0" />
+              <TextBlock Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}" TextWrapping="Wrap" TextAlignment="Center" Margin="0,4,0,0" />
             </StackPanel>
           </Border>
           <ControlTemplate.Triggers>

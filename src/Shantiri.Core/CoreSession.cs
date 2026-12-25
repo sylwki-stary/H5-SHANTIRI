@@ -8,7 +8,9 @@ public sealed class CoreSession : INotifyPropertyChanged
     private readonly SettingsStore _store;
     private readonly IResourceReader? _reader;
     private AppSettings _settings;
+    private MapObjectProjects _projects;
     private CancellationTokenSource _loading = new();
+    private readonly Dictionary<string, ProjectFolder> _folders = [];
     private readonly Dictionary<string, ResourceVersion> _versions = new(StringComparer.OrdinalIgnoreCase);
 
     public CoreSession(IEnumerable<IShantiriModule> modules, SettingsStore store, IResourceReader? reader = null, IModelRenderer? renderer = null,
@@ -25,6 +27,9 @@ public sealed class CoreSession : INotifyPropertyChanged
         _settings = store.Load(out var error);
         if (error is not null)
             ReportSettings($"Nie odczytano ustawień, użyto domyślnych. {error}");
+        _projects = store.LoadProjects(out var damage);
+        if (damage is not null)
+            Messages.Report("projects", new Message(MessageSeverity.Warning, $"Nie odczytano projektów. Plik został obok jako projects.damaged.json. {damage}", ViewIds.MapObject));
         ApplyGameFolder();
     }
 
@@ -141,6 +146,35 @@ public sealed class CoreSession : INotifyPropertyChanged
             if (value != _settings.Workspace)
                 SaveSettings(_settings with { Workspace = value });
         }
+    }
+
+    /// <summary>Projekty obiektów mapy. Zapisują się przy każdej zmianie.</summary>
+    public MapObjectProjects Projects
+    {
+        get => _projects;
+        set
+        {
+            if (value == _projects)
+                return;
+            _projects = value;
+            if (_store.Save(value) is { } error)
+                Messages.Report("projects", new Message(MessageSeverity.Warning, $"Nie zapisano projektów. {error}", ViewIds.MapObject));
+            else
+                Messages.Report("projects");
+        }
+    }
+
+    /// <summary>Folder projektu na dysku. Nazywa się jak projekt, więc po zmianie nazwy projektu zmienia ją także on, o ile nikt go nie używa.</summary>
+    public ProjectFolder? GetProjectFolder(string id)
+    {
+        if (_projects.Find(id) is not { } project)
+            return null;
+        var name = _projects.FindFolder(project);
+        if (!_folders.TryGetValue(id, out var folder))
+            _folders[id] = folder = new(Path.Combine(_store.ProjectsFolder, project.Folder ?? name));
+        if (name != project.Folder && (project.Folder is null || folder.TryMove(Path.Combine(_store.ProjectsFolder, name))))
+            Projects = _projects.Update(id, item => item with { Folder = name });
+        return folder;
     }
 
     public void SetGameFolder(string? path)

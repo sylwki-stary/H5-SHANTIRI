@@ -34,6 +34,12 @@ public partial class AssetsView : UserControl, IResourceView, IPlaceView, IState
             RestoreLayout();
             MarkSortedColumn();
         };
+        // Projekt zmienia się w projektancie obiektów.
+        IsVisibleChanged += (_, _) =>
+        {
+            if (IsVisible && Browser.DataContext is AssetsModel model)
+                model.RefreshProject();
+        };
         Files.AddHandler(System.Windows.Controls.Primitives.ButtonBase.ClickEvent, new RoutedEventHandler(SortByColumn));
     }
 
@@ -125,6 +131,12 @@ public partial class AssetsView : UserControl, IResourceView, IPlaceView, IState
             ((MainWindow)Window.GetWindow(this)!).Shell.Show(ViewIds.Designer, file.Path);
     }
 
+    private void UseAsTemplate(object sender, RoutedEventArgs e)
+    {
+        if (Model.Selected is { File: { } file })
+            ((MainWindow)Window.GetWindow(this)!).Shell.Show(ViewIds.MapObject, file.Path);
+    }
+
     private void OpenTreeFolder(object sender, RoutedPropertyChangedEventArgs<object> e)
     {
         if (e.NewValue is FolderNode node)
@@ -208,6 +220,13 @@ public partial class AssetsView : UserControl, IResourceView, IPlaceView, IState
     }
 
     private void ToggleFavorite(object sender, RoutedEventArgs e) => Model.ToggleFavorite();
+
+    /// <summary>Bez projektu przycisk prowadzi tam, gdzie się go tworzy.</summary>
+    private void ToggleProject(object sender, RoutedEventArgs e)
+    {
+        if (!Model.ToggleProject())
+            ((MainWindow)Window.GetWindow(this)!).Shell.Navigate(ViewIds.MapObject);
+    }
 
     private void CopyPath(object sender, RoutedEventArgs e)
     {

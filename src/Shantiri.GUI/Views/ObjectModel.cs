@@ -545,7 +545,10 @@ internal sealed class ObjectModel : INotifyPropertyChanged
     }
 
     /// <summary>Efekt jest w projektancie klockiem, a nie obiektem.</summary>
-    public string DesignerText => Roots is [{ File: { } file }] && BlockPalette.IsBlock(file) ? "Dodaj do projektanta" : "Składaj w projektancie";
+    public string DesignerText => Roots is [{ File: { } file }] && BlockPalette.IsBlock(file) ? "Dodaj do projektanta efektów" : "Składaj w projektancie efektów";
+
+    /// <summary>Obiekt mapy, z którego można zrobić własny.</summary>
+    public bool IsTemplate => Roots is [{ File: { } file }] && MapObjectType.Find(file.ObjectType) is not null;
 
     public bool IsEmpty => Roots.Count == 0;
     public string EmptyText { get; private set; } = "";

@@ -11,7 +11,7 @@ internal sealed class ModArchive
 {
     // Po tym pliku program poznaje swój mod. Komentarza w ZIP być nie może: gra szuka spisu w ostatnich 22 bajtach.
     // H5-Render: docs/engine/02-files.md §2, VA 0047BEA0.
-    private const string Marker = "shantiri.txt";
+    internal const string Marker = "shantiri.txt";
     private const string ModelHeader = "Model: ";
 
     // Poprzednia postać pliku, który model z edytora zastąpił w tym samym modzie. Gra nie szuka niczego w tym folderze.
@@ -24,9 +24,12 @@ internal sealed class ModArchive
     /// <param name="Time">Dotychczasowa data albo null, gdy plik jest nowy.</param>
     private sealed record Entry(uint? Time, Lazy<byte[]> Content);
 
-    /// <exception cref="InvalidDataException">Pod tą ścieżką jest cudzy mod.</exception>
+    /// <exception cref="InvalidDataException">Pod tą ścieżką jest cudzy mod albo to w ogóle nie jest mod.</exception>
     public ModArchive(string path)
     {
+        // Pliki gry są tylko do odczytu, a mod to osobny plik H5U.
+        if (!path.EndsWith(".h5u", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException($"Program zapisuje zmiany tylko w modach H5U, a {Path.GetFileName(path)} nim nie jest.");
         _path = path;
         if (!File.Exists(path))
             return;
@@ -70,15 +73,37 @@ internal sealed class ModArchive
         _models[root] = old;
     }
 
+    /// <summary>Pliki, które mają teraz postać z modelu z edytora, i ich poprzednia postać w tym modzie albo null, gdy jej nie było.</summary>
+    public IEnumerable<(string Name, byte[]? Before)> FindModelFiles() =>
+        from name in _models.Values.SelectMany(files => files.Keys).Distinct(StringComparer.OrdinalIgnoreCase)
+        where _models.Values.Any(files => files.TryGetValue(name, out var crc) && IsUnchanged(name, crc))
+        select (name, _entries.GetValueOrDefault(KeptFolder + name)?.Content.Value);
+
+    /// <summary>Czy model tego obiektu albo inny model z edytora zmienił któryś z tych plików.</summary>
+    public bool HasModel(string root, IReadOnlySet<string> used) => _models.ContainsKey(root) || _models.Values.Any(files => files.Keys.Any(used.Contains));
+
+    /// <param name="used">Pliki, z których składa się obiekt. Wracają także wtedy, gdy zapisał je model innego obiektu.</param>
     /// <returns>Pliki, które zniknęły albo wróciły do poprzedniej postaci.</returns>
-    public IReadOnlyList<string> RemoveModel(string root)
+    public IReadOnlyList<string> RemoveModel(string root, IReadOnlySet<string> used)
     {
-        if (!_models.Remove(root, out var files))
-            return [];
-        return [.. files.Keys.ToArray().Where(name => RemoveFile(files, name))];
+        var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var name in _models.Values.SelectMany(files => files.Keys).Where(used.Contains).ToHashSet(StringComparer.OrdinalIgnoreCase))
+            foreach (var files in _models.Values.Where(files => files.ContainsKey(name)).ToArray())
+            {
+                // Dwa modele mogły zapisać to samo, a wtedy plik oddaje dopiero ostatni z nich.
+                if (RemoveFile(files, name))
+                    result.Add(name);
+            }
+        if (_models.Remove(root, out var own))
+            result.UnionWith(own.Keys.ToArray().Where(name => RemoveFile(own, name)));
+        return [.. result];
     }
 
+    public bool Contains(string name) => _entries.ContainsKey(name);
+
     public void Set(string name, byte[] content) => _entries[name] = new(null, new(content));
+
+    public void Remove(string name) => _entries.Remove(name);
 
     private bool RemoveFile(Dictionary<string, uint> files, string name)
     {

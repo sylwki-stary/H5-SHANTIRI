@@ -73,6 +73,12 @@
             <RadioButton Content="Szczegóły" IsChecked="True" Margin="0,0,20,0" />
             <RadioButton Content="Kafelki" />
           </StackPanel>
+          <UniformGrid Columns="4" Width="132" HorizontalAlignment="Left" Margin="0,0,0,12">
+            <Button Style="{DynamicResource MapTile}" Tag="Blocked" Content="Z" />
+            <Button Style="{DynamicResource MapTile}" Tag="Entry" Content="W" />
+            <Button Style="{DynamicResource MapTile}" Tag="Hole" />
+            <Button Style="{DynamicResource MapTile}" />
+          </UniformGrid>
           <Slider Width="320" HorizontalAlignment="Left" Maximum="100" Value="35" AutomationProperties.Name="Przewijanie" />
           <ProgressBar Width="320" HorizontalAlignment="Left" Value="60" Margin="0,8,0,20" AutomationProperties.Name="Postęp" />
 

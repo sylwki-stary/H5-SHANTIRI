@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Shantiri.Assets.Content;
 using Shantiri.Assets.Maps;
 using Shantiri.Assets.Database;
+using Shantiri.Assets.Exchange;
 using Shantiri.Assets.Mods;
 using Shantiri.Core;
 
@@ -15,7 +16,6 @@ internal sealed class ResourceLibrary : IResourceLibrary
     private readonly ConcurrentDictionary<string, string> _texts;
     private readonly Dictionary<string, string[]> _allFolders;
     private readonly Dictionary<ResourceSource, Dictionary<string, string[]>> _foldersBySource;
-    private readonly Dictionary<ResourceVersion, byte[]> _prepared = [];
     private Action<ResourceFile>? _opened;
 
     public ResourceLibrary(IReadOnlyList<ResourceSource> sources, IReadOnlyList<string> problems, IEnumerable<ResourceFile> files)
@@ -36,7 +36,7 @@ internal sealed class ResourceLibrary : IResourceLibrary
     private ResourceLibrary(ResourceLibrary other, LinkIndex links)
     {
         (Sources, Problems, _allFolders, _foldersBySource, _texts) = (other.Sources, other.Problems, other._allFolders, other._foldersBySource, other._texts);
-        (_links, _prepared) = (links, other._prepared);
+        _links = links;
         _files = [.. other._files.Select(file => links.GetObjectType(file) is { } type
             ? file with { ObjectType = type, Kind = ResourceKinds.FromType(type) }
             : file)];
@@ -48,7 +48,6 @@ internal sealed class ResourceLibrary : IResourceLibrary
     {
         (Sources, Problems, _allFolders, _foldersBySource, _texts, _links) =
             (other.Sources, other.Problems, other._allFolders, other._foldersBySource, other._texts, other._links);
-        _prepared = other._prepared;
         _files = [.. other._files.Select(file => versions.TryGetValue(file.Path, out var version) ? file with { Chosen = FindVersion(file, version) }
             : file.Chosen is null ? file : file with { Chosen = null })];
         _byPath = IndexPaths(_files);
@@ -57,23 +56,37 @@ internal sealed class ResourceLibrary : IResourceLibrary
     /// <summary>Te same pliki, a na wierzchu nowe, których nie ma jeszcze na dysku.</summary>
     private ResourceLibrary(ResourceLibrary other, IReadOnlyDictionary<string, byte[]> added)
     {
-        (Sources, Problems, _links) = (other.Sources, other.Problems, other._links);
+        (Sources, Problems, _links, _foldersBySource) = (other.Sources, other.Problems, other._links, other._foldersBySource);
         _texts = new(StringComparer.OrdinalIgnoreCase);
         var source = new ResourceSource("Zmiany z edytora", "", ResourceSourceKind.Extra);
-        var prepared = new Dictionary<ResourceVersion, byte[]>(other._prepared, ReferenceEqualityComparer.Instance);
-        var files = new Dictionary<string, ResourceFile>(other._byPath, StringComparer.OrdinalIgnoreCase);
+        _byPath = new(other._byPath, StringComparer.OrdinalIgnoreCase);
+        var fresh = new List<ResourceFile>();
         foreach (var (path, content) in added)
         {
-            var version = new ResourceVersion(source, uint.MaxValue, content.Length);
-            prepared.Add(version, content);
-            files[path] = files.TryGetValue(path, out var old) ? old with { Versions = [version, .. old.Versions], Chosen = null }
-                : new(path, ResourceKinds.FromPath(path), [version]);
+            var version = new ResourceVersion(source, uint.MaxValue, content.Length) { Content = content };
+            if (_byPath.TryGetValue(path, out var old))
+                _byPath[path] = old with { Versions = [version, .. old.Versions], Chosen = null };
+            else
+                fresh.Add(_byPath[path] = CreateFile(path, version, content));
         }
-        _prepared = prepared;
-        _files = [.. files.Values.OrderBy(file => file.Path, StringComparer.OrdinalIgnoreCase)];
+        // Projektant woła to po każdej zmianie, więc duży spis zostaje posortowany, a nowe pliki wchodzą na swoje miejsca.
+        _files = [.. other._files];
+        for (var i = 0; i < _files.Length; i++)
+            if (added.ContainsKey(_files[i].Path))
+                _files[i] = _byPath[_files[i].Path];
+        _allFolders = other._allFolders;
+        if (fresh.Count == 0)
+            return;
+        _files = [.. _files.Concat(fresh).OrderBy(file => file.Path, StringComparer.OrdinalIgnoreCase)];
         _allFolders = IndexFolders(_files.Select(file => file.Folder));
-        _foldersBySource = other._foldersBySource;
-        _byPath = IndexPaths(_files);
+    }
+
+    private ResourceFile CreateFile(string path, ResourceVersion version, byte[] content)
+    {
+        var file = new ResourceFile(path, ResourceKinds.FromPath(path), [version]);
+        // Typ zna dopiero spis z powiązaniami, tak jak przy plikach z gry.
+        return !HasLinks || file.Extension != ".xdb" || SceneReader.TryRead(() => Parse(content, bytes => new XdbText(file, bytes).Root.Name)) is not { Length: > 0 } type
+            ? file : file with { ObjectType = type, Kind = ResourceKinds.FromType(type) };
     }
 
     public static ResourceLibrary Empty { get; } = new([], [], []);
@@ -158,13 +171,24 @@ internal sealed class ResourceLibrary : IResourceLibrary
     public Stream Open(ResourceFile file, ResourceVersion version)
     {
         _opened?.Invoke(file);
-        return _prepared.TryGetValue(version, out var prepared) ? new MemoryStream(prepared, writable: false)
+        return version.Content is { } content ? new MemoryStream(content, writable: false)
             : version.Source.Kind == ResourceSourceKind.LooseFiles ? File.OpenRead(Path.Combine(version.Source.Path, file.Path))
             : ZipArchiveReader.Open(version.Source.Path, version.Position);
     }
 
     /// <summary>Ten sam spis, w którym te pliki wygrywają z wersjami z gry. Zawartość zostaje w pamięci.</summary>
     public ResourceLibrary WithFiles(IReadOnlyDictionary<string, byte[]> files) => new(this, files);
+
+    IResourceLibrary IResourceLibrary.WithFiles(IReadOnlyDictionary<string, byte[]> files) => WithFiles(files);
+
+    public IReadOnlyList<FileLink> ReadLinks(ResourceFile file) =>
+        OpenText(file) is { Root.Name.Length: > 0 } text ? new FileLinks(text, GetFile).Read() : throw new InvalidDataException("Ten plik XDB jest pusty.");
+
+    public byte[] ReplaceLink(ResourceFile file, string place, ResourceFile? target, string type) => new FileLinks(OpenText(file), GetFile).Replace(place, target, type);
+
+    public ImportedFile ImportFile(string path, string type, ResourceFile? old, Func<byte[], TextureImage>? decode) => new FileImporter(this).Import(path, type, old, decode);
+
+    private XdbText OpenText(ResourceFile file) => new(file, Read(file, bytes => bytes));
 
     /// <summary>Ten sam spis, który zgłasza każdy otwarty plik.</summary>
     public ResourceLibrary WithObserver(Action<ResourceFile> opened)
@@ -225,6 +249,29 @@ internal sealed class ResourceLibrary : IResourceLibrary
                 .Select(source => source.Name).Distinct()]);
     }
 
+    public ResourceVersion? FindOriginal(ResourceFile file)
+    {
+        var mods = GetFile(ModArchive.Marker)?.Versions.Select(version => version.Source).ToArray() ?? [];
+        return mods.Contains(file.Winner.Source) ? file.Versions.FirstOrDefault(version => !mods.Contains(version.Source)) : null;
+    }
+
+    public MapObjectFiles CreateMapObject(MapObjectDesign design) => new MapObjectWriter(this, design).Write();
+
+    public MapObjectFiles SaveMapObject(string path, MapObjectDesign design)
+    {
+        var result = CreateMapObject(design);
+        var archive = new ModArchive(path);
+        foreach (var (name, content) in result.Files)
+            // Plik taki sam jak w grze nie jest zmianą, więc mod ma go nie mieć. Tak wraca oryginał.
+            if (GetFile(name)?.Versions.FirstOrDefault(version => !version.Source.Path.Equals(path, StringComparison.OrdinalIgnoreCase)) is { } original
+                && Read(GetFile(name)!, original, bytes => bytes).AsSpan().SequenceEqual(content))
+                archive.Remove(name);
+            else
+                archive.Set(name, content);
+        archive.Write(this);
+        return result with { NeededMods = [.. result.NeededMods.Where(name => !name.Equals(Path.GetFileName(path), StringComparison.OrdinalIgnoreCase))] };
+    }
+
     public void SaveCopy(ResourceFile file, ResourceVersion version, string path) => ResourceExporter.SaveFile(this, file, version, path, FileMode.Create);
 
     public CopySummary SaveCopies(ResourceSource? source, string folder, string target, IProgress<int>? progress, CancellationToken cancellation) =>
@@ -252,7 +299,7 @@ internal sealed class ResourceLibrary : IResourceLibrary
     /// <summary>Wczytuje cały plik i oddaje go czytnikowi. Każdy błąd w danych kończy się tym samym wyjątkiem.</summary>
     public T Read<T>(ResourceFile file, Func<byte[], T> read) => Read(file, file.Shown, read);
 
-    private T Read<T>(ResourceFile file, ResourceVersion version, Func<byte[], T> read)
+    public T Read<T>(ResourceFile file, ResourceVersion version, Func<byte[], T> read)
     {
         using var stream = Open(file, version);
         var bytes = new byte[stream.Length];

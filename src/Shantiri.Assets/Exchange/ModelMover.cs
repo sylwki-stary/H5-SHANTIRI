@@ -12,6 +12,10 @@ internal sealed class ModelMover
 {
     private readonly Dictionary<string, byte[]> _files;
     private readonly Dictionary<string, string> _moves = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Po przeniesieniu: z dawnej ścieżki na nową. Są tu też pliki, które zostały na miejscu, ale mają nową zawartość.</summary>
+    public IReadOnlyDictionary<string, string> Moves => _moves;
+
     private readonly Dictionary<string, HashSet<string>> _links;
     private readonly string _root;
 
@@ -36,13 +40,15 @@ internal sealed class ModelMover
     /// <param name="folder">Folder na kopie.</param>
     /// <param name="newRoot">Ścieżka nowego obiektu albo null, gdy obiekt zostaje na miejscu.</param>
     /// <param name="own">Pliki, których już teraz używa tylko ten obiekt. Zostają na miejscu, chyba że powstaje nowy.</param>
-    public IReadOnlyDictionary<string, byte[]> Move(string folder, string? newRoot, IReadOnlySet<string> own)
+    /// <param name="taken">Ścieżki w folderze, których kopie nie mogą zająć.</param>
+    /// <param name="kept">Pliki, które mają zostać pod swoimi ścieżkami także po zmianie, czyli dla wszystkich obiektów.</param>
+    public IReadOnlyDictionary<string, byte[]> Move(string folder, string? newRoot, IReadOnlySet<string> own, IEnumerable<string>? taken = null, IReadOnlySet<string>? kept = null)
     {
         var reachable = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         Reach(_root);
         Unreachable = [.. Changed.Where(path => !reachable.Contains(path))];
 
-        var moved = Changed.Where(reachable.Contains).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var moved = Changed.Where(path => reachable.Contains(path) && !IsKept(path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (newRoot is not null)
             moved.Add(_root);
         // Plik, który wskazuje na przeniesiony, sam też się zmienia, więc i on musi dostać kopię.
@@ -51,15 +57,19 @@ internal sealed class ModelMover
         if (newRoot is null)
             moved.Remove(_root);
 
-        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var used = new HashSet<string>(taken ?? [], StringComparer.OrdinalIgnoreCase);
         foreach (var path in moved.Order(StringComparer.OrdinalIgnoreCase))
-            _moves[path] = path.Equals(_root, StringComparison.OrdinalIgnoreCase) ? newRoot! : newRoot is null && own.Contains(path) ? path : FindPath(path, folder, used);
+            _moves[path] = path.Equals(_root, StringComparison.OrdinalIgnoreCase) ? newRoot! : IsKept(path) || newRoot is null && own.Contains(path) ? path : FindPath(path, folder, used);
+        foreach (var path in Changed.Where(path => reachable.Contains(path) && IsKept(path)))
+            _moves[path] = path;
         var written = Changed.Concat(moved).Append(_root).Distinct(StringComparer.OrdinalIgnoreCase);
         var result = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
         foreach (var path in written)
             if (_files.TryGetValue(path, out var content) && (path != _root || _moves.ContainsKey(path) || Changed.Contains(path, StringComparer.OrdinalIgnoreCase) || _links[path].Overlaps(moved)))
                 result[_moves.GetValueOrDefault(path, path)] = IsXdb(path) ? Redirect(path, content) : content;
         return result;
+
+        bool IsKept(string path) => kept?.Contains(path) == true;
 
         void Reach(string path)
         {
@@ -87,7 +97,7 @@ internal sealed class ModelMover
     {
         var text = new XdbText(CreateFile(path), content);
         foreach (var (node, parent, target, fragment) in FindLinks(text))
-            if (_moves.TryGetValue(target, out var place))
+            if (_moves.TryGetValue(target, out var place) && !place.Equals(target, StringComparison.OrdinalIgnoreCase))
                 if (node.Href is { Length: > 0 })
                     text.SetHref(node, $"/{place}{fragment}");
                 else

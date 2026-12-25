@@ -106,6 +106,57 @@ public interface IResourceLibrary
     /// <exception cref="InvalidDataException">Nie da się złożyć działającego moda. Powód jest w treści, a plik moda się nie zmienia.</exception>
     ModSummary SaveMod(string path, ResourceFile file, IReadOnlyList<ClipEffect> effects);
 
+    /// <summary>Odnośniki z pliku XDB, w kolejności z pliku, razem z pustymi miejscami, które program zna.</summary>
+    /// <exception cref="InvalidDataException">Plik jest pusty albo uszkodzony.</exception>
+    IReadOnlyList<FileLink> ReadLinks(ResourceFile file);
+
+    /// <summary>Zawartość pliku XDB z jednym podmienionym odnośnikiem. Reszta zostaje co do bajtu, a niczego nie zapisuje.</summary>
+    /// <param name="place">Z <see cref="FileLink.Place"/>.</param>
+    /// <param name="target">Plik, na który ma wskazać, albo null, gdy miejsce ma być puste.</param>
+    /// <param name="type">Typ obiektu, który tu pasuje.</param>
+    byte[] ReplaceLink(ResourceFile file, string place, ResourceFile? target, string type);
+
+    /// <summary>Ten sam spis, w którym te pliki wygrywają z wersjami z gry. Niczego nie zapisuje.</summary>
+    /// <param name="files">Zawartość według ścieżek w grze.</param>
+    IResourceLibrary WithFiles(IReadOnlyDictionary<string, byte[]> files);
+
+    /// <summary>
+    /// Przygotowuje plik z dysku: obiekt XDB razem z plikami, które wskazuje i które też są na dysku, a dla tekstury i dźwięku także obraz
+    /// albo nagranie. Niczego nie zapisuje.
+    /// </summary>
+    /// <param name="path">Plik na dysku.</param>
+    /// <param name="type">Typ obiektu, który ma powstać.</param>
+    /// <param name="old">Obiekt, który jest teraz w tym miejscu. Od niego nowa tekstura i dźwięk biorą ustawienia.</param>
+    /// <param name="decode">Czyta obrazy inne niż DDS i PNG.</param>
+    /// <exception cref="InvalidDataException">Plik tu nie pasuje albo jest uszkodzony.</exception>
+    ImportedFile ImportFile(string path, string type, ResourceFile? old, Func<byte[], TextureImage>? decode = null);
+
+    /// <summary>Wersja, którą zastąpił mod zapisany w SHANTIRI, albo null, gdy taki mod tego pliku nie zmienia.</summary>
+    ResourceVersion? FindOriginal(ResourceFile file);
+
+    /// <summary>Zawartość wersji <see cref="ResourceFile.Shown"/>.</summary>
+    byte[] ReadBytes(ResourceFile file)
+    {
+        using var stream = Open(file, file.Shown);
+        var bytes = new byte[stream.Length];
+        stream.ReadExactly(bytes);
+        return bytes;
+    }
+
+    /// <summary>
+    /// Składa pliki własnego obiektu mapy, bez zapisu na dysku. Wołaj na spisie bez plików projektu, bo obiekt ma je w <see cref="MapObjectDesign.Files"/>.
+    /// </summary>
+    /// <exception cref="InvalidDataException">Nowy obiekt ma nazwę, którą zajmuje już inny, albo szablonu nie da się odczytać.</exception>
+    MapObjectFiles CreateMapObject(MapObjectDesign design);
+
+    /// <summary>
+    /// Zapisuje własny obiekt mapy w modzie, na tych samych zasadach co <see cref="CreateMapObject"/>. Obiekt i pliki szablonu zostają bez zmian. Gdy mod już istnieje, dokłada do niego pliki.
+    /// Ten spis zapisanych plików nie zna, więc potem trzeba wczytać nowy.
+    /// </summary>
+    /// <param name="path">Plik moda na dysku.</param>
+    /// <exception cref="InvalidDataException">Nie da się złożyć działającego moda. Powód jest w treści, a plik moda się nie zmienia.</exception>
+    MapObjectFiles SaveMapObject(string path, MapObjectDesign design);
+
     /// <summary>Zapisuje na dysku kopię jednej wersji pliku, z jej datą. Istniejący plik zastępuje.</summary>
     /// <exception cref="InvalidDataException">Gra także nie odczytałaby tego pliku.</exception>
     void SaveCopy(ResourceFile file, ResourceVersion version, string path);
@@ -178,6 +229,11 @@ public sealed record ResourceSource(string Name, string Path, ResourceSourceKind
 /// <param name="Position">Położenie w archiwum. Dla plików luzem nie ma znaczenia.</param>
 public sealed record ResourceVersion(ResourceSource Source, uint DosTime, long Size, long Position = 0)
 {
+    /// <summary>
+    /// Zawartość pliku, którego nie ma na dysku, na przykład zmienionego w projekcie. Jest tutaj, żeby taki plik dało się przeczytać z każdego spisu.
+    /// </summary>
+    public byte[]? Content { get; init; }
+
     /// <summary>Data dla człowieka albo null, gdy zapis jest nieprawidłowy.</summary>
     public DateTime? Modified => ToDateTime(DosTime);
 

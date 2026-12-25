@@ -9,7 +9,10 @@ Ustalił właściciel 23 grudnia 2026. Zmiana celu wymaga jego decyzji.
 1. **Przeglądarka.** Wyszukuje zasoby w archiwach gry i modach. Pokazuje, skąd pochodzi plik i która wersja wygrywa.
 2. **Powiązania.** Pokazuje, z czego składa się obiekt: model, materiały, tekstury, szkielet, animacje i efekty.
 3. **Podgląd 3D.** Rysuje obiekt według badań silnika, z animacjami, światłem i efektami.
-4. **Projektant.** Składa obiekty z zasobów gry jak z klocków, na przykład dodaje efekt jednostce albo łączy kilka efektów w jeden.
+4. **Projektanci.** Składają nowe rzeczy z zasobów gry jak z klocków. Podział ustalił właściciel 25 grudnia 2026.
+   - **Projektant obiektów** składa obiekt mapy, czyli plik typu Shared, z klocków: modelu, animacji, efektu, dźwięków, pól na mapie, właściwości i tekstów. Zaczyna od czystego pliku albo od kopii obiektu z gry. Typ pliku decyduje, co obiekt robi w grze. Każdy obiekt to osobny projekt z nazwą, do którego można odkładać pliki z zasobów. Ma też folder z lokalnymi kopiami, a w nim można zmienić każdy dalszy plik klocka, na przykład teksturę modelu, także na własny z dysku.
+   - **Projektant modeli** łączy przygotowane siatki na oryginalnym szkielecie jednostki, na przykład głowy i ramiona chłopa. Zestaw części należy do jednej jednostki. Jeszcze go nie ma.
+   - **Projektant efektów** dodaje efekt jednostce albo łączy kilka efektów w jeden.
 5. **Edycja i eksport.** Zmienia kopie plików i zapisuje wynik jako mod. To funkcja dodatkowa.
 6. **Wymiana modeli.** Zapisuje model z teksturami, szkieletem i animacjami do pliku `.glb`, który otwiera Blender i większość edytorów, a po zmianach wkłada go z powrotem do gry jako mod. Dodał właściciel 24 grudnia 2026.
 
@@ -21,11 +24,11 @@ Ustalił właściciel 23 grudnia 2026. Zmiana celu wymaga jego decyzji.
 
 ## Zasady
 
-- Oryginalne pliki gry są tylko do odczytu. Każda zmiana powstaje na kopii.
+- Oryginalne pliki gry są tylko do odczytu i służą za referencję. Program nigdy ich nie zmienia. Każda zmiana trafia do moda, pod tą samą ścieżką co w grze, więc usunięcie jej z moda przywraca oryginał.
 - Program mówi, czego brakuje i czego nie obsługuje. Nie pokazuje po cichu przybliżenia.
 - Zgodność z grą ogłaszamy dopiero po porównaniu z nią.
 
-## Projektant: co wynika z badań
+## Projektant efektów: co wynika z badań
 
 Adresy plików odnoszą się do `docs` w H5-Render.
 
@@ -38,3 +41,14 @@ Adresy plików odnoszą się do `docs` w H5-Render.
 - **Gra czyta mody z `UserMODs/*.h5u`.** To zwykłe archiwa ZIP (`engine/02-files.md`).
 
 Założenie: ten sam klip lub efekt może służyć kilku obiektom, dlatego projektant tworzy kopię dla zmienianego obiektu. Złożonych obiektów nie sprawdzono jeszcze w grze.
+
+## Projektant obiektów: co wynika z badań
+
+- **Działanie wynika z typu pliku.** Drogowskaz to `AdvMapSignShared`, a budynek `AdvMapBuildingShared` z polem `Type`. Sam plik XDB nie doda działania, którego gra nie ma.
+- **Każdy typ ma swoje pola**, na przykład siedlisko listę stworzeń, a skarb ilość (`evidence/RN140A-fields.csv`). Nieznaną nazwę z listy gra zamienia na pierwszą, dlatego projektant podpowiada tylko wartości, które mają obiekty z gry.
+- **Nazwa i opis** to dwa pierwsze teksty z `messagesFileRef` (`pseudocode/adventure-buildings.md`).
+- **Bohater odwiedza obiekt z pól `activeTiles`**, a przez `blockedTiles` nie przejdzie. Gdy pole jest na obu listach, wygrywa wejście (`pseudocode/world-code.md`). Obiekt bez wejścia gra zgłasza jako błąd danych (`pseudocode/adventure-object-base.md`).
+- **`holeTiles` należą do modelu.** Grunt w tych polach rysuje sam obiekt, więc z innym modelem trzeba je zmienić.
+- **Na mapie obiekt powtarza ruch `idle00`**, a obiekt bez właściciela, który można zająć, `idle01` (`pseudocode/adventure-scene.md`, `pseudocode/adventure-owned.md`).
+
+Założenia, których nie sprawdzono w grze: gra wczytuje z moda zupełnie nowy plik Shared, także taki, który powstał od czystego pliku, a edytor map pokazuje obiekt, gdy ma on własny plik `AdvMapObjectLink` w `MapObjects/_(AdvMapObjectLink)`.

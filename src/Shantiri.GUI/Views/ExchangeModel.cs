@@ -79,7 +79,8 @@ internal sealed class ExchangeModel : INotifyPropertyChanged
     private int _step; // Zmienia się, gdy wynik trwającej pracy przestaje być potrzebny.
     private string _work = "", _problem = "", _result = "";
     private (IReadOnlyDictionary<string, byte[]> Files, ImportTarget Target, string Mod)? _saved;
-    private bool _isSaved, _hasSaved;
+    private bool _isSaved;
+    private IReadOnlyList<string> _mods = []; // Mody, które zmieniają teraz ten model.
     private IResourceLibrary? _shown;
 
     public ExchangeModel(CoreSession session)
@@ -128,6 +129,7 @@ internal sealed class ExchangeModel : INotifyPropertyChanged
         : import.Open > 0 ? $"Do rozstrzygnięcia: {import.Open:N0}. Podgląd pokazuje już model z pliku."
         : !HasChanges ? $"Czekam na zapis pliku {FileName}. Teraz jest w nim to samo, co w grze."
         : _isSaved || import.IsInGame ? "Zapisane w modzie. Gra wczyta ten model."
+        : IsSetAside && ShowsOriginal ? $"Podgląd pokazuje oryginał, tak jak gra. Zmiany z pliku {FileName} obejrzysz pod „Po zmianach”."
         : "Gotowe do zapisania w modzie. Kolejny zapis w edytorze odświeży podgląd.";
     public bool IsProblem => !IsWorking && (_problem.Length > 0 || _import is { Open: > 0 });
     public bool IsReady => !IsWorking && !IsProblem && HasChanges;
@@ -205,13 +207,12 @@ internal sealed class ExchangeModel : INotifyPropertyChanged
         {
             _session.ModName = value;
             CheckSaved();
-            FindSaved();
             Refresh();
         }
     }
 
     /// <summary>Czy jest co zapisać albo cofnąć.</summary>
-    public bool ShowsSaving => HasChanges || _hasSaved;
+    public bool ShowsSaving => HasChanges || _mods.Count > 0;
 
     public bool CanSave => SaveHint.Length == 0;
 
@@ -229,8 +230,12 @@ internal sealed class ExchangeModel : INotifyPropertyChanged
     /// <summary>To samo na panelu, o ile jest co zapisać.</summary>
     public string ShownHint => HasChanges && !IsWorking ? SaveHint : "";
 
-    /// <summary>Czy mod ma już zapisany model tego obiektu.</summary>
-    public bool CanRestore => _hasSaved && !IsWorking;
+    /// <summary>Czy któryś mod ma zapisany model tego obiektu.</summary>
+    public bool CanRestore => _mods.Count > 0 && !IsWorking;
+
+    public string RestoreHint => _mods.Count == 0 ? "Żaden mod zapisany w SHANTIRI nie zmienia tego modelu."
+        : $"Usuwa zmiany tego modelu z: {string.Join(", ", _mods.Select(Path.GetFileName))}. Gra znów czyta oryginalne pliki, także w innych obiektach, które ich używają. "
+            + "Pozostałe zmiany w modzie i plik z edytora zostają.";
 
     /// <summary>Wynik ostatniego eksportu, zapisu albo przywrócenia.</summary>
     public string Result => _result;
@@ -248,7 +253,7 @@ internal sealed class ExchangeModel : INotifyPropertyChanged
         (_read, _seen) = (default, default);
         if (!isSame)
         {
-            (_path, _result, NewObject, Target, NewName, IsAvailable, _saved) = (null, "", null, null, file?.ShortName ?? "", false, null);
+            (_path, _result, NewObject, Target, NewName, IsAvailable, _saved, _mods) = (null, "", null, null, file?.ShortName ?? "", false, null, []);
             _answers.Clear();
             (ShowsOriginal, SelectedChange) = (false, null);
         }
@@ -261,6 +266,8 @@ internal sealed class ExchangeModel : INotifyPropertyChanged
         if (step != _step)
             return;
         (IsAvailable, _path) = (isAvailable, isAvailable ? path : null);
+        if (!isSame)
+            ShowsOriginal = IsSetAside;
         FindSaved();
         _timer.IsEnabled = IsActive && _path is not null;
         Refresh();
@@ -377,6 +384,7 @@ internal sealed class ExchangeModel : INotifyPropertyChanged
             return;
         }
         (_path, _read, _seen, _described, _result, _problem) = (path, default, default, default, "", "");
+        TakeBack();
         _answers.Clear();
         _timer.IsEnabled = IsActive;
         Watch();
@@ -412,6 +420,8 @@ internal sealed class ExchangeModel : INotifyPropertyChanged
             return;
         var step = ++_step;
         _read = _seen;
+        if (_session.Workspace.SetAside.ContainsKey(path) && !IsSetAside)
+            TakeBack(); // Edytor zapisał plik jeszcze raz, więc użytkownik do niego wrócił.
         _work = $"Czytanie pliku {FileName}…";
         Refresh();
         ModelImport? import = null;
@@ -493,6 +503,7 @@ internal sealed class ExchangeModel : INotifyPropertyChanged
                 (NewObject, _result) = (summary.Path, $"{_result}\nNowy obiekt: {summary.Path}. W grze pokaże go dopiero stworzenie albo obiekt mapy, który go wskaże.");
             (_saved, _work) = ((import.Files, target, ModName), "");
             CheckSaved();
+            TakeBack();
             _session.RefreshGameFolder();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
@@ -503,19 +514,22 @@ internal sealed class ExchangeModel : INotifyPropertyChanged
             Refresh();
     }
 
-    /// <summary>Usuwa z moda zmiany tego modelu. Plik z edytora zostaje, więc można je zapisać jeszcze raz.</summary>
+    /// <summary>Usuwa z modów zmiany tego modelu i pokazuje oryginał. Plik z edytora zostaje, więc można je zapisać jeszcze raz.</summary>
     public async void Restore()
     {
         if (!CanRestore || _session.Exchange is not { } exchange || _session.Library is not { } library || _file is not { } file)
             return;
-        var mod = _session.GameFolder!.FindModPath(ModName)!;
         (_work, _result) = ("Przywracanie oryginału…", "");
         Refresh();
         try
         {
-            var files = await Task.Run(() => exchange.Restore(library, file, mod));
-            _result = $"Mod {Path.GetFileName(mod)} nie zmienia już tego modelu. Cofnięte pliki: {files.Count:N0}. Plik z edytora został na dysku.";
-            (_work, _saved) = ("", null);
+            var summary = await Task.Run(() => exchange.Restore(library, file));
+            _result = $"Cofnięto {ResourceText.Files(summary.Files.Count)} w: {string.Join(", ", summary.Mods.Select(Path.GetFileName))}. "
+                + (summary.Others.Count == 0 ? "Ten model ma znów wygląd z oryginalnych plików gry."
+                    : $"Ten model zmieniają jeszcze: {string.Join(", ", summary.Others)}. Tych zmian nie zapisał model z edytora, więc zostały.")
+                + (HasFile ? " Plik z edytora został na dysku." : "");
+            (_work, _saved, _mods) = ("", null, []);
+            SetAside();
             CheckSaved();
             _session.RefreshGameFolder();
         }
@@ -528,14 +542,31 @@ internal sealed class ExchangeModel : INotifyPropertyChanged
 
     private async void FindSaved()
     {
-        _hasSaved = false;
-        if (_session.Exchange is not { } exchange || _file is not { } file || _session.GameFolder?.FindModPath(ModName) is not { } mod)
+        if (_session.Exchange is not { } exchange || _library is not { } library || _file is not { } file)
             return;
-        var hasSaved = await Task.Run(() => exchange.HasSaved(file, mod));
-        if (_file != file || _session.GameFolder?.FindModPath(ModName) != mod)
+        var mods = await Task.Run(() => exchange.FindSaved(library, file));
+        if (_library != library || _file != file)
             return;
-        _hasSaved = hasSaved;
+        _mods = mods;
         Refresh();
+    }
+
+    /// <summary>Czy użytkownik przywrócił oryginał, a plik z edytora od tego czasu się nie zmienił.</summary>
+    private bool IsSetAside => _path is { } path && _session.Workspace.SetAside.TryGetValue(path, out var time) && File.GetLastWriteTimeUtc(path) == time;
+
+    private void SetAside()
+    {
+        if (_path is { } path && File.Exists(path))
+            _session.Workspace = _session.Workspace with { SetAside = new Dictionary<string, DateTime>(_session.Workspace.SetAside) { [path] = File.GetLastWriteTimeUtc(path) } };
+        ShowsOriginal = true;
+    }
+
+    /// <summary>Podgląd znów pokazuje model z pliku.</summary>
+    private void TakeBack()
+    {
+        if (_path is { } path && _session.Workspace.SetAside.ContainsKey(path))
+            _session.Workspace = _session.Workspace with { SetAside = _session.Workspace.SetAside.Where(file => file.Key != path).ToDictionary() };
+        ShowsOriginal = false;
     }
 
     public void OpenFolder()

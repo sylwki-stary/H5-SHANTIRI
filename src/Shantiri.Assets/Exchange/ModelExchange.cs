@@ -36,16 +36,16 @@ public sealed class ModelExchange(IAnimator animator, Func<byte[], TextureImage>
         var game = (ResourceLibrary)library;
         var scene = GltfReader.Read(ReadFile(path));
         IReadOnlyDictionary<string, byte[]> original;
-        // Bez zapisków, na przykład dla modelu z internetu, punktem odniesienia jest to, co jest teraz w grze.
-        var source = IsExportOf(file, path) ? ExchangeNotes.Read(Path.ChangeExtension(path, ExchangeNotes.Extension), out original) : ReadGame(game, file, out original);
+        var clean = FindOriginal(game);
+        // Bez zapisków, na przykład dla modelu z internetu, punktem odniesienia jest oryginał z gry, a nie model zapisany wcześniej w modzie.
+        var source = IsExportOf(file, path) ? ExchangeNotes.Read(Path.ChangeExtension(path, ExchangeNotes.Extension), out original) : ReadGame(clean, file, out original);
         var importer = new ModelImporter(source, scene, animator, decode, answers);
         // Mod może już mieć kopie z poprzedniego zapisu, a podgląd ma pokazać to, co jest w pliku teraz.
-        var before = game.WithFiles(original);
-        var ready = before.WithFiles(importer.Files);
+        var ready = game.WithFiles(original).WithFiles(importer.Files);
         return new(ready.GetFile(file.Path) ?? file, ready, importer.Changes, [.. importer.Notes, .. FindConflicts(game, file, original, importer.Files.Keys)],
             importer.Questions, FindUsers(game, file, original, importer.Files.Keys))
         {
-            Game = game, Files = importer.Files, OriginalFiles = original, Original = before,
+            Game = game, Files = importer.Files, OriginalFiles = original, Original = clean,
             IsInGame = importer.Files.Count > 0 && importer.Files.All(changed => IsSame(game, changed.Key, changed.Value)),
         };
     }
@@ -105,23 +105,89 @@ public sealed class ModelExchange(IAnimator animator, Func<byte[], TextureImage>
         ];
     }
 
-    public bool HasSaved(ResourceFile file, string modPath)
+    public IReadOnlyList<string> FindSaved(IResourceLibrary library, ResourceFile file)
     {
-        try
+        var game = (ResourceLibrary)library;
+        var mods = FindMods(game).Where(mod => mod.Archive.FindModelFiles().Any()).ToArray();
+        if (mods.Length == 0)
+            return [];
+        var used = FindFiles(game, file);
+        return [.. mods.Where(mod => mod.Archive.HasModel(file.Path, used)).Select(mod => mod.Path)];
+    }
+
+    public RestoreSummary Restore(IResourceLibrary library, ResourceFile file)
+    {
+        var game = (ResourceLibrary)library;
+        // Zmieniony model może mieć inne pliki niż oryginał, a wrócić muszą jedne i drugie.
+        var used = FindFiles(game, file);
+        used.UnionWith(FindFiles(FindOriginal(game), file));
+        var (files, mods, gone) = (new SortedSet<string>(StringComparer.OrdinalIgnoreCase), new List<string>(), new HashSet<(string Mod, string File)>());
+        foreach (var (path, archive) in FindMods(game).Where(mod => mod.Archive.HasModel(file.Path, used)))
         {
-            return File.Exists(modPath) && new ModArchive(modPath).GetModelFiles(file.Path).Count > 0;
+            var removed = archive.RemoveModel(file.Path, used);
+            archive.Write(library);
+            mods.Add(path);
+            files.UnionWith(removed);
+            gone.UnionWith(removed.Where(name => !archive.Contains(name)).Select(name => (path, name.ToUpperInvariant())));
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+        var others = used.Select(game.GetFile).OfType<ResourceFile>()
+            .Select(now => now.Versions.FirstOrDefault(version => !gone.Contains((version.Source.Path, now.Path.ToUpperInvariant()))))
+            .Where(version => version?.Source.Kind == ResourceSourceKind.Extra).Select(version => version!.Source.Name);
+        return new([.. files], mods, [.. others.Distinct().Order(StringComparer.OrdinalIgnoreCase)]);
+    }
+
+    /// <summary>Mody, które utworzył program.</summary>
+    private static IEnumerable<(string Path, ModArchive Archive)> FindMods(ResourceLibrary library)
+    {
+        foreach (var path in library.GetFile(ModArchive.Marker)?.Versions.Select(version => version.Source.Path) ?? [])
         {
-            return false;
+            ModArchive archive;
+            try
+            {
+                archive = new(path);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                continue; // Cudzy plik o tej samej nazwie w środku albo mod usunięty po odczycie spisu.
+            }
+            yield return (path, archive);
         }
     }
 
-    public IReadOnlyList<string> Restore(IResourceLibrary library, ResourceFile file, string modPath)
+    /// <summary>Spis, w którym nie ma niczego, co zapisały modele z edytora. To samo zostanie w grze po ich wycofaniu.</summary>
+    private static ResourceLibrary FindOriginal(ResourceLibrary game)
     {
-        var archive = new ModArchive(modPath);
-        var files = archive.RemoveModel(file.Path);
-        archive.Write(library);
+        var mods = FindMods(game).ToArray();
+        var changed = new Dictionary<string, Dictionary<string, byte[]?>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (path, archive) in mods)
+            changed[path] = archive.FindModelFiles().ToDictionary(file => file.Name, file => file.Before, StringComparer.OrdinalIgnoreCase);
+        var files = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        foreach (var name in changed.Values.SelectMany(model => model.Keys).Distinct(StringComparer.OrdinalIgnoreCase))
+            if (game.GetFile(name) is { } file && changed.GetValueOrDefault(file.Winner.Source.Path)?.ContainsKey(name) == true)
+                foreach (var version in file.Versions)
+                {
+                    var isChanged = changed.TryGetValue(version.Source.Path, out var model) && model.ContainsKey(name);
+                    if ((isChanged ? model![name] : game.Read(file, version, bytes => bytes)) is not { } before)
+                        continue; // Przed modelem nie było tego pliku w tym modzie, więc liczy się następna wersja.
+                    files[name] = before;
+                    break;
+                }
+        return files.Count == 0 ? game : game.WithFiles(files);
+    }
+
+    /// <summary>Pliki, z których składa się obiekt, razem z animacjami.</summary>
+    private static HashSet<string> FindFiles(ResourceLibrary library, ResourceFile file)
+    {
+        var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { file.Path };
+        try
+        {
+            if (library.GetFile(file.Path) is { } known)
+                _ = OpenGame(library, known, files);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            // Uszkodzony model też da się wycofać: wystarczy to, co udało się przeczytać.
+        }
         return files;
     }
 
@@ -129,18 +195,23 @@ public sealed class ModelExchange(IAnimator animator, Func<byte[], TextureImage>
     /// <param name="isWanted">Wybiera animacje. Bez tego są wszystkie.</param>
     private static ExchangeSource ReadGame(ResourceLibrary library, ResourceFile file, out IReadOnlyDictionary<string, byte[]> files, Func<string, bool>? isWanted = null)
     {
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var source = OpenGame(library, file, used, isWanted);
+        files = used.ToDictionary(path => path, path => library.Read(library.GetFile(path)!, bytes => bytes), StringComparer.OrdinalIgnoreCase);
+        return source;
+    }
+
+    /// <param name="used">Dostaje ścieżki otwartych plików, także wtedy, gdy odczyt się nie uda.</param>
+    private static ExchangeSource OpenGame(ResourceLibrary library, ResourceFile file, HashSet<string> used, Func<string, bool>? isWanted = null)
+    {
         var animations = library.FindAnimations(file, library.ReadObject(file)).Where(animation => !animation.IsEffect).ToArray();
         ClipLink[] clips = [.. animations.Select(animation => animation.Field.Link is { } link ? new ClipLink(animation.Name, link.Path, link.ObjectId)
                 : animation.Field.Object is { Id: { } id } ? new ClipLink(animation.Name, file.Path, id) : null).OfType<ClipLink>()
             .DistinctBy(clip => (clip.Path, clip.Id)).Where(clip => isWanted is null || isWanted($"{clip.Path}#{clip.Id}"))];
-        var used = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
-        var source = new ExchangeSource(library.WithObserver(opened => used.TryAdd(opened.Path, [])), file, clips);
+        var source = new ExchangeSource(library.WithObserver(opened => used.Add(opened.Path)), file, clips);
         // Zestawy dla nowych animacji i dla kopii, z których korzysta tylko ten obiekt.
         foreach (var set in animations.Select(animation => animation.Set).OfType<ResourceFile>())
-            used.TryAdd(set.Path, []);
-        foreach (var path in used.Keys)
-            used[path] = library.Read(library.GetFile(path)!, bytes => bytes);
-        files = used;
+            used.Add(set.Path);
         return source;
     }
 

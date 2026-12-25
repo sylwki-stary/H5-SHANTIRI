@@ -104,6 +104,6 @@ internal sealed class EffectWriter(ResourceLibrary library)
     private void Line(int depth, string text) => _text.Append('\t', depth).Append(text).Append("\r\n");
 
     // H5-Render: docs/pseudocode/xdb.md §11, Esc, VA 0046E470.
-    private static string Escape(string text) =>
+    internal static string Escape(string text) =>
         text.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;").Replace("'", "&apos;");
 }

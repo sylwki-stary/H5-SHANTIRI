@@ -28,15 +28,21 @@ Kolejność ustalił właściciel 23 grudnia 2026. Każdy etap zaczyna się na j
 | 9. Wskazywanie obiektów | kliknięcie w podglądzie sceny i mapy, obrys, nazwa z gry, plik i pola obiektu | każdy obiekt mapy da się wskazać i otworzyć bez szukania go na liście |
 | 10a. Wygodna nawigacja | „Wstecz” i „Naprzód” między widokami, karty obiektów, ostatnie i ulubione, pamięć układu okna i filtrów, większy podgląd 3D, klikane i przeszukiwane pola | po powrocie z obiektu na mapę widać ją tak, jak ją zostawiono, a po ponownym uruchomieniu program wygląda tak samo |
 | 11a. Eksport modeli | siatka, tekstury, szkielet i animacje w jednym pliku `.glb`, bez dodatkowych programów | Blender pokazuje model tak, jak podgląd: z nazwami, kośćmi i ruchem |
-| 11b. Import modeli | odczyt `.glb`, lista zmian, pytania tylko tam, gdzie program nie może zdecydować sam, podgląd „Po zmianach” i „Przed”, zapis w modzie i przywracanie oryginału | eksport i import bez poprawek daje zero zmian na każdym modelu z gry właściciela, a poprawiony model wczytuje gra |
+| 11b. Import modeli | odczyt `.glb`, lista zmian, pytania tylko tam, gdzie program nie może zdecydować sam, podgląd „Po zmianach” i „Oryginał”, zapis w modzie i przywracanie oryginału | eksport i import bez poprawek daje zero zmian na każdym modelu z gry właściciela, a poprawiony model wczytuje gra |
 | 11c. Import animacji | zmieniony i nowy ruch jako pliki Granny | poprawioną animację odtwarza gra |
 | 11d. Całkiem nowe modele | własny szkielet z pliku i nowy obiekt obok tego z gry | nowy obiekt widać w grze, gdy wskaże go stworzenie albo obiekt mapy |
+| 12. Projektant obiektów | projekty w zakładkach od czystego pliku Shared albo od obiektu z gry, klocki podpinane przez `href`, cała gałąź plików klocka z podmianą w każdym miejscu, własne pliki z dysku i lokalne kopie w folderze projektu, pola na mapie, właściwości, nazwa i opis, podgląd 3D i zapis nowego obiektu w modzie | własny drogowskaz stoi na mapie w grze i działa jak drogowskaz |
+| 13a. Zestaw części jednostki | cięcie modelu z gry na części: głowa, ramiona, tułów, nogi i dodatki | pocięty i złożony z powrotem model wygląda tak samo jak w grze |
+| 13b. Części z Blendera | eksport części razem ze szkieletem, import nowych i sprawdzenie, czy ich brzegi pasują do reszty | nowa głowa pasuje do tułowia i rusza się z animacjami jednostki |
+| 13c. Projektant modeli | wybór części w oknie, podgląd 3D z animacją i zapis dowolnej liczby wariantów | złożony wariant wczytuje gra |
 
 24 grudnia 2026 właściciel zlecił dostosowanie GUI do wygodnego moddingu, zaczynając od największych bolączek (etap 10a).
 
 24 grudnia 2026 właściciel przesunął etapy 6a i 6b przed 5b.
 
 24 grudnia 2026 właściciel zlecił wymianę modeli z edytorami, wszystkie etapy od 11a do 11d naraz.
+
+25 grudnia 2026 właściciel rozdzielił projektanta na dwa: obiektów (etap 12) i modeli (etapy od 13a do 13c). Zatwierdził ich [makietę](https://claude.ai/artifact/Uuqb6z9LWrZZbGF2SBb1AZ) i zlecił najpierw etap 12. Etapy 13a do 13c czekają na polecenie. Dotychczasowy Projektant z etapu 5 nazywa się teraz Projektant efektów. Po obejrzeniu etapu 12 właściciel dodał do niego projekty: nowy od czystego pliku albo z istniejącego obiektu, każdy w swojej zakładce i z własną nazwą, oraz odkładanie do nich plików z widoku Zasoby. Potem dodał śledzenie odnośników klocka aż do końca, podmianę dalszych plików, folder projektu z lokalnymi kopiami i wskazywanie plików z dysku.
 
 Podgląd nie pokazuje jeszcze: mgły wojny, śladów za bohaterem i przezroczystości obiektów, które zasłaniają widok. To części rozgrywki, a nie wyglądu plików. Pola `ColorTexture` mgły badania nie opisują.
 

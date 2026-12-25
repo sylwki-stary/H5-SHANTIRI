@@ -27,6 +27,8 @@
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="Padding" Value="12,5" />
     <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <!-- Styl WPF szuka tej wartości w liście, a pozycja właśnie z niej wyjęta już jej nie znajduje i zgłasza błąd. -->
+    <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="FocusVisualStyle" Value="{DynamicResource FocusFrameInside}" />
     <Setter Property="Template">
       <Setter.Value>
@@ -143,12 +145,14 @@
     <!-- Drzewo tworzy tylko rozwinięte gałęzie. Bez wirtualizacji przewija się płynnie i da się w nim pokazać dowolny folder. -->
     <Setter Property="VirtualizingPanel.IsVirtualizing" Value="False" />
     <Setter Property="ScrollViewer.CanContentScroll" Value="False" />
+    <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Auto" />
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="TreeView">
           <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
                   BorderThickness="{TemplateBinding BorderThickness}">
             <ScrollViewer Focusable="False" Padding="{TemplateBinding Padding}"
+                          HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}"
                           CanContentScroll="{TemplateBinding ScrollViewer.CanContentScroll}">
               <ItemsPresenter />
             </ScrollViewer>
@@ -161,6 +165,9 @@
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="Foreground" Value="{DynamicResource PrimaryText}" />
     <Setter Property="Padding" Value="4,4" />
+    <!-- Tak samo jak na liście: styl WPF szuka tych wartości w drzewie, z którego pozycję już wyjęto. -->
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="FocusVisualStyle" Value="{DynamicResource FocusFrameInside}" />
     <Setter Property="Template">
       <Setter.Value>

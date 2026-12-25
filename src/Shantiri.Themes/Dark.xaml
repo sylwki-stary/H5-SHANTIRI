@@ -22,6 +22,9 @@
   <SolidColorBrush x:Key="SuccessText" Color="#8CCB9B" />
   <SolidColorBrush x:Key="WarningText" Color="#E8BC6E" />
   <SolidColorBrush x:Key="ErrorText" Color="#F29488" />
+  <SolidColorBrush x:Key="TileBlocked" Color="#D9705F" />
+  <SolidColorBrush x:Key="TileEntry" Color="#6CBF7F" />
+  <SolidColorBrush x:Key="TileHole" Color="#7A7F88" />
 
   <!-- Kolor systemowy, którego WPF używa w rogu między paskami przewijania. -->
   <SolidColorBrush x:Key="{x:Static SystemColors.ControlBrushKey}" Color="#1E1F22" />

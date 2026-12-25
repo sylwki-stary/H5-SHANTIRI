@@ -241,6 +241,13 @@ public sealed class CoreSessionTests : IDisposable
         public SceneObjectFacts ReadSceneObject(SceneObject source) => throw new NotSupportedException();
         public ResourceFile? FindTexture(ResourceObject source) => null;
         public ModSummary SaveMod(string path, ResourceFile file, IReadOnlyList<ClipEffect> effects) => throw new NotSupportedException();
+        public IReadOnlyList<FileLink> ReadLinks(ResourceFile file) => throw new NotSupportedException();
+        public byte[] ReplaceLink(ResourceFile file, string place, ResourceFile? target, string type) => throw new NotSupportedException();
+        public IResourceLibrary WithFiles(IReadOnlyDictionary<string, byte[]> files) => throw new NotSupportedException();
+        public ImportedFile ImportFile(string path, string type, ResourceFile? old, Func<byte[], TextureImage>? decode) => throw new NotSupportedException();
+        public ResourceVersion? FindOriginal(ResourceFile file) => null;
+        public MapObjectFiles CreateMapObject(MapObjectDesign design) => throw new NotSupportedException();
+        public MapObjectFiles SaveMapObject(string path, MapObjectDesign design) => throw new NotSupportedException();
         public Func<IResourceLibrary>? CreateLinks { get; init; }
         public IResourceLibrary WithLinks(CancellationToken cancellation) => CreateLinks?.Invoke() ?? this;
         public bool HasLinks => false;

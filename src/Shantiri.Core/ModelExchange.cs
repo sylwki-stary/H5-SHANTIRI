@@ -36,13 +36,18 @@ public interface IModelExchange
     /// <exception cref="InvalidDataException">Obiekt nie ma modelu, który da się wymieniać.</exception>
     IReadOnlyList<string>? FindLosses(IResourceLibrary library, ResourceFile file, Func<string, bool> isNew);
 
-    /// <summary>Czy mod ma zapisany model tego obiektu.</summary>
-    bool HasSaved(ResourceFile file, string modPath);
+    /// <summary>Mody z SHANTIRI, w których model z edytora zmienia pliki tego obiektu. Szuka we wszystkich, także gdy zapisano go z innego obiektu.</summary>
+    /// <returns>Ścieżki modów na dysku.</returns>
+    IReadOnlyList<string> FindSaved(IResourceLibrary library, ResourceFile file);
 
-    /// <summary>Usuwa z moda model tego obiektu. Inne zmiany z moda zostają.</summary>
-    /// <returns>Pliki, które zniknęły z moda albo wróciły do wcześniejszej postaci.</returns>
-    IReadOnlyList<string> Restore(IResourceLibrary library, ResourceFile file, string modPath);
+    /// <summary>Usuwa z modów to, co modele z edytora zmieniły w plikach tego obiektu, więc gra znów czyta oryginalne pliki. Inne zmiany zostają.</summary>
+    RestoreSummary Restore(IResourceLibrary library, ResourceFile file);
 }
+
+/// <param name="Files">Pliki, które zniknęły z modów albo wróciły do wcześniejszej postaci.</param>
+/// <param name="Mods">Zmienione mody.</param>
+/// <param name="Others">Mody i mapy, które nadal zmieniają pliki tego obiektu, a nie zrobił tego model z edytora.</param>
+public sealed record RestoreSummary(IReadOnlyList<string> Files, IReadOnlyList<string> Mods, IReadOnlyList<string> Others);
 
 /// <param name="Path">Zapisany plik .glb.</param>
 /// <param name="Notes">Czego edytor nie pokaże tak, jak gra.</param>
@@ -65,7 +70,7 @@ public sealed record ModelImport(ResourceFile File, IResourceLibrary Library, IR
     /// <summary>Pliki modelu sprzed zmian. Z nich powstaje kopia dla jednego obiektu.</summary>
     public required IReadOnlyDictionary<string, byte[]> OriginalFiles { get; init; }
 
-    /// <summary>Spis z modelem sprzed zmian. Różni się od gry, gdy zmiany są już w modzie.</summary>
+    /// <summary>Spis z oryginalnym modelem, czyli bez niczego, co zapisały w modach modele z edytora.</summary>
     public required IResourceLibrary Original { get; init; }
 
     /// <summary>Gra już ma wszystkie te zmiany.</summary>

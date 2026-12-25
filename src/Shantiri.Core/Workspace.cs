@@ -26,6 +26,9 @@ public sealed record Workspace
     public IReadOnlyDictionary<string, double> Sizes { get; init; } = new Dictionary<string, double>();
     public BrowserState Browser { get; init; } = new();
 
+    /// <summary>Pliki z edytora, z których użytkownik się wycofał, i data ich zapisu. Podgląd pokazuje wtedy oryginał, dopóki plik się nie zmieni.</summary>
+    public IReadOnlyDictionary<string, DateTime> SetAside { get; init; } = new Dictionary<string, DateTime>();
+
     /// <summary>Otwiera kartę albo przechodzi do już otwartej. Gdy kart jest za dużo, zamyka najdawniej oglądaną.</summary>
     public Workspace Open(string path)
     {
