@@ -1,5 +1,6 @@
 using System.Numerics;
 using Shantiri.Assets.Content;
+using Shantiri.Assets.Exchange;
 using Shantiri.Assets.Files;
 using Shantiri.Core;
 using Xunit;
@@ -220,6 +221,41 @@ public sealed class EffectTests : IDisposable
         Assert.Equal(["Nie odczytano modelu efektu: brak.xdb."], problems);
         Assert.Equal([(new EffectTiming(1, 2, 0, 3), 1f), (new(1, 0, 0, 0), 4f)], effect!.Models.Select(model => (model.Timing, model.Place.Scale)));
         Assert.Same(effect.Models[0].Model, effect.Models[1].Model);
+    }
+
+    [Fact]
+    public void Object_without_an_animation_set_plays_the_motion_deep_in_its_effect()
+    {
+        using var game = new ExchangeFixture();
+        const string id = "00000000-0000-0000-0000-000000000009", sign = "Map/Flag.(AdvMapStaticShared).xdb";
+        var strange = ExchangeFixture.CreateClip("strange", 2);
+        game.Game.AddLoose($"bin/Animations/{id}", GrannyWriter.WriteClip(null, strange with { Tracks = [strange.Tracks[0] with { Bone = "Tail" }] }, "Root"));
+        game.AddText("Units/Anims/strange.xdb", $"<BasicSkelAnim><uid>{id}</uid></BasicSkelAnim>");
+        game.AddText("Units/Flag.(Effect).xdb", $"""
+            <Effect><Models><Item href="#n:inline(ModelInstance)" id="a"><ModelInstance>
+              <Model href="/{ExchangeFixture.Model}#xpointer(/Model)"/><SkelAnim href="/Units/Anims/move.xdb#xpointer(/BasicSkelAnim)"/>
+            </ModelInstance></Item></Models></Effect>
+            """);
+        game.AddText(sign, "<AdvMapStaticShared><Model/><AnimSet/><Effect href=\"/Units/Flag.(Effect).xdb#xpointer(/Effect)\"/></AdvMapStaticShared>");
+        var library = game.Load();
+        var design = MapObjectDesign.Open(library, library.GetFile(sign)!) with { Name = "Chorągiew" };
+
+        Assert.Equal(("move", 0), Play(library, design));
+
+        // Podmiana ruchu w głębi efektu zmienia to, co gra obiekt.
+        var place = Assert.Single(MapObjectMotion.Read(library, design)).Node;
+        (design, var view) = design.SetLink(library, library, place, library.GetFile("Units/Anims/strange.xdb")).Attach(library);
+
+        Assert.Equal(("strange", 1), Play(view, design));
+
+        static (string Clip, int Problems) Play(IResourceLibrary library, MapObjectDesign design)
+        {
+            var look = design.ReadLook(library);
+            Assert.True(Assert.Single(look.Motions).Plays);
+            Assert.DoesNotContain(design.FindProblems(look), problem => problem.Text.Contains("ruch"));
+            var content = library.ReadAnimation(Assert.Single(look.Animations));
+            return (Assert.Single(content.Effect!.Models).Clip!.Name, content.Problems.Count(problem => problem.Contains("nie porusza żadnej kości")));
+        }
     }
 
     [Theory]

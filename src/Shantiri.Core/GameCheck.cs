@@ -164,7 +164,7 @@ public sealed class GameCheck(IResourceLibrary library, IModelRenderer? renderer
             Describe(file, where, problem);
         if (model is null || animator is null)
             return;
-        foreach (var problem in content.FindMismatch(model))
+        foreach (var problem in content.FindMismatch(model, animation))
             Add(GameCheckKind.Note, file, problem, where);
 
         var duration = content.Clip.Duration;

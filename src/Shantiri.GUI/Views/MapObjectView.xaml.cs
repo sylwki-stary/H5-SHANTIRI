@@ -225,6 +225,8 @@ public partial class MapObjectView : UserControl, IResourceView, IPlaceView, ISt
 
     private void Fit(object sender, RoutedEventArgs e) => Model.Fit();
 
+    private void ShowMotion(object sender, RoutedEventArgs e) => Model.ShowMotion((MotionRow)((FrameworkElement)sender).DataContext);
+
     private void RemoveBlock(object sender, RoutedEventArgs e) => Model.RemoveBlock();
 
     private void ReadFolder(object? sender, EventArgs e)

@@ -188,6 +188,8 @@ internal sealed class ResourceLibrary : IResourceLibrary
 
     public ImportedFile ImportFile(string path, string type, ResourceFile? old, Func<byte[], TextureImage>? decode) => new FileImporter(this).Import(path, type, old, decode);
 
+    public ImportedFile CreateAnimationSet(ResourceFile clip, IReadOnlyList<string> names) => new FileImporter(this).CreateAnimationSet(clip, names);
+
     private XdbText OpenText(ResourceFile file) => new(file, Read(file, bytes => bytes));
 
     /// <summary>Ten sam spis, który zgłasza każdy otwarty plik.</summary>

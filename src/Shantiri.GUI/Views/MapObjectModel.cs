@@ -24,10 +24,11 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
     private Work? _work;
     private PartRow? _part;
     private MapObjectLook? _look;
+    private IReadOnlyList<MapObjectMotion> _motions = [];
     private string? _id, _typedName;
     private (IResourceLibrary Library, string Type, IReadOnlyList<MapObjectExample> Objects)? _examples;
     private int _opening, _reading, _writing, _branching, _scanning;
-    private bool _isSaving, _isBlocked;
+    private bool _isSaving, _isBlocked, _isFilling;
     private (string Place, ResourceFile? File)? _picked;
     private readonly FolderQueue _folders;
     private PosedModel? _ground;
@@ -204,7 +205,7 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
     /// <summary>Null także wtedy, gdy lista jest pusta. Klocek wraca, gdy znowu na niej jest.</summary>
     public PartRow? SelectedPart
     {
-        get => _part is { } part && Parts.Contains(part) ? part : null;
+        get => !_isFilling && _part is { } part && Parts.Contains(part) ? part : null;
         set
         {
             if (value is null || value == _part)
@@ -243,6 +244,17 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
 
     /// <summary>Plik jest w grze, więc da się go pokazać w zasobach.</summary>
     public bool CanShow => SelectedFile is { } file && _library?.GetFile(file.Path) is not null;
+
+    /// <summary>Ruchy, które leżą głębiej niż w zestawie animacji. Widać je przy klocku Animacje.</summary>
+    public IReadOnlyList<MotionRow> Motions => SelectedPart?.Slot == MapObjectSlot.Animations ? [.. _motions.Where(motion => motion.IsDeep).Select(motion => new MotionRow(motion))] : [];
+    public bool HasMotions => Motions.Count > 0;
+
+    /// <summary>Przechodzi do miejsca, w którym jest ten ruch, żeby można było go podmienić.</summary>
+    public void ShowMotion(MotionRow row)
+    {
+        SelectedPart = Parts.First(part => part.Slot == row.Motion.Node.Slot);
+        Branch.Select(row.Motion.Node, DescribeFiles());
+    }
 
     public bool PicksAsset => IsReady && SelectedPart is { Slot: not null };
     public bool PicksTiles => IsReady && SelectedPart is { Kind: PartKind.Tiles };
@@ -608,7 +620,7 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
         Branch.SelectRoot();
         Branch.Clear();
         (_library, _id, _typedName, _work, _look, IsReady, Properties) = (_session.Library, id, null, null, null, false, []);
-        (_view, _viewFiles, _picked, BranchNote) = (null, null, null, "");
+        (_view, _viewFiles, _picked, BranchNote, _motions) = (null, null, null, "", []);
         Player.Show(_library, null, [], null);
         Start.Show();
         ShowShelf();
@@ -763,8 +775,10 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
     /// <summary>Dopasowuje animacje i grunt do modelu.</summary>
     public void Fit()
     {
-        if (Design is { } design)
-            Change(design.Fit(_look?.Use));
+        if (Design is not { } design || _view is not { } view || _library is not { } library)
+            return;
+        var fitted = design.Fit(_look?.Use);
+        Change(_look?.Spare is { } spare && _look.Mismatch.Length == 0 ? fitted.UseMotion(view, library, spare.Clip) : fitted);
     }
 
     public void TakeTiles()
@@ -802,6 +816,8 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
         if (!IsReady || _work is not { } work || design == work.Design)
             return;
         var isSameLook = ReferenceEquals(design.Files, work.Design.Files) && MapObjectSlot.For(design.Type).All(slot => ReferenceEquals(design.Current.Find(slot.Field), work.Design.Current.Find(slot.Field)));
+        // Po zmianie zestawu gra to, co będzie widać na mapie, a nie to, co było wybrane z poprzedniego.
+        var isSameSet = ReferenceEquals(design.Current.Find(MapObjectSlot.Animations.Field), work.Design.Current.Find(MapObjectSlot.Animations.Field));
         work.Change(design, edit);
         Attach();
         SaveLater();
@@ -810,25 +826,39 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
         if (isSameLook)
             return;
         ReadBranch();
-        ReadLook();
+        ReadLook(keepsAnimation: isSameSet);
     }
 
     private void ShowDesign()
     {
-        Parts = Design is not { } design ? [] :
-        [
-            .. MapObjectSlot.For(design.Type).Select(slot => new PartRow(slot, design)),
-            new(PartKind.Tiles, "Pola na mapie", "IconTiles", $"zajęte: {design.Blocked.Except(design.Entries).Count()}, wejścia: {design.Entries.Count}"),
-            new(PartKind.Properties, "Właściwości", "IconSettings", DescribeProperties(design)),
-            new(PartKind.Texts, "Nazwa i opis", "IconText", design.Name.Trim() is { Length: > 0 } name ? name : "brak nazwy"),
-        ];
-        SelectedPart = Parts.FirstOrDefault(part => part.IsSame(_part)) ?? Parts.FirstOrDefault(); // Zmienia się na przykład opis klocka.
+        ShowParts();
         foreach (var editor in Properties)
             editor.Show(Design?.Current.Find(editor.FieldName));
         ShowAssets();
         ShowTiles();
         ShowSource();
         ShowProblems();
+    }
+
+    private void ShowParts()
+    {
+        IReadOnlyList<PartRow> parts = Design is not { } design ? [] :
+        [
+            .. MapObjectSlot.For(design.Type).Select(slot => new PartRow(slot, design, _motions)),
+            new(PartKind.Tiles, "Pola na mapie", "IconTiles", $"zajęte: {design.Blocked.Except(design.Entries).Count()}, wejścia: {design.Entries.Count}"),
+            new(PartKind.Properties, "Właściwości", "IconSettings", DescribeProperties(design)),
+            new(PartKind.Texts, "Nazwa i opis", "IconText", design.Name.Trim() is { Length: > 0 } name ? name : "brak nazwy"),
+        ];
+        if (!parts.SequenceEqual(Parts))
+        {
+            // Lista gubi na stałe zaznaczenie, które dostała, zanim ma jego pozycję. Dlatego najpierw je oddaje, a dostaje na końcu.
+            _isFilling = true;
+            PropertyChanged?.Invoke(this, new(nameof(SelectedPart)));
+            Parts = parts;
+            PropertyChanged?.Invoke(this, new(nameof(Parts)));
+            _isFilling = false;
+        }
+        SelectedPart = Parts.FirstOrDefault(part => part.IsSame(_part)) ?? Parts.FirstOrDefault(); // Zmienia się na przykład opis klocka.
     }
 
     /// <summary>Na kafelku widać tylko to pole, od którego zależy działanie.</summary>
@@ -842,8 +872,6 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
         // Pusta nazwa to początek pracy, a nie błąd programu, więc na liście komunikatów są tylko ostrzeżenia.
         _session.Messages.Report("mapobject", [.. Problems.Where(problem => !problem.IsBlocking).Select(problem =>
             new Message(MessageSeverity.Warning, $"Projektant obiektów, {Title}: {problem.Text}", ViewIds.MapObject))]);
-        // Najpierw pozycje, a potem zaznaczenie. Lista gubi na stałe zaznaczenie, które dostała przed swoją pozycją.
-        PropertyChanged?.Invoke(this, new(nameof(Parts)));
         PropertyChanged?.Invoke(this, new(null));
     }
 
@@ -933,7 +961,8 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
         var look = await Task.Run(() => design.ReadLook(library, isOwned));
         if (reading != _reading || !IsReady)
             return; // W tym czasie obiekt znowu się zmienił.
-        var idle = MapObjectDesign.FindIdle(look.Animations, isFree: CanBeOwned && !isOwned) ?? look.Animations.FirstOrDefault();
+        var idle = MapObjectDesign.FindIdle(look.Animations, isFree: CanBeOwned && !isOwned)
+            ?? look.Animations.FirstOrDefault(animation => look.Spare is { } spare && animation.Field.Link?.File == spare.Clip) ?? look.Animations.FirstOrDefault();
         var wanted = keepsAnimation && Player.Selected is { Animation: not null } played && look.Animations.Any(animation => (animation.Name, animation.Source) == (played.Name, played.Source))
             ? played : idle is null ? null : new(idle);
         // Poza należy do modelu, więc podgląd oddaje starą, zanim dostanie nowy model.
@@ -945,6 +974,8 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new(nameof(Subject)));
         PropertyChanged?.Invoke(this, new(nameof(Model)));
         Player.Show(library, look.Model, look.Animations, wanted);
+        _motions = look.Motions;
+        ShowParts(); // Kafelek animacji mówi też o ruchu z innych klocków.
         ShowProblems();
     }
 
@@ -1006,7 +1037,7 @@ internal enum PartKind
 /// <summary>Kafelek z klockiem obiektu.</summary>
 internal sealed record PartRow(PartKind Kind, string Title, string Icon, string Value)
 {
-    public PartRow(MapObjectSlot slot, MapObjectDesign design) : this(PartKind.Block, slot.Title, slot.Type switch
+    public PartRow(MapObjectSlot slot, MapObjectDesign design, IReadOnlyList<MapObjectMotion> motions) : this(PartKind.Block, slot.Title, slot.Type switch
     {
         "Model" => "IconModel",
         "AnimSet" => "IconAnimation",
@@ -1018,7 +1049,7 @@ internal sealed record PartRow(PartKind Kind, string Title, string Icon, string 
         { Link: { File: { } file } } => file.ShortName,
         { Link: { } link } => $"brak pliku {link.Path}",
         { Object: not null } => "zapisany w pliku",
-        _ => "brak",
+        _ => slot == MapObjectSlot.Animations && motions.FirstOrDefault(motion => motion.Plays && motion.Node.Slot != slot) is { } motion ? $"w efekcie: {motion.Name}" : "brak",
     }) => (Slot, About, IsMissing) = (slot, slot.About, design.Current.Find(slot.Field)?.Link is { IsMissing: true });
 
     public MapObjectSlot? Slot { get; }
@@ -1029,6 +1060,16 @@ internal sealed record PartRow(PartKind Kind, string Title, string Icon, string 
 
     /// <summary>Tekst dla czytników ekranu.</summary>
     public override string ToString() => $"{Title}: {Value}";
+}
+
+/// <summary>Ruch z głębi obiektu.</summary>
+internal sealed record MotionRow(MapObjectMotion Motion)
+{
+    public string Name => Motion.Name;
+    public string Info => $"{Motion.Place}. {(Motion.Plays ? "Gra na mapie." : $"Nie gra: {Motion.Obstacle}.")}";
+
+    /// <summary>Tekst dla czytników ekranu.</summary>
+    public override string ToString() => $"{Name}. {Info}";
 }
 
 /// <summary>Pole planszy.</summary>

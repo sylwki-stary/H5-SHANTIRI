@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text;
 using Shantiri.Assets.Content;
 using Shantiri.Assets.Database;
 using Shantiri.Assets.Files;
@@ -31,6 +32,16 @@ internal sealed class FileImporter(ResourceLibrary library)
             _ when type == "Texture" => ImportTexture(folder, stem, content, old, decode),
             _ => throw new InvalidDataException($"Tu pasuje tylko plik XDB z obiektem typu {type}{(type == "Sound" ? " albo nagranie WAV lub OGG" : "")}.{(type == "Model" ? " Model z edytora grafiki (.glb) wczytuje widok Obiekt w zakładce „Wymiana”." : "")}"),
         };
+        return new(target, _files, _notes);
+    }
+
+    // H5-Render: docs/engine/05-ndb-classes.md (SAnimSet, VA 009B2440)
+    public ImportedFile CreateAnimationSet(ResourceFile clip, IReadOnlyList<string> names)
+    {
+        var name = ModelEdits.Clean(clip.ShortName);
+        var target = $"{FindFolder(name)}/{name}.(AnimSet).xdb";
+        var items = names.Select(kind => $"\t\t<Item>\r\n\t\t\t<Kind>{kind}</Kind>\r\n\t\t\t<Anim href=\"/{clip.Path}#xpointer(/BasicSkelAnim)\"/>\r\n\t\t</Item>\r\n");
+        _files[target] = Encoding.UTF8.GetBytes($"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n<AnimSet>\r\n\t<animations>\r\n{string.Concat(items)}\t</animations>\r\n</AnimSet>\r\n");
         return new(target, _files, _notes);
     }
 

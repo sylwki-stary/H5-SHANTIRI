@@ -39,7 +39,7 @@ internal sealed class AnimationPlayer : INotifyPropertyChanged
     private long _lastTick;
     private bool _isTicking;
     private int _load;
-    private bool _keepsPlace;
+    private bool _keepsPlace, _isFilling;
     private ISoundVoice? _voice;
 
     public AnimationPlayer(CoreSession session)
@@ -72,7 +72,7 @@ internal sealed class AnimationPlayer : INotifyPropertyChanged
 
     public AnimationChoice? Selected
     {
-        get;
+        get => _isFilling ? null : field;
         set
         {
             // Przy wymianie listy pole wyboru zgłasza na chwilę brak wyboru.
@@ -199,18 +199,22 @@ internal sealed class AnimationPlayer : INotifyPropertyChanged
         _keepsPlace = isSame && _content is not null && wanted is not null && Selected is { } shown && (shown.Name, shown.Source) == (wanted.Name, wanted.Source);
         (_library, _model) = (library, model);
         Scene.Show(library, model?.Scene);
+        // Pole wyboru gubi na stałe zaznaczenie, które dostało, zanim ma jego pozycję. Dlatego najpierw je oddaje, a dostaje na końcu.
+        _isFilling = true;
+        PropertyChanged?.Invoke(this, new(nameof(Selected)));
         Choices = animations.Count == 0 ? [] : 
         [
             .. model is { Parts.Count: 0 } ? [] : (AnimationChoice[])[None], // Efekt otwarty osobno poza swoim przebiegiem nie ma czego pokazać.
             .. animations.Select(animation => new AnimationChoice(animation)),
         ];
+        PropertyChanged?.Invoke(this, new(nameof(Choices)));
+        _isFilling = false;
         EmptyText = model is null ? "" : library is { HasLinks: false }
             ? "Nie znaleziono animacji tego obiektu. Gdy skończy się odczyt powiązań, program poszuka ich też w postaciach i efektach, które używają tego modelu."
             : "Nie znaleziono animacji tego obiektu ani postaci lub efektu, które go poruszają.";
         Selected = Choices.FirstOrDefault(choice => wanted is not null && (choice.Name, choice.Source) == (wanted.Name, wanted.Source)) ?? Choices.FirstOrDefault() ?? None;
         Load(Selected);
         _keepsPlace = false;
-        // Pole wyboru, które dostało nową listę, zgubiło zaznaczenie.
         PropertyChanged?.Invoke(this, new(nameof(Selected)));
     }
 
@@ -285,7 +289,7 @@ internal sealed class AnimationPlayer : INotifyPropertyChanged
                     + string.Join(", ", content.Clip.Markers.Select(marker => $"{marker.Text} {marker.Time:0.00} s"))],
                 .. content.Sound is not { } sound ? [] : (string[])[$"Dźwięk: {sound.Content.Duration:0.00} s{(sound.IsLooped ? ", w pętli" : "")}"],
             ]);
-            problem = string.Join('\n', content.Problems.Concat(content.FindMismatch(model)));
+            problem = string.Join('\n', content.Problems.Concat(content.FindMismatch(model, animation)));
         }
         Problem = problem;
         ShowTime();

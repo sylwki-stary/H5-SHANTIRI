@@ -41,6 +41,17 @@ internal sealed class BranchTree : INotifyPropertyChanged
     /// <summary>Przechodzi do klocka, bez względu na to, co było zaznaczone przedtem.</summary>
     public void SelectRoot() => _selected = null;
 
+    /// <summary>Zaznacza miejsce i rozwija drogę do niego. Gałąź, której jeszcze nie ma, otworzy się od razu na nim.</summary>
+    public void Select(BranchNode place, Func<BranchNode, string> describe)
+    {
+        _selected = place.Id;
+        for (var node = place.Parent; node is not null; node = node.Parent)
+            _expanded[node.Id] = true;
+        if (Root is not null)
+            Show(Root, describe);
+        Moved?.Invoke();
+    }
+
     /// <param name="describe">Skąd jest plik.</param>
     public void Show(BranchNode? root, Func<BranchNode, string> describe)
     {

@@ -118,13 +118,13 @@ public sealed class ModelViewport : FrameworkElement
     private void ShowModel()
     {
         UpdateTicking();
-        if (Model is not null && Subject is not null && Subject == _shownSubject)
+        // Bez modelu kamera czeka. Po zapisie ten sam obiekt znika na chwilę i wraca, a widok ma zostać.
+        if (Model is null || Subject is not null && Subject == _shownSubject)
         {
             Redraw();
             return;
         }
-        if (Model is not null)
-            _shownSubject = Subject;
+        _shownSubject = Subject;
         ResetCamera();
         SetCurrentValue(FollowsCameraProperty, true);
     }
