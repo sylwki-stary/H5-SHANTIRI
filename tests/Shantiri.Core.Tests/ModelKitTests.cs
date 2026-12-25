@@ -111,6 +111,29 @@ public sealed class ModelKitTests : IDisposable
     }
 
     [Fact]
+    public void Random_look_leaves_what_is_locked()
+    {
+        var kit = (Kit with { Look = new KitLook().Choose("head", KitLook.None).Toggle("b") }).ToggleLock("head", null).ToggleLock(null, KitGroup.Other);
+        Assert.True(kit.IsLocked("head", null) && kit.IsLocked(null, KitGroup.Other) && !kit.IsLocked("torso", null));
+
+        KitLook[] looks = [.. Enumerable.Range(0, 20).Select(seed => kit.Shuffle(new(seed)))];
+        Assert.All(looks, look => Assert.Equal((KitLook.None, "b"), (look.Choices["head"], Assert.Single(look.Additions))));
+        Assert.Equal(2, looks.Select(look => look.Choices.GetValueOrDefault("mesh-1")).Distinct().Count());
+        Assert.False(kit.ToggleLock("head", null).IsLocked("head", null));
+    }
+
+    [Theory]
+    [InlineData("#1c5674")]
+    [InlineData("#701f1a")]
+    [InlineData("#33502a")]
+    [InlineData("#808080")]
+    public void Color_comes_back_from_hue_saturation_and_value(string color)
+    {
+        var (hue, saturation, value) = KitDye.ToHsv(KitDye.Parse(color));
+        Assert.Equal(color, KitDye.Format(KitDye.FromHsv(hue, saturation, value)));
+    }
+
+    [Fact]
     public void Every_kit_has_its_own_folder()
     {
         var store = new ModelKitStore(_folder.Path);
@@ -133,11 +156,14 @@ public sealed class ModelKitTests : IDisposable
     {
         var store = new ModelKitStore(_folder.Path);
         var kit = store.AddPart(store.Add(Kit), "Kaptur", "head", 7, [1, 2, 3], out var part);
-        store.Save(kit);
+        var changed = part with { Motion = new(KitMotionKind.Bone, "Head"), IsMirrored = true, HidesBody = true, Group = KitGroup.Head, Dyes = [new("#14506e", "#701f1a")] };
+        store.Save(kit.WithPart(changed));
 
         Assert.Equal(("Kaptur 2", "head", "Kaptur 2.glb", 7), (part.Name, part.Slot, part.File, part.Triangles));
         Assert.Equal([1, 2, 3], File.ReadAllBytes(Path.Combine(store.GetFolder(kit), part.File)));
-        Assert.Equal(part, Assert.Single(store.Load(out _)).FindPart(part.Id));
+        var loaded = Assert.Single(store.Load(out _)).FindPart(part.Id)!;
+        Assert.Equal(changed.Dyes, loaded.Dyes);
+        Assert.Equal(changed, loaded with { Dyes = changed.Dyes });
         // Ten sam plik drugi raz już jest, ale na innym miejscu to inna część.
         Assert.Equal(part, store.FindSame(kit, "head", [1, 2, 3]));
         Assert.Null(store.FindSame(kit, null, [1, 2, 3]));

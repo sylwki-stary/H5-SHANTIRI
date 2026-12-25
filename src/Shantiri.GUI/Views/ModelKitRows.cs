@@ -20,6 +20,10 @@ internal sealed record SlotRow(string Section, string? Id, string? Group, string
     /// <summary>W tym miejscu model nie ma nic.</summary>
     public bool IsEmpty { get; init; }
 
+    /// <summary>Losowanie tego nie zmienia.</summary>
+    public bool IsLocked { get; init; }
+    public bool CanLock { get; init; }
+
     /// <summary>Tekst dla czytników ekranu.</summary>
     public override string ToString() => $"{Name}: {Current}";
 }
@@ -49,6 +53,29 @@ internal sealed record SlotChoice(string? Id, string Name)
 internal sealed record MotionBone(string Id, string Name)
 {
     public override string ToString() => Name;
+}
+
+/// <summary>Kolor części do zmiany.</summary>
+/// <param name="Source">Kolor z pliku części.</param>
+/// <param name="Target">Kolor, który część ma teraz.</param>
+internal sealed record ColorRow(string Source, string Target, string Share)
+{
+    public string SourceShown => SampleRow.Light(Source);
+    public string TargetShown => SampleRow.Light(Target);
+    public bool IsChanged => Source != Target;
+    public override string ToString() => $"Kolor, {Share} części{(IsChanged ? ", zmieniony" : "")}";
+}
+
+/// <summary>Gotowy kolor.</summary>
+internal sealed record SampleRow(string Name, string Color)
+{
+    // Tyle mniej więcej rozjaśnia teksturę światło w grze, więc próbka wygląda jak na modelu.
+    private const float GameLight = 1.4f;
+
+    public string Shown => Light(Color);
+    public override string ToString() => Name;
+
+    public static string Light(string color) => KitDye.Format(KitDye.Parse(color) * GameLight);
 }
 
 internal enum CheckState

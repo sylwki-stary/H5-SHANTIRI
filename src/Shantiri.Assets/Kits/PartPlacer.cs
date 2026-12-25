@@ -5,7 +5,11 @@ using Shantiri.Core;
 namespace Shantiri.Assets.Kits;
 
 /// <param name="Center">Środek, wokół którego część się obraca, już po przesunięciu.</param>
-internal sealed record PlacedPart(ReadyPart Part, Vector3 Center);
+internal sealed record PlacedPart(ReadyPart Part, Vector3 Center)
+{
+    /// <summary>Trójkąty ciała, których pod częścią nie ma.</summary>
+    public IReadOnlySet<int> Hidden { get; init; } = new HashSet<int>();
+}
 
 /// <summary>
 /// Ustawia własną część na modelu według <see cref="KitPlace"/>. To pomoc edytora, a nie zachowanie gry: gra dostaje gotową siatkę.

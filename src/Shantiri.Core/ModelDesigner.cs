@@ -37,6 +37,9 @@ public interface IModelWorkshop
     /// <summary>Znacznik grupy z <see cref="KitGroup"/>, do której dodatek pasuje według kości i położenia.</summary>
     string GuessGroup(ModelKit kit, string part);
 
+    /// <summary>Główne kolory części z jej pliku, od największego. Puste, gdy część ma teksturę z gry, bo tej program nie zmienia.</summary>
+    IReadOnlyList<PartColor> FindColors(ModelKit kit, string part);
+
     /// <summary>Kość, która rusza częścią najmocniej, albo null, gdy część nie ma kości.</summary>
     string? FindBone(ModelKit kit, string part);
 

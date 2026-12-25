@@ -24,6 +24,12 @@ public sealed record KitPart(string Id, string Name, string? Slot, string File, 
     /// <summary>Część jest odbiciem swojego pliku na drugą stronę ciała.</summary>
     public bool IsMirrored { get; init; }
 
+    /// <summary>Pod dodatkiem nie ma w modelu trójkątów ciała, które on całkiem zasłania.</summary>
+    public bool HidesBody { get; init; }
+
+    /// <summary>Zmienione kolory.</summary>
+    public IReadOnlyList<KitDye> Dyes { get; init; } = [];
+
     /// <summary>Znacznik grupy dodatku z <see cref="KitGroup"/> albo null, gdy nikt go jeszcze nie ustalił.</summary>
     public string? Group { get; init; }
 }
@@ -90,6 +96,18 @@ public sealed record ModelKit(string Name, string Model)
 
     /// <summary>Wygląd, nad którym trwa praca.</summary>
     public KitLook Look { get; init; } = new();
+
+    /// <summary>Znaczniki miejsc i grup dodatków, których nie rusza losowanie. Grupy mają przed sobą <see cref="GroupLock"/>.</summary>
+    public IReadOnlyList<string> Locked { get; init; } = [];
+
+    private const string GroupLock = "dodatki:";
+
+    public bool IsLocked(string? slot, string? group) => Locked.Contains(slot ?? GroupLock + group);
+
+    public ModelKit ToggleLock(string? slot, string? group) => this with
+    {
+        Locked = IsLocked(slot, group) ? [.. Locked.Where(key => key != (slot ?? GroupLock + group))] : [.. Locked, slot ?? GroupLock + group],
+    };
 
     /// <summary>Własna część pasuje tylko do linii, dla których powstała, więc przy niej linie się nie zmieniają.</summary>
     [JsonIgnore]
@@ -168,16 +186,16 @@ public sealed record ModelKit(string Name, string Model)
             : this with { Slots = [.. Slots.Where(slot => slot.Id != id)], Cut = [.. Cut.Select(slot => slot > number ? (byte)(slot - 1) : slot)] };
     }
 
-    /// <summary>Losowy wygląd z części zestawu.</summary>
+    /// <summary>Losowy wygląd z części zestawu. To, co jest zablokowane, zostaje takie, jak w <see cref="Look"/>.</summary>
     public KitLook Shuffle(Random random)
     {
-        var look = new KitLook();
-        foreach (var slot in Slots)
+        var look = Look;
+        foreach (var slot in Slots.Where(slot => !IsLocked(slot.Id, null)))
         {
             string?[] parts = [null, .. Parts.Where(part => part.Slot == slot.Id).Select(part => part.Id)];
             look = look.Choose(slot.Id, parts[random.Next(parts.Length)]);
         }
-        return look with { Additions = [.. Parts.Where(part => part.IsAddition && random.Next(2) == 0).Select(part => part.Id)] };
+        return look with { Additions = [.. Parts.Where(part => part.IsAddition && (IsLocked(null, KitGroup.Find(part.Group).Id) ? Look.Additions.Contains(part.Id) : random.Next(2) == 0)).Select(part => part.Id)] };
     }
 
     /// <summary>Nazwa, której nie ma jeszcze żadna część.</summary>

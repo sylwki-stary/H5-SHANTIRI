@@ -17,6 +17,8 @@
           </Border>
           <Border DockPanel.Dock="Right" Width="12" Height="12" CornerRadius="3" VerticalAlignment="Center" Margin="8,0,0,0" views:ThemeColor.Key="{Binding Color}"
                   Visibility="{Binding DataContext.IsCut, RelativeSource={RelativeSource AncestorType=ListBox}, Converter={StaticResource ShowWhen}}" />
+          <ToggleButton x:Name="Lock" DockPanel.Dock="Right" Style="{DynamicResource IconToggle}" Tag="{DynamicResource IconUnlocked}" IsChecked="{Binding IsLocked, Mode=OneWay}" Click="ToggleLock" Margin="4,0,-4,0"
+                        Visibility="{Binding CanLock, Converter={StaticResource ShowWhen}}" ToolTip="Zablokowane zostaje bez zmian, gdy klikniesz „Losuj”" AutomationProperties.Name="{Binding Name, StringFormat=Blokada losowania: {0}}" />
           <TextBlock DockPanel.Dock="Right" Text="{Binding Count}" Style="{DynamicResource Secondary}" VerticalAlignment="Center" Margin="8,0,0,0" />
           <StackPanel VerticalAlignment="Center">
             <TextBlock Text="{Binding Name}" Style="{DynamicResource Caption}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
@@ -24,6 +26,9 @@
           </StackPanel>
         </DockPanel>
         <DataTemplate.Triggers>
+          <DataTrigger Binding="{Binding IsLocked}" Value="True">
+            <Setter TargetName="Lock" Property="Tag" Value="{DynamicResource IconLocked}" />
+          </DataTrigger>
           <DataTrigger Binding="{Binding IsEmpty}" Value="True">
             <Setter TargetName="Current" Property="Foreground" Value="{DynamicResource WarningText}" />
           </DataTrigger>
@@ -157,7 +162,7 @@
               <Button Content="Ponów" Click="Redo" IsEnabled="{Binding CanRedo}" Margin="8,0,0,0" />
             </StackPanel>
             <StackPanel Orientation="Horizontal" Visibility="{Binding IsCompose, Converter={StaticResource ShowWhen}}">
-              <Button Content="Losuj" Click="Shuffle" Margin="8,0,0,0" ToolTip="Składa losowy wygląd z części tego zestawu" />
+              <Button Content="Losuj" Click="Shuffle" Margin="8,0,0,0" ToolTip="Składa losowy wygląd z części tego zestawu. To, co ma zamkniętą kłódkę, zostaje." />
               <Button Content="Oryginał" Click="ShowOriginal" Margin="8,0,0,0" ToolTip="Wszystkie części z gry, bez dodatków" />
             </StackPanel>
           </StackPanel>
@@ -261,7 +266,15 @@
                         ToolTip="Dokłada taką samą część po drugiej stronie ciała, na przykład drugi naramiennik. Można ją potem ustawić osobno." />
                 <Button Content="Skopiuj" Click="CopyPart" Margin="0,0,0,8" ToolTip="Dokłada taką samą część z własnym położeniem, na przykład drugą sakiewkę." />
               </WrapPanel>
-              <TextBlock Text="Z czym się rusza" Style="{DynamicResource Strong}" Margin="0,8,0,6" />
+            </StackPanel>
+
+            <TabControl x:Name="PartTabs" SelectedIndex="{Binding PartTab}" Padding="0" Margin="-8,16,0,12" Visibility="{Binding HasPartTabs, Converter={StaticResource ShowWhen}}">
+              <TabItem Header="Kolory" />
+              <TabItem Header="Ruch" Visibility="{Binding HasAddition, Converter={StaticResource ShowWhen}}" />
+              <TabItem Header="Położenie" />
+            </TabControl>
+            <StackPanel Visibility="{Binding ShowsMotion, Converter={StaticResource ShowWhen}}">
+              <TextBlock Text="Z czym się rusza" Style="{DynamicResource Strong}" Margin="0,0,0,6" />
               <RadioButton Content="Jak w pliku" IsChecked="{Binding IsFromFile}" GroupName="Motion" Margin="0,0,0,4" />
               <RadioButton x:Name="BodyMotion" Content="Jak ciało pod spodem" IsChecked="{Binding IsFromBody}" GroupName="Motion" Margin="0,0,0,4" />
               <RadioButton x:Name="BoneMotion" Content="Z jedną kością" IsChecked="{Binding IsFromBone}" GroupName="Motion" Margin="0,0,0,4" />
@@ -273,10 +286,56 @@
               <Button x:Name="MoveToBoneButton" Content="Przenieś część do tej kości" Click="MoveToBone" HorizontalAlignment="Left" Margin="0,4,0,6" IsEnabled="{Binding CanSnug}"
                       Visibility="{Binding IsFromBone, Converter={StaticResource ShowWhen}}" ToolTip="Przesuwa część w nowe miejsce ciała i dosuwa ją do niego. Obrót i wielkość zostają." />
               <TextBlock Text="{Binding MotionHint}" Style="{DynamicResource Caption}" TextWrapping="Wrap" />
+              <CheckBox x:Name="HideBox" Content="Ukryj ciało pod spodem" IsChecked="{Binding HidesBody}" Margin="0,12,0,0"
+                        ToolTip="Usuwa z modelu te trójkąty ciała, które część całkiem zasłania. Ciało nie przebije jej wtedy w ruchu." />
             </StackPanel>
+            <StackPanel Visibility="{Binding HasColors, Converter={StaticResource ShowWhen}}">
+              <ListBox x:Name="ColorItems" ItemsSource="{Binding Colors}" SelectedItem="{Binding SelectedColor}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Kolory części">
+                <ListBox.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <WrapPanel />
+                  </ItemsPanelTemplate>
+                </ListBox.ItemsPanel>
+                <ListBox.ItemContainerStyle>
+                  <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                    <Setter Property="Padding" Value="6" />
+                  </Style>
+                </ListBox.ItemContainerStyle>
+                <ListBox.ItemTemplate>
+                  <DataTemplate>
+                    <StackPanel ToolTip="Z lewej kolor z pliku, a z prawej obecny">
+                      <StackPanel Orientation="Horizontal">
+                        <Border Width="22" Height="28" Background="{Binding SourceShown}" />
+                        <Border Width="22" Height="28" Background="{Binding TargetShown}" />
+                      </StackPanel>
+                      <TextBlock Text="{Binding Share}" Style="{DynamicResource Caption}" HorizontalAlignment="Center" Margin="0,2,0,0" />
+                    </StackPanel>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+              <TextBlock Text="Zmień zaznaczony na" Style="{DynamicResource Caption}" Margin="0,8,0,4" />
+              <ItemsControl x:Name="SampleItems" ItemsSource="{Binding Samples}" Focusable="False">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <WrapPanel />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Button Click="DyePart" Padding="2" MinHeight="0" Margin="0,0,4,4" ToolTip="{Binding Name}" AutomationProperties.Name="{Binding Name}">
+                      <Border Width="20" Height="20" Background="{Binding Shown}" />
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <ItemsControl x:Name="DyeItems" ItemsSource="{Binding DyeRows}" ItemTemplate="{StaticResource PlaceRow}" Focusable="False" Margin="0,4,0,0" />
+              <Button Content="Wróć do kolorów z pliku" Click="ResetDyes" IsEnabled="{Binding CanResetDyes}" HorizontalAlignment="Left" Margin="0,4,0,8" />
+              <TextBlock Text="Kolor jest wspólny dla wszystkich wariantów. Drugi kolor tej samej części zrobisz na kopii." Style="{DynamicResource Caption}" TextWrapping="Wrap" />
+            </StackPanel>
+            <TextBlock Text="{Binding ColorsHint}" Style="{StaticResource OptionalText}" />
 
-            <TextBlock Text="{Binding PlaceHint}" Style="{StaticResource OptionalText}" Margin="0,8,0,0" />
-            <StackPanel Visibility="{Binding CanPlace, Converter={StaticResource ShowWhen}}" Margin="0,16,0,0">
+            <TextBlock Text="{Binding PlaceHint}" Style="{StaticResource OptionalText}" />
+            <StackPanel Visibility="{Binding ShowsPlace, Converter={StaticResource ShowWhen}}">
               <WrapPanel>
                 <ToggleButton x:Name="PlaceToggle" Content="Dopasuj położenie" IsChecked="{Binding IsPlacing}" MinHeight="30" Margin="0,0,8,0"
                               ToolTip="Przesuń, obróć, powiększ albo dociśnij część do ciała. Plik części się nie zmieni." />

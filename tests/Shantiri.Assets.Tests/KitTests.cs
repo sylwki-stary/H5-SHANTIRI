@@ -323,6 +323,75 @@ public sealed class KitTests : IDisposable
     }
 
     [Fact]
+    public void New_color_keeps_the_shades_and_the_other_colors()
+    {
+        // Górna połowa tekstury jest niebieska, z ciemniejszym pasem, a dolna szara.
+        var image = Paint(32, 32, 20, 80, 110);
+        for (var pixel = 0; pixel < 32 * 32; pixel++)
+            if (pixel >= 16 * 32)
+                (image.Pixels[pixel * 4], image.Pixels[pixel * 4 + 1], image.Pixels[pixel * 4 + 2]) = (90, 90, 90);
+            else if (pixel < 4 * 32)
+                (image.Pixels[pixel * 4], image.Pixels[pixel * 4 + 1], image.Pixels[pixel * 4 + 2]) = (55, 40, 10);
+        var plate = CreateBox("Plate", 2, new(2, 0, 2.5f), new(0.2f, 0.4f, 0.6f), _ => [new(2, 1)]);
+        // Pierwszy trójkąt pokazuje całą niebieską połowę, a drugi całą szarą.
+        Vector2[] texture = [new(0, 0.2f), new(1, 0.2f), new(0.5f, 0.45f), new(0, 0.6f), new(1, 0.6f), new(0.5f, 0.9f)];
+        plate = plate with { Vertices = [.. plate.Indices.Take(6).Select((index, corner) => plate.Vertices[index] with { Texture = texture[corner] })], Indices = [0, 1, 2, 3, 4, 5] };
+        Save(plate, scene => scene with { Materials = [.. scene.Materials, new("Cloth2", Vector4.One, scene.Images.Count)], Images = [.. scene.Images, new("Cloth2", PngFile.Write(image))] });
+        AddPart(null, isPulled: false, out _);
+
+        var colors = _workshop.FindColors(_kit, "p1");
+        Assert.Equal(["#14506e", "#5a5a5a"], colors.Select(color => color.Color).Order());
+        _kit = _kit.WithPart(_kit.Parts[0] with { Dyes = [new("#14506e", "#701f1a")] }).WithCopy("p1", isMirrored: false, _workshop.Bones, out var copy);
+        _kit = _kit.WithPart(copy with { Dyes = [new("#14506e", "#33502a")] }) with { Look = _kit.Look.Toggle(copy.Id) };
+
+        var import = _workshop.Compose(_kit, _kit.Look);
+        var after = Read(import.Library, Model);
+        Assert.Equal(2, import.Files.Keys.Count(path => path.EndsWith(".dds", StringComparison.Ordinal)));
+        var (red, green) = (after.Parts[2].Material.Texture!.Levels[0], after.Parts[3].Material.Texture!.Levels[0]);
+        AssertColor(red, 10, "#701f1a");
+        AssertColor(red, 1, "#38100d");
+        AssertColor(red, 24, "#5a5a5a");
+        AssertColor(green, 10, "#33502a");
+
+        static void AssertColor(TextureImage image, int row, string expected)
+        {
+            var i = (row * image.Width + 8) * 4;
+            var (color, wanted) = (new Vector3(image.Pixels[i + 2], image.Pixels[i + 1], image.Pixels[i]), KitDye.Parse(expected) * 255);
+            Assert.True(Vector3.Distance(color, wanted) < 12, $"Jest {color}, a ma być {wanted}.");
+        }
+    }
+
+    [Fact]
+    public void Texture_from_the_game_keeps_its_color()
+    {
+        AddHat();
+        Assert.Empty(_workshop.FindColors(_kit, "p1"));
+        var before = _workshop.Compose(_kit, _kit.Look);
+        Assert.Equal(before.Files.Keys.Order(), _workshop.Compose(_kit.WithPart(_kit.Parts[0] with { Dyes = [new("#14506e", "#701f1a")] }), _kit.Look).Files.Keys.Order());
+    }
+
+    [Fact]
+    public void Body_disappears_only_where_the_part_covers_it()
+    {
+        // Rura od połowy nóg do połowy głowy. Tułów jest w niej cały, a nogi i głowa wystają.
+        Save(CreateColumn(0, [(0.5f, 1.1f), (4.5f, 1.1f)], _ => [new(2, 1)], 16));
+        AddPart(null, isPulled: false, out _);
+        var before = _workshop.Show(_kit, _kit.Look);
+        _kit = _kit.WithPart(_kit.Parts[0] with { HidesBody = true });
+        var after = _workshop.Show(_kit, _kit.Look);
+
+        Assert.InRange(Count(after, "Tułów"), 0, Count(before, "Tułów") / 2);
+        Assert.InRange(Count(after, "Głowa"), 1, Count(before, "Głowa"));
+        Assert.InRange(Count(after, "Nogi"), 1, Count(before, "Nogi"));
+        Assert.Equal(Count(before, "Broń"), Count(after, "Broń"));
+        Assert.Equal(GetTriangles(after.Model), GetTriangles(Read(_workshop.Compose(_kit, _kit.Look).Library, Model)));
+        // Zdjęta część niczego nie ukrywa.
+        Assert.Empty(_workshop.Compose(_kit, new()).Files);
+
+        int Count(KitView view, string slot) => view.Pieces.Where(piece => piece.Slot == FindSlot(slot)).Sum(piece => piece.Triangles.Length);
+    }
+
+    [Fact]
     public void Bones_and_place_decide_the_group_of_an_addition()
     {
         AddHat();

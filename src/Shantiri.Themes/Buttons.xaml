@@ -102,6 +102,31 @@
     </Setter>
   </Style>
 
+  <!-- Przełącznik z samą ikoną, bez ramki. Wyłączony jest przygaszony. Tag to ikona. -->
+  <Style x:Key="IconToggle" TargetType="ToggleButton">
+    <Setter Property="Foreground" Value="{DynamicResource SecondaryText}" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="FocusVisualStyle" Value="{DynamicResource FocusFrame}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ToggleButton">
+          <Border Background="{TemplateBinding Background}" CornerRadius="4" Padding="6">
+            <ContentControl Style="{DynamicResource Icon}" Tag="{TemplateBinding Tag}" Foreground="{TemplateBinding Foreground}" />
+          </Border>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter Property="Background" Value="{DynamicResource ButtonHover}" />
+      </Trigger>
+      <Trigger Property="IsChecked" Value="True">
+        <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+
   <!-- Przycisk z samą ikoną. Tag to ikona, nazwę podaj w ToolTip i AutomationProperties.Name. -->
   <Style x:Key="IconButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
     <Setter Property="Padding" Value="6,4" />

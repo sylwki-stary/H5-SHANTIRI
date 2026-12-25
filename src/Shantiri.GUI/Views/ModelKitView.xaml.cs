@@ -161,6 +161,12 @@ public partial class ModelKitView : UserControl, IResourceView, IStateView
 
     private void MoveToBone(object sender, RoutedEventArgs e) => Model.MoveToBone();
 
+    private void DyePart(object sender, RoutedEventArgs e) => Model.Dye((SampleRow)((FrameworkElement)sender).DataContext);
+
+    private void ResetDyes(object sender, RoutedEventArgs e) => Model.ResetDyes();
+
+    private void ToggleLock(object sender, RoutedEventArgs e) => Model.ToggleLock((SlotRow)((FrameworkElement)sender).DataContext);
+
     private void MirrorPart(object sender, RoutedEventArgs e) => Model.Copy(isMirrored: true);
 
     private void CopyPart(object sender, RoutedEventArgs e) => Model.Copy(isMirrored: false);

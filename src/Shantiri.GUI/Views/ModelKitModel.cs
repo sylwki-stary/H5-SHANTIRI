@@ -23,7 +23,7 @@ internal enum KitPage
 }
 
 /// <summary>Projektant modeli: jeden otwarty zestaw części i wygląd, który się z nich składa.</summary>
-internal sealed class ModelKitModel : INotifyPropertyChanged
+internal sealed partial class ModelKitModel : INotifyPropertyChanged
 {
     private const int RememberedViews = 6;
     private const float SmallestSize = 0.05f, LargestSize = 10;
@@ -64,6 +64,7 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
         Player = new(session);
         _placing.Tick += (_, _) => EndPlacing();
         PlaceRows = CreatePlaceRows();
+        DyeRows = CreateDyeRows();
         PullRow = new("Dociśnij kształt", null, "%", 0, 100, 1, (0, 100), () => Placed.Pull * 100, value => Place(place => place with { Pull = (float)value / 100 }));
         Player.PropertyChanged += (_, e) =>
         {
@@ -278,7 +279,26 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
 
     /// <summary>Dopasować można własną część, którą widać na modelu.</summary>
     public bool CanPlace => IsReady && IsCompose && ShownPart is { } part && (!part.IsAddition || _kit!.Look.Additions.Contains(part.Id));
-    public string PlaceHint => IsReady && IsCompose && HasOwnPart && !CanPlace ? "Załóż tę część, żeby dopasować jej położenie." : "";
+    public string PlaceHint => HasPartTabs && PartTab == 2 && !CanPlace ? "Załóż tę część, żeby dopasować jej położenie." : "";
+
+    /// <summary>Zakładka z ustawieniami części: 0 to kolory, 1 ruch, a 2 położenie. Część główna nie ma ruchu do wyboru.</summary>
+    public int PartTab
+    {
+        get => field == 1 && !HasAddition ? 0 : field;
+        set
+        {
+            if (value < 0 || value == field)
+                return;
+            field = value;
+            if (value != 2)
+                IsPlacing = false;
+            Refresh();
+        }
+    }
+
+    public bool HasPartTabs => IsReady && IsCompose && HasOwnPart;
+    public bool ShowsMotion => HasAddition && PartTab == 1;
+    public bool ShowsPlace => CanPlace && PartTab == 2;
 
     /// <summary>Widać uchwyty i suwaki położenia.</summary>
     public bool IsPlacing
@@ -292,6 +312,7 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
             field = value;
             if (value)
             {
+                PartTab = 2;
                 Player.Pause(); // Ruszającą się część trudno złapać.
                 Spread = 0;
             }
@@ -419,10 +440,15 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
 
     private void SetPlace(KitPlace place)
     {
-        if (!CanPlace || ShownPart is not { } part || part.Place == place)
-            return;
+        if (CanPlace && ShownPart is { } part && part.Place != place)
+            Adjust(part with { Place = place });
+    }
+
+    /// <summary>Krok zmiany, która jeszcze trwa. Do historii i na dysk trafia dopiero całość.</summary>
+    private void Adjust(KitPart part)
+    {
         _placeStart ??= KitWork.Read(_kit!);
-        Change(_kit!.WithPlace(part.Id, place));
+        Change(_kit!.WithPart(part));
         ShowView();
         ShowPlace();
     }
@@ -433,6 +459,7 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
             row.Refresh();
         PullRow.Refresh();
         PropertyChanged?.Invoke(this, new(nameof(CanResetPlace)));
+        ShowDye();
     }
 
     /// <summary>Zapisuje ustawienie części jako jedną zmianę.</summary>
@@ -563,12 +590,27 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
 
     private void SetMotion(KitMotion motion)
     {
-        if (!HasAddition || motion == Motion)
-            return;
+        if (HasAddition && motion != Motion)
+            SetPart(ShownPart! with { Motion = motion });
+    }
+
+    /// <summary>Zmiana ustawień części za jednym razem.</summary>
+    private void SetPart(KitPart part)
+    {
         EndPlacing();
-        var work = KitWork.Read(_kit!);
-        _looks.Add(work);
-        PutWork(KitWork.Read(_kit!.WithPart(ShownPart! with { Motion = motion })));
+        _looks.Add(KitWork.Read(_kit!));
+        PutWork(KitWork.Read(_kit!.WithPart(part)));
+    }
+
+    /// <summary>Ciało pod dodatkiem znika z modelu.</summary>
+    public bool HidesBody
+    {
+        get => ShownPart is { HidesBody: true };
+        set
+        {
+            if (HasAddition && value != HidesBody)
+                SetPart(ShownPart! with { HidesBody = value });
+        }
     }
 
     /// <summary>Dokłada drugi egzemplarz dodatku i od razu go zakłada.</summary>
@@ -752,6 +794,13 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
                 SetLook(look);
                 return;
             }
+    }
+
+    /// <summary>Blokuje albo odblokowuje miejsce dla losowania.</summary>
+    public void ToggleLock(SlotRow row)
+    {
+        Change(_kit!.ToggleLock(row.Id, row.Group));
+        ShowRows();
     }
 
     public void ShowOriginal() => SetLook(new());
@@ -1127,13 +1176,15 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
                     $"PartColor{number % _colors.Count + 1}", count, FindPicture(slot.Id, IsCompose ? chosen : null))
                 {
                     IsEmpty = chosen == KitLook.None,
+                    IsLocked = kit.IsLocked(slot.Id, null),
+                    CanLock = IsCompose,
                 };
             }),
             .. groups.Select(group =>
             {
                 var worn = group.Where(part => kit.Look.Additions.Contains(part.Id)).ToArray();
                 return new SlotRow(section, null, group.Key.Id, group.Key.Name, worn.Length == 0 ? "nic nie założono" : string.Join(", ", worn.Select(part => part.Name)), null, IsCut ? "" : $"{group.Count()}",
-                    worn.Length == 0 ? null : FindPicture(null, worn[0].Id));
+                    worn.Length == 0 ? null : FindPicture(null, worn[0].Id)) { IsLocked = kit.IsLocked(null, group.Key.Id), CanLock = IsCompose };
             }),
             .. groups.Length > 0 ? [] : (SlotRow[])[new(section, null, null, "Dodatki", "zestaw nie ma jeszcze żadnego", null, "", null)],
         ];
@@ -1609,10 +1660,13 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
 
     private void Refresh()
     {
+        FindColors();
         PropertyChanged?.Invoke(this, new(null));
         foreach (var row in ToolRows)
             row.Refresh();
         PullRow.Refresh();
+        foreach (var row in DyeRows)
+            row.Refresh();
     }
 }
 
