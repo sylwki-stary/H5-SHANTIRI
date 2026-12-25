@@ -400,6 +400,35 @@ internal static class StartupSmoke
     }
 
     /// <summary>Tnie jednostkę na części, dodaje do zestawu część z pliku dla Blendera, zapisuje wariant i mod, a potem przywraca oryginał.</summary>
+    /// <summary>Model zaznaczony w zasobach trafia do istniejącego zestawu albo zaczyna nowy.</summary>
+    private static async Task CheckKitChoice(MainWindow window, CoreSession session, ModelKitView view, StringWriter errors)
+    {
+        var kits = session.Kits.Load(out _).Count;
+        window.Shell.Show(ViewIds.Assets, TestObject);
+        await Task.Delay(300);
+        var assets = Find<AssetsView>(window).Single();
+        Find<ToggleButton>(assets).First(button => button.Name == "KitButton").IsChecked = true;
+        var panel = Find<KitPanel>(assets).Single();
+        if (Find<ProjectPanel>(assets).Single().IsVisible)
+            errors.WriteLine("W zasobach widać naraz wybór projektu i zestawu.");
+        if (!await WaitFor(() => Find<Button>(panel).Count(button => Equals(button.Content, "Otwórz")) == kits))
+        {
+            errors.WriteLine("Zasoby nie pokazały zestawów zaznaczonego modelu.");
+            return;
+        }
+        Find<Button>(panel).First(button => Equals(button.Content, "Otwórz")).RaiseEvent(new(ButtonBase.ClickEvent));
+        if (!await WaitFor(() => view.IsVisible))
+            errors.WriteLine("Zasoby nie otworzyły zestawu.");
+        window.Shell.Show(ViewIds.Assets, TestUnit);
+        var create = Find<Button>(panel).First(button => button.Name == "NewKitFromFileButton");
+        if (!await WaitFor(() => create is { IsVisible: true, IsEnabled: true }))
+            errors.WriteLine("Zasoby nie pozwalają zacząć zestawu od jednostki.");
+        Find<TextBox>(panel).First(box => box.Name == "NewKitNameBox").Text = "Z zasobów";
+        create.RaiseEvent(new(ButtonBase.ClickEvent));
+        if (!await WaitFor(() => session.Kits.Load(out _) is var known && known.Count == kits + 1 && known.Any(kit => kit.Name == "Z zasobów")))
+            errors.WriteLine("Zasoby nie utworzyły nowego zestawu.");
+    }
+
     private static async Task CheckModelKit(MainWindow window, CoreSession session, string path, StringWriter errors)
     {
         window.Shell.Show(ViewIds.ModelKit, TestUnit);
@@ -495,6 +524,7 @@ internal static class StartupSmoke
         await WaitFor(() => IsEnabled("RestoreButton"));
         Click("RestoreButton");
         await WaitForMods(0);
+        await CheckKitChoice(window, session, view, errors);
 
         void Click(string name)
         {
@@ -516,13 +546,13 @@ internal static class StartupSmoke
                 errors.WriteLine(count > 0 ? "Projektant modeli nie zapisał moda." : "Projektant modeli nie przywrócił oryginału.");
             await session.LibraryLoading;
         }
+    }
 
-        static async Task<bool> WaitFor(Func<bool> isDone)
-        {
-            for (var i = 0; i < 50 && !isDone(); i++)
-                await Task.Delay(100);
-            return isDone();
-        }
+    private static async Task<bool> WaitFor(Func<bool> isDone)
+    {
+        for (var i = 0; i < 50 && !isDone(); i++)
+            await Task.Delay(100);
+        return isDone();
     }
 
     /// <summary>Pięć sekund ciszy w pliku WAV.</summary>

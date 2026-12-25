@@ -14,6 +14,7 @@ public sealed class KitTests : IDisposable
 {
     private const string Unit = "Units/Guard.(Character).xdb", Model = "Units/Guard.(Model).xdb";
     private const string Geometry = "bin/Geometries/" + Id + "7", Skeleton = "bin/Skeletons/" + Id + "8";
+    private const string Bench = "Units/Bench.(Model).xdb";
     private const string Captain = "Units/Captain.(Model).xdb";
     private const string Id = "00000000-0000-0000-0000-00000000000";
     private const float HeadStart = 3;
@@ -49,6 +50,13 @@ public sealed class KitTests : IDisposable
             new("Sword", 0, Place(3, 0, 2), Matrix4x4.CreateTranslation(-3, 0, -2)),
         ])));
         AddCaptain();
+        _game.AddText(Bench, $"""
+            <Model><Materials><Item href="Rock.(Material).xdb#xpointer(/Material)"/></Materials>
+            <Geometry href="#n:inline(Geometry)" id="bench"><Geometry><uid>{Id}4</uid><NumMeshes>1</NumMeshes>
+              <MaterialQuantities><Item>1</Item></MaterialQuantities><MeshNames><Item>BenchShape</Item></MeshNames></Geometry></Geometry></Model>
+            """);
+        var bench = PartBuilder.Build(CreateBox("BenchShape", 0, new(0, 0, 1), new(4, 1, 1), _ => []), [], [.. Enumerable.Repeat(-1, 36)], false, out _);
+        _game.Game.AddLoose($"bin/Geometries/{Id}4", GeometryWriter.Write(Envelope(Block(2, [])), new Dictionary<(int, int), GamePart>(), [bench]));
         _library = _game.Load();
         _store = new(Path.Combine(_game.Game.Path, "Kits"));
         _kit = _store.Add(_designer.CreateKit(_library, _designer.FindModel(_library, _library.GetFile(Unit)!)!, "Strażnik"));
@@ -638,6 +646,53 @@ public sealed class KitTests : IDisposable
     }
 
     [Fact]
+    public void Model_from_the_resources_knows_what_each_kit_can_do_with_it()
+    {
+        Assert.Equal((Model, true, null, (_kit, true, 1f)), Describe(FindUse(Unit)));
+        Assert.Equal((Captain, true, null, (_kit, false, 1f)), Describe(FindUse(Captain)));
+        // Hero ma inne kości, a uproszczonego modelu nie ma na liście modeli, z których bierze się części.
+        Assert.Equal((ExchangeFixture.Model, true, null, (_kit, false, 0f)), Describe(FindUse(Hero)));
+        Assert.Equal(("Units/Captain_LOD.(Model).xdb", true, null, (_kit, false, 0f)), Describe(FindUse("Units/Captain_LOD.(Model).xdb")));
+        // Ławka nie ma szkieletu, więc nowy zestaw dzieli ją tylko na osobne siatki.
+        Assert.Equal((Bench, false, null, (_kit, false, 0f)), Describe(FindUse(Bench)));
+        Assert.Single(_designer.CreateKit(_library, _library.GetFile(Bench)!, "Ławka").Slots);
+        Assert.Null(FindUse("Units/Cloth.xdb"));
+
+        var game = SaveRedHead();
+        Assert.Equal(_designer.FindCopy(game, game.GetFile(Model)!)!.Name, _designer.FindUse(game, game.GetFile(Unit)!, [])!.Copy!.Name);
+
+        KitUse? FindUse(string path) => _designer.FindUse(_library, _library.GetFile(path)!, [_kit]);
+
+        static (string, bool, string?, (ModelKit, bool, float)) Describe(KitUse? use) =>
+            (use!.Model.Path, use.HasBones, use.Copy?.Name, (Assert.Single(use.Kits).Kit, use.Kits[0].IsSame, use.Kits[0].Relative?.Share ?? 0));
+    }
+
+    [Theory]
+    [InlineData(ExchangeFixture.Model)]
+    [InlineData(Bench)]
+    public void Whole_model_of_the_game_becomes_an_addition(string path)
+    {
+        // Ławka nie ma szkieletu, a kości Hero nie pasują do tej jednostki.
+        var source = Read(_library, path);
+        var check = _workshop.Take(_kit, _library.GetFile(path)!);
+
+        Assert.True(check.CanAdd, string.Join(' ', check.Notes.Select(note => note.Text)));
+        Assert.Null(check.Slot);
+        Assert.Equal(Count(source), check.Triangles);
+        var kit = _store.AddPart(_kit, "Cały", null, check.Triangles, check.Content, out var part, check.Group);
+        kit = kit with { Look = kit.Look.Toggle(part.Id) };
+        var added = _workshop.ShowPart(kit, null, part.Id).Model;
+        Assert.Equal(Round(GetBox(source.Parts.SelectMany(piece => piece.Mesh.Vertices).Select(vertex => vertex.Position))),
+            Round(GetBox(added.Parts.SelectMany(piece => piece.Mesh.Vertices).Select(vertex => vertex.Position))));
+
+        var (before, after) = (Read(_library, Model), Read(_workshop.Compose(kit, kit.Look).Library, Model));
+        Assert.Equal(Count(before) + Count(source), Count(after));
+        Assert.Equal(source.Parts.Select(piece => piece.Material.Texture!.Levels[0].Width), after.Parts.Skip(before.Parts.Count).Select(piece => piece.Material.Texture!.Levels[0].Width));
+
+        static int Count(ModelContent model) => model.Parts.Sum(piece => piece.Mesh.Indices.Length) / 3;
+    }
+
+    [Fact]
     public void Parts_of_a_bigger_relative_fit_this_body()
     {
         var parts = _workshop.FindParts(_kit, Captain);
@@ -790,6 +845,15 @@ public sealed class KitTests : IDisposable
         Assert.NotEqual(copy.Name, _designer.FindCopy(game, game.GetFile(Model)!)!.Name);
         Assert.Equal(before, GetTriangles(_designer.Open(game, kit, _store.GetFolder(kit)).Show(kit, new()).Model));
 
+        // Tekstury wersji, od której zaczął zestaw, zostają w modzie także po następnych zapisach.
+        for (var i = 0; i < 2; i++)
+        {
+            Assert.All(Read(game, Model).Parts, part => Assert.NotNull(part.Material.Texture));
+            _game.Exchange.Save(_designer.Open(game, kit, _store.GetFolder(kit)).Compose(kit, new KitLook().Choose(kit.Slots[i].Id, KitLook.None)), _game.Mod, ImportTarget.Everywhere);
+            game = _game.Load();
+        }
+        Assert.All(Read(game, Model).Parts, part => Assert.NotNull(part.Material.Texture));
+
         _game.Exchange.Restore(game, game.GetFile(Model)!);
         Assert.Null(_designer.FindCopy(_game.Load(), _library.GetFile(Model)!));
     }
@@ -840,6 +904,59 @@ public sealed class KitTests : IDisposable
         Assert.True(counts[1] > 16 + 160);
         Assert.True(counts[3] > 12 + 160);
         Assert.Equal(_kit.Cut.Length + 59 * 16 + 6, counts.Sum());
+    }
+
+    [Fact]
+    public void Weapon_and_shield_in_the_mesh_of_the_body_are_separate_places()
+    {
+        const string brute = "Units/Brute.(Model).xdb";
+        _game.AddText(brute, $"""
+            <Model><Materials><Item href="Rock.(Material).xdb#xpointer(/Material)"/></Materials>
+            <Geometry href="#n:inline(Geometry)" id="brute1"><Geometry><uid>{Id}a</uid><NumMeshes>1</NumMeshes>
+              <MaterialQuantities><Item>1</Item></MaterialQuantities><MeshNames><Item>BodyShape</Item></MeshNames></Geometry></Geometry>
+            <Skeleton href="#n:inline(Skeleton)" id="brute2"><Skeleton><uid>{Id}b</uid></Skeleton></Skeleton></Model>
+            """);
+        // Drzewce trzyma osobna kość pod mieczem, a kolec na plecach (spike) to nie pika (pike).
+        var body = Join(CreateColumn(0, [(0, 1), (1, 1), (2, 1), (HeadStart, 1), (4, 1), (5, 0.5f)], z => [new(z < 1.5f ? 1 : z < 3.5f ? 2 : 3, 1)]),
+            CreateBox("Sword", 0, new(3, 0, 2), Vector3.One, _ => [new(4, 1)]), CreateBox("Grip", 0, new(3, 0, 3), Vector3.One / 2, _ => [new(5, 1)]),
+            CreateBox("Shield", 0, new(-3, 0, 2), Vector3.One, _ => [new(6, 1)]), CreateBox("Spike", 0, new(0, 3, 2), Vector3.One, _ => [new(7, 1)]));
+        _game.Game.AddLoose($"bin/Geometries/{Id}a", GeometryWriter.Write(Envelope(Block(2, [])), new Dictionary<(int, int), GamePart>(),
+            [PartBuilder.Build(body, [], [.. Enumerable.Repeat(-1, body.Indices.Length)], true, out _)]));
+        _game.Game.AddLoose($"bin/Skeletons/{Id}b", GrannyWriter.WriteSkeleton(null, new("Brute",
+        [
+            new("Root", -1, Place(0, 0, 0), Matrix4x4.Identity),
+            new("L_Leg", 0, Place(0, 0, 0), Matrix4x4.Identity),
+            new("Spine", 0, Place(0, 0, 2), Matrix4x4.CreateTranslation(0, 0, -2)),
+            new("Head", 2, Place(0, 0, 2), Matrix4x4.CreateTranslation(0, 0, -4)),
+            new("Sword", 0, Place(3, 0, 2), Matrix4x4.CreateTranslation(-3, 0, -2)),
+            new("Grip", 4, Place(0, 0, 1), Matrix4x4.CreateTranslation(-3, 0, -3)),
+            new("Shield", 2, Place(-3, 0, 0), Matrix4x4.CreateTranslation(3, 0, -2)),
+            new("Spike", 2, Place(0, 3, 0), Matrix4x4.CreateTranslation(0, -3, -2)),
+        ])));
+        var game = _game.Load();
+        var kit = _store.Add(_designer.CreateKit(game, game.GetFile(brute)!, "Osiłek"));
+
+        Assert.Equal([("Głowa", false), ("Tułów", false), ("Nogi", false), ("Broń", true), ("Tarcza", true)], kit.Slots.Select(slot => (slot.Name, slot.IsWhole)));
+        Assert.Equal([18, 16 + 12, 8, 24, 12], kit.Slots.Select(slot => kit.CountTriangles(slot.Id)));
+
+        // Bez broni zostaje całe ciało, a broń pasuje na miejsce broni, która u innej jednostki ma osobną siatkę.
+        var workshop = _designer.Open(game, kit, _store.GetFolder(kit));
+        var without = Read(workshop.Compose(kit, new KitLook().Choose(kit.Slots[3].Id, KitLook.None)).Library, brute);
+        Assert.Equal(18 + 28 + 8 + 12, without.Parts.Sum(part => part.Mesh.Indices.Length) / 3);
+        Assert.Equal((FindSlot("Broń"), 24), _designer.Open(game, _kit, _store.GetFolder(_kit)).FindParts(_kit, brute).Where(part => part.Part.Name.StartsWith("Broń", StringComparison.Ordinal))
+            .Select(part => (part.Part.Slot, part.Part.Triangles)).Single());
+        Assert.Equal(kit.Slots[3].Id, workshop.FindParts(kit, Model).Single(part => part.Part.Name.StartsWith("Broń", StringComparison.Ordinal)).Part.Slot);
+
+        static ImportedPart Join(params ImportedPart[] parts)
+        {
+            var (vertices, indices) = (new List<ImportedVertex>(), new List<int>());
+            foreach (var part in parts)
+            {
+                indices.AddRange(part.Indices.Select(index => index + vertices.Count));
+                vertices.AddRange(part.Vertices);
+            }
+            return parts[0] with { Vertices = [.. vertices], Indices = [.. indices] };
+        }
     }
 
     [Fact]

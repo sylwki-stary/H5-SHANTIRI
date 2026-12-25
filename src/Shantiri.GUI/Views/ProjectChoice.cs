@@ -36,6 +36,9 @@ internal sealed class ProjectChoice(CoreSession session) : INotifyPropertyChange
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
+    /// <summary>Użytkownik otworzył ten panel.</summary>
+    public event Action? Opened;
+
     public ResourceFile? File { get; private set; }
 
     /// <summary>Panel zostaje otwarty przy następnych plikach, więc można dodać kilka po kolei.</summary>
@@ -44,7 +47,11 @@ internal sealed class ProjectChoice(CoreSession session) : INotifyPropertyChange
         get;
         set
         {
+            if (field == value)
+                return;
             field = value;
+            if (value)
+                Opened?.Invoke();
             Refresh();
         }
     }
@@ -99,9 +106,6 @@ internal sealed class ProjectChoice(CoreSession session) : INotifyPropertyChange
     public string Hint => _library is not { HasLinks: true } ? "Nowy projekt można zacząć, gdy skończy się odczyt powiązań między plikami."
         : Name.Trim().Length > 0 && !session.Projects.IsNameFree(Name) ? "Masz już projekt o tej nazwie." : "";
     public bool CanCreate => IsShown && CanStart && Name.Trim().Length > 0 && Hint.Length == 0;
-
-    /// <summary>Jednostkę składa się z części w osobnym projektancie.</summary>
-    public bool IsUnit => File?.ObjectType == "Character";
 
     public void Show(IResourceLibrary? library, ResourceFile? file)
     {

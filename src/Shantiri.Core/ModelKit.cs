@@ -4,7 +4,7 @@ namespace Shantiri.Core;
 
 /// <summary>Miejsce na część, na przykład głowa.</summary>
 /// <param name="Id">Stały znacznik. Nazwę można zmienić.</param>
-/// <param name="IsWhole">Miejsce zajmuje całą osobną siatkę, na przykład broń z owijkami, więc nie ma krawędzi cięcia.</param>
+/// <param name="IsWhole">Miejsce nie styka się z innymi, bo zajmuje całą osobną siatkę albo broń z owijkami, więc nie ma krawędzi cięcia.</param>
 public sealed record KitSlot(string Id, string Name, bool IsWhole = false);
 
 /// <summary>Część z edytora grafiki albo z modelu innej jednostki.</summary>

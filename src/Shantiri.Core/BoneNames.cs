@@ -15,12 +15,12 @@ public static class BoneNames
     public static IReadOnlyList<string> WeaponWords { get; } =
         ["fork", "sword", "axe", "bow", "spear", "staff", "mace", "hammer", "knife", "dagger", "blade", "weapon", "lance", "pike", "halberd", "scythe", "whip", "club"];
 
-    // Dłuższe i dokładniejsze słowa są wcześniej, bo „forearm” zawiera „arm”, a „elbow” zawiera „bow”.
+    // Dłuższe i dokładniejsze słowa są wcześniej, bo „forearm” zawiera „arm”, „elbow” zawiera „bow”, a „spike” zawiera „pike”.
     private static readonly (string Word, string Name, Form Form)[] Words =
     [
         ("armor", "pancerz", Form.Masculine), ("armour", "pancerz", Form.Masculine), ("forearm", "przedramię", Form.Neuter), ("clavic", "obojczyk", Form.Masculine), ("shoulder", "ramię", Form.Neuter),
         ("elbow", "łokieć", Form.Masculine), ("wrist", "nadgarstek", Form.Masculine), ("thumb", "kciuk", Form.Masculine), ("finger", "palec", Form.Masculine), ("palm", "śródręcze", Form.Neuter),
-        ("hand", "dłoń", Form.Feminine), ("shield", "tarcza", Form.Feminine), .. WeaponWords.Select(word => (word, "broń", Form.Feminine)), ("arm", "ramię", Form.Neuter),
+        ("hand", "dłoń", Form.Feminine), ("shield", "tarcza", Form.Feminine), ("spike", "kolec", Form.Masculine), .. WeaponWords.Select(word => (word, "broń", Form.Feminine)), ("arm", "ramię", Form.Neuter),
         ("thig", "udo", Form.Neuter), ("knee", "kolano", Form.Neuter), ("calf", "łydka", Form.Feminine), ("shin", "goleń", Form.Feminine), ("ankle", "kostka", Form.Feminine), ("foot", "stopa", Form.Feminine),
         ("toe", "palce stopy", Form.Plural), ("leg", "noga", Form.Feminine), ("spine", "kręgosłup", Form.Masculine), ("chest", "klatka piersiowa", Form.Feminine), ("pelvis", "biodra", Form.Plural), ("hip", "biodra", Form.Plural),
         ("neck", "szyja", Form.Feminine), ("jaw", "szczęka", Form.Feminine), ("beard", "broda", Form.Feminine), ("hair", "włosy", Form.Plural), ("head", "głowa", Form.Feminine), ("skull", "czaszka", Form.Feminine),

@@ -34,6 +34,4 @@ public partial class ProjectPanel : UserControl
         if (Model.Take() is var (name, type, file))
             Shell.Show<MapObjectView>(ViewIds.MapObject, view => view.Create(name, type, file));
     }
-
-    private void OpenUnit(object sender, RoutedEventArgs e) => Shell.Show(ViewIds.ModelKit, Model.File!.Path);
 }

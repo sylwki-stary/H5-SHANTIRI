@@ -54,8 +54,11 @@ public sealed class ModelExchange(IAnimator animator, Func<byte[], TextureImage>
         var files = importer.Files;
         if (copied is not null)
         {
+            // Pliku, który jest tylko w modzie, spis oryginałów nie ma czym zastąpić. Trzeba go zapisać jeszcze raz, bo nowy zapis zdejmuje z moda poprzedni.
+            var saved = FindMods(game).SelectMany(mod => mod.Archive.FindModelFiles().Where(known => known.Before is null && clean.GetFile(known.Name)?.Winner.Source.Path == mod.Path).Select(known => known.Name))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
             var used = FindFiles(clean.WithFiles(copied).WithFiles(importer.Files), file);
-            files = copied.Where(known => used.Contains(known.Key) && !importer.Files.ContainsKey(known.Key) && !IsSame(clean, known.Key, known.Value)).Concat(importer.Files)
+            files = copied.Where(known => used.Contains(known.Key) && !importer.Files.ContainsKey(known.Key) && (saved.Contains(known.Key) || !IsSame(clean, known.Key, known.Value))).Concat(importer.Files)
                 .ToDictionary(StringComparer.OrdinalIgnoreCase);
         }
         // Mod może już mieć kopie z poprzedniego zapisu, a podgląd ma pokazać to, co jest w pliku teraz.

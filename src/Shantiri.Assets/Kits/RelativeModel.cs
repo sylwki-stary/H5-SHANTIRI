@@ -90,7 +90,7 @@ internal sealed class RelativeModel
         (int, int, int) Round(Vector3 place) => ((int)MathF.Round(place.X / (SamePlace * surface.Size)), (int)MathF.Round(place.Y / (SamePlace * surface.Size)), (int)MathF.Round(place.Z / (SamePlace * surface.Size)));
     }
 
-    /// <summary>Kości, które w tej jednostce ruszają tylko osobną siatką, na przykład bronią.</summary>
+    /// <summary>Kości, które w tej jednostce ruszają tylko osobną rzeczą, na przykład bronią.</summary>
     private static Dictionary<int, KitSlot> FindOwners(ModelKit kit, ExchangeSource target, KitMesh mesh)
     {
         var slots = new Dictionary<int, HashSet<int>>();

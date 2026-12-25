@@ -47,6 +47,12 @@ public partial class ModelKitView : UserControl, IResourceView, IStateView
 
     void IResourceView.Show(string path) => Model.Show(path);
 
+    /// <summary>Otwiera zestaw i bierze do niego model z zasobów.</summary>
+    internal void Use(KitFit fit, ResourceFile model) => Model.Use(fit, model);
+
+    /// <summary>Zaczyna od modelu z zasobów nowy zestaw.</summary>
+    internal void Create(ResourceFile model, string name, ModelCopy? copy) => Model.Create(model, name, copy);
+
     /// <summary>Czyta plik z nową częścią otwartego zestawu.</summary>
     public void Use(string path) => Model.Use(path);
 

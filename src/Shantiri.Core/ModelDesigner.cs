@@ -18,6 +18,9 @@ public interface IModelDesigner
     /// <summary>Wersja tego modelu, którą zapisało w modzie SHANTIRI, albo null, gdy gra pokazuje oryginał. Cudzy mod liczy się jak gra.</summary>
     ModelCopy? FindCopy(IResourceLibrary library, ResourceFile model);
 
+    /// <summary>Co można zrobić z modelem, który pokazuje ten plik, albo null, gdy plik nie pokazuje żadnego.</summary>
+    KitUse? FindUse(IResourceLibrary library, ResourceFile file, IReadOnlyList<ModelKit> kits);
+
     /// <summary>
     /// Modele, których szkielet pasuje do szkieletu jednostki z zestawu, od najbardziej podobnego. Model zmieniony w modzie jest na liście dwa razy:
     /// jako oryginał i jako wersja z moda. Z samej jednostki jest tylko ta wersja, od której zestaw nie zaczyna. Czyta szkielety wszystkich modeli,
@@ -121,6 +124,9 @@ public interface IModelWorkshop
     /// <summary>Przelicza na ten szkielet własną część z zestawu innej jednostki, razem z jej położeniem i ruchem. Niczego nie zapisuje.</summary>
     /// <param name="workshop">Otwarty zestaw tamtej jednostki.</param>
     PartCheck Take(ModelKit kit, IModelWorkshop workshop, ModelKit from, string part);
+
+    /// <summary>Robi dodatek z całego modelu z gry, na przykład z broni albo przedmiotu z mapy, także gdy ma inny szkielet. Niczego nie zapisuje.</summary>
+    PartCheck Take(ModelKit kit, ResourceFile model);
 
     /// <summary>Dosuwa część do ciała bez zmiany jej kształtu, aż się go dotknie.</summary>
     /// <returns>Nowa wartość <see cref="KitPart.Place"/>.</returns>

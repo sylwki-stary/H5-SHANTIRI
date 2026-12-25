@@ -44,7 +44,7 @@ public sealed class ModelDesigner(IAnimator animator, Func<byte[], TextureImage>
         // Wiele modeli ma wspólny plik szkieletu.
         var known = new ConcurrentDictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var found = new ConcurrentBag<ModelRelative>();
-        Parallel.ForEach(clean.Files.Where(other => other.ObjectType == "Model" && other.Path != own.Path && !other.ShortName.EndsWith(Simplified, StringComparison.OrdinalIgnoreCase)),
+        Parallel.ForEach(clean.Files.Where(other => other.ObjectType == "Model" && other.Path != own.Path && !IsSimplified(other)),
             new ParallelOptions { CancellationToken = cancellation }, other =>
             {
                 if (FindSkeleton(clean, other) is not { } bones)
@@ -64,6 +64,28 @@ public sealed class ModelDesigner(IAnimator animator, Func<byte[], TextureImage>
         return [.. found.Where(relative => relative.Model != own || relative.Copy?.Name != kit.Copy).OrderByDescending(relative => relative.Shared)
             .ThenBy(relative => relative.Model.Path, StringComparer.OrdinalIgnoreCase).ThenBy(relative => relative.Copy is null)];
     }
+
+    public KitUse? FindUse(IResourceLibrary library, ResourceFile file, IReadOnlyList<ModelKit> kits)
+    {
+        if (FindModel(library, file) is not { } model)
+            return null;
+        var clean = ModelExchange.FindOriginal((ResourceLibrary)library);
+        // Modelu, który jest tylko w modzie, nie ma na liście modeli z pasującym szkieletem.
+        var original = clean.GetFile(model.Path);
+        var bones = FindSkeleton((ResourceLibrary)library, model) is { } skeleton ? SceneReader.TryRead(() => ((ResourceLibrary)library).Read(skeleton, GrannyReader.ReadSkeleton)) : null;
+        return new(model, bones is not null, SceneReader.TryRead(() => FindCopy(library, model)), [.. kits.Select(kit =>
+            new KitFit(kit, kit.Model.Equals(model.Path, StringComparison.OrdinalIgnoreCase), original is null || IsSimplified(original) ? null : Compare(kit)))]);
+
+        ModelRelative? Compare(ModelKit kit)
+        {
+            if (bones is null || clean.GetFile(kit.Model) is not { } own || FindSkeleton(clean, own) is not { } file || SceneReader.TryRead(() => clean.Read(file, GrannyReader.ReadSkeleton)) is not { } target)
+                return null;
+            var shared = new BoneMatch(bones, target).Shared;
+            return shared >= SmallestShare * target.Bones.Count ? new(model, shared, target.Bones.Count) : null;
+        }
+    }
+
+    private static bool IsSimplified(ResourceFile model) => model.ShortName.EndsWith(Simplified, StringComparison.OrdinalIgnoreCase);
 
     private static ResourceFile? FindSkeleton(ResourceLibrary library, ResourceFile model) =>
         SceneReader.TryRead(() => library.ReadObject(library.ReadObject(model).Find("Skeleton"))?.ContentFile);
