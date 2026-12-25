@@ -12,7 +12,7 @@ public sealed class ModelTests : IDisposable
     public void Dispose() => _game.Dispose();
 
     [Fact]
-    public void Parts_take_materials_in_order_and_the_last_one_repeats()
+    public void Parts_take_materials_in_order_and_the_rest_is_gray()
     {
         AddGeometry("<NumMeshes>2</NumMeshes><MaterialQuantities><Item>2</Item><Item>1</Item></MaterialQuantities>", 2, 1);
         AddModel("<Item href=\"a.xdb#xpointer(/Material)\"/><Item href=\"b.xdb#xpointer(/Material)\"/>");
@@ -21,9 +21,42 @@ public sealed class ModelTests : IDisposable
 
         var model = Read("model.xdb");
 
-        Assert.Equal([1, 2, 2], model.Parts.Select(part => part.Material.Priority));
+        Assert.Equal([1, 2, 0], model.Parts.Select(part => part.Material.Priority));
+        Assert.Equal(new Vector3(0.8f), model.Parts[2].Material.Color);
         Assert.Equal((new Vector3(0, 0, 0), new Vector3(1, 1, 0)), (model.Min, model.Max));
+        Assert.Equal(["Model ma mniej materiałów niż części, więc ostatnie części są szare."], model.Problems);
+    }
+
+    [Fact]
+    public void Without_a_list_of_quantities_the_last_material_repeats_and_nothing_sways()
+    {
+        AddGeometry("<NumMeshes>3</NumMeshes><MeshWindAffected><Item>true</Item><Item>true</Item><Item>true</Item></MeshWindAffected>", 1, 1, 1);
+        AddModel("<Item href=\"a.xdb#xpointer(/Material)\"/><Item href=\"b.xdb#xpointer(/Material)\"/>");
+        AddText("a.xdb", "<Material><Priority>1</Priority></Material>");
+        AddText("b.xdb", "<Material><Priority>2</Priority></Material>");
+
+        var model = Read("model.xdb");
+
+        Assert.Equal([(1, null), (2, null), (2, null)], model.Parts.Select(part => (part.Material.Priority, part.Material.WindSpeed)));
         Assert.Empty(model.Problems);
+    }
+
+    [Fact]
+    public void Special_material_ignores_fields_of_a_generic_one()
+    {
+        AddGeometry("<NumMeshes>1</NumMeshes>", 1);
+        AddModel("<Item href=\"a.xdb#xpointer(/Material)\"/>");
+        const string texture = "href=\"/brak.xdb#xpointer(/Texture)\"";
+        AddText("a.xdb", $"<Material><Effect>M_CLOUDS_H5</Effect><Is2Sided>true</Is2Sided><LightingMode>L_SELFILLUM</LightingMode><DynamicMode>DM_FORCE_DYNAMIC</DynamicMode>"
+            + $"<Gloss {texture}/><Mirror {texture}/><DetailTexture {texture}/><Bump {texture}/><SpecFactor>9</SpecFactor><CastShadow>false</CastShadow><AddPlaced>true</AddPlaced></Material>");
+        AddText("sky.xdb", "<Model><Materials><Item href=\"#n:inline(Material)\" id=\"m\"><Material><Effect>M_VIRTUAL_SKY</Effect><FloatParam>-2</FloatParam></Material></Item></Materials><Geometry href=\"/geometry.xdb#xpointer(/Geometry)\"/></Model>");
+
+        var (clouds, sky) = (Read("model.xdb"), Read("sky.xdb").Parts[0].Material);
+
+        Assert.Empty(clouds.Problems);
+        var material = clouds.Parts[0].Material;
+        Assert.Equal((false, false, false, false, 0, true), (material.IsTwoSided, material.IsSelfLit, material.IsDynamic, material.CastsShadow, material.SpecFactor, material.IsAdditive));
+        Assert.Equal((true, 1), (sky.IsVirtualSky, sky.Zoom)); // ujemne powiększenie gra zamienia na 1
     }
 
     [Fact]
@@ -95,7 +128,7 @@ public sealed class ModelTests : IDisposable
         Assert.Equal(
         [
             "Gra nie ma obrazu tekstury: a.xdb, pole Texture.",
-            "Gra nie ma pliku ze szkieletem, więc model się nie porusza.",
+            "Gra nie ma pliku ze szkieletem, więc animowany model nie ma w niej ruchomych części. Tutaj stoją nieruchomo.",
             "Model nie podaje materiału, więc część jest szara: materiał 1.",
         ], Read("model.xdb").Problems.Order(StringComparer.Ordinal));
         AddText("model.xdb", "<Model><Geometry/></Model>");
@@ -105,7 +138,7 @@ public sealed class ModelTests : IDisposable
     [Fact]
     public void Texture_motion_depends_on_the_material_kind_and_wind()
     {
-        AddGeometry("<NumMeshes>3</NumMeshes><MeshWindAffected><Item>false</Item><Item>true</Item></MeshWindAffected>", 1, 1, 1);
+        AddGeometry("<NumMeshes>3</NumMeshes><MaterialQuantities><Item>1</Item><Item>1</Item><Item>1</Item></MaterialQuantities><MeshWindAffected><Item>false</Item><Item>true</Item></MeshWindAffected>", 1, 1, 1);
         AddModel("<Item href=\"spin.xdb#xpointer(/Material)\"/><Item href=\"spin.xdb#xpointer(/Material)\"/><Item href=\"clouds.xdb#xpointer(/Material)\"/>");
         AddText("spin.xdb", "<Material><FloatParam>2</FloatParam></Material>");
         AddText("clouds.xdb", "<Material><FloatParam>1.024</FloatParam><AlphaMode>AM_OPAQUE</AlphaMode><Effect>M_CLOUDS_H5</Effect></Material>");
@@ -136,7 +169,7 @@ public sealed class ModelTests : IDisposable
 
         var material = Read("model.xdb").Parts[0].Material;
 
-        Assert.Equal((kind, MaterialAlpha.Overlay, usesVertexAlpha, false, false), (material.Kind, material.Alpha, material.UsesVertexAlpha, material.CastsShadow, material.IsMirror));
+        Assert.Equal((kind, MaterialAlpha.Overlay, usesVertexAlpha, kind == MaterialKind.Terrain, false), (material.Kind, material.Alpha, material.UsesVertexAlpha, material.CastsShadow, material.IsMirror));
         Assert.Equal((kind == MaterialKind.Sky ? 3 : 1, kind == MaterialKind.ReflectingWater ? 3 : 0, 0), (material.Zoom, material.WaterLevel, material.Spin));
     }
 
@@ -277,7 +310,7 @@ public sealed class ModelTests : IDisposable
     [Fact]
     public void Missing_skeleton_is_reported_and_rigid_meshes_lose_their_bones()
     {
-        AddGeometry("<NumMeshes>1</NumMeshes><MeshNames><Item>Flag</Item></MeshNames><MeshAnimated><Item>false</Item></MeshAnimated>", 1);
+        AddGeometry("<NumMeshes>1</NumMeshes><MaterialQuantities><Item>1</Item></MaterialQuantities><MeshNames><Item>Flag</Item></MeshNames><MeshAnimated><Item>false</Item></MeshAnimated>", 1);
         AddText("model.xdb", """
             <Model><Skeleton href="/brak.xdb#xpointer(/Skeleton)"/><Geometry href="/geometry.xdb#xpointer(/Geometry)"/></Model>
             """);
@@ -285,7 +318,7 @@ public sealed class ModelTests : IDisposable
         var model = Read("model.xdb");
 
         Assert.Null(model.Skeleton);
-        Assert.Equal(["Nie odczytano szkieletu, więc model się nie porusza."], model.Problems);
+        Assert.Equal(["Nie odczytano szkieletu. Jeśli brakuje go też w grze, animowany model nie ma tam ruchomych części. Tutaj stoją nieruchomo."], model.Problems);
         Assert.Equal("Flag", model.Parts[0].MeshName);
         Assert.Empty(model.Parts[0].Mesh.Skin);
     }

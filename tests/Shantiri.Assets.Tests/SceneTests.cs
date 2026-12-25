@@ -25,7 +25,9 @@ public sealed class SceneTests : IDisposable
               <Item><ruins><Item>{Model}<effects/></Item></ruins></Item>
             </upgrades></ArenaModObject>
             """);
-        AddText("fog.xdb", "<DistanceFog><Color><x>0.1</x><y>0.2</y><z>0.3</z></Color><MinDist>20</MinDist><MaxDist>200</MaxDist><MinZDis>1</MinZDis><MaxZDis>-9</MaxZDis></DistanceFog>");
+        AddText("fog.xdb", "<DistanceFog><Color><x>0.1</x><y>0.2</y><z>0.3</z></Color><MinDist>20</MinDist><MaxDist>200</MaxDist><MinZDis>1</MinZDis><MaxZDis>-9</MaxZDis><ColorTexture href=\"/panorama.xdb#xpointer(/Texture)\"/></DistanceFog>");
+        AddText("panorama.xdb", "<Texture><DestName href=\"panorama.dds\"/><Format>TF_8888</Format></Texture>");
+        _game.AddLoose("panorama.dds", ContentTests.Dds(2, 1, 1, 32, 0xFF00, [1, 2, 3, 4, 5, 6, 7, 8]));
         AddText("light.xdb", "<AmbientLight><DistanceFog href=\"/fog.xdb#xpointer(/DistanceFog)\"/><SkyDome href=\"/model.xdb#xpointer(/Model)\"/></AmbientLight>");
         AddScene("""
             <objects><Item href="/wall.xdb#xpointer(/ArenaEnvObject)"/><Item href="/town.xdb#xpointer(/ArenaModObject)"/><Item href="/brak.xdb#xpointer(/ArenaEnvObject)"/></objects>
@@ -50,7 +52,8 @@ public sealed class SceneTests : IDisposable
         // Kamera stoi w miejscu Pos i patrzy o 90 stopni w lewo od osi Y. Kąt 90 stopni w poziomie to 73,74 w pionie przy obrazie 4:3.
         Assert.InRange(Vector3.Distance(new(-9, 2, 3), scene.Camera.Target), 0, 0.001f);
         Assert.Equal((10, 90, 0, 73.74f), (scene.Camera.Distance, scene.Camera.Yaw, scene.Camera.Pitch, MathF.Round(scene.Camera.FieldOfView, 2)));
-        Assert.Equal(new SceneFog(new(0.1f, 0.2f, 0.3f), 20, 200, 1, -9), scene.Light!.Fog);
+        Assert.Equal(new SceneFog(new(0.1f, 0.2f, 0.3f), 20, 200, 1, -9), scene.Light!.Fog! with { Panorama = null });
+        Assert.Equal([1, 2, 3, 4, 5, 6, 7, 8], scene.Light.Fog!.Panorama!.Pixels);
         Assert.All(scene.Light.SkyDome!.Parts, part => Assert.False(part.Material.CastsShadow));
     }
 

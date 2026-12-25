@@ -38,7 +38,7 @@ internal sealed record SpriteQuads(EffectPicture[] Pictures, float[] Depths, Spr
         return new(Array.ConvertAll(order, index => index < sprites.Count ? sprites[index].Picture : drops[index - sprites.Count].Picture), Array.ConvertAll(order, index => depths[index]), vertices);
     }
 
-    /// <summary>Deszcz i śnieg są nagrane w jednej komórce. Cząsteczka przenosi się do jej kopii najbliższej miejscu, na które patrzy kamera.</summary>
+    /// <summary>Deszcz i śnieg są nagrane w jednej komórce. Cząsteczka przenosi się o całe komórki w stronę miejsca, na które patrzy kamera, i nigdy go nie mija.</summary>
     // H5-Render: docs/engine/13a-effect-functions.md §4, VA 00BF4E80. Gra bierze punkt, w którym patrzenie przecina poziom zero. W grze kamera
     // zawsze patrzy w dół, a tutaj nie musi. Wtedy środkiem jest miejsce pod kamerą.
     public static Vector3 MoveToCamera(Vector3 position, ParticleArea area, ViewTransform view)
@@ -49,7 +49,7 @@ internal sealed record SpriteQuads(EffectPicture[] Pictures, float[] Depths, Spr
         var local = Vector3.Transform(position, inverse);
         return Vector3.Transform(local + new Vector3(Shift(center.X - local.X, area.Size.X), Shift(center.Y - local.Y, area.Size.Y), 0), area.Place);
 
-        static float Shift(float distance, float size) => size > 0 ? MathF.Round(distance / size) * size : 0;
+        static float Shift(float distance, float size) => size > 0 ? MathF.Truncate(distance / size) * size : 0;
     }
 
     // Kierunek "do góry" to druga oś kamery (VA 0087FAD0), więc początek obrazka jest na dole. Zgadza się to z polem FlipY: tekstury efektów

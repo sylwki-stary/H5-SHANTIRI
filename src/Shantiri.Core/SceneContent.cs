@@ -96,4 +96,8 @@ public sealed record CameraFlight(SkeletonContent Skeleton, ClipContent Clip, fl
 /// <param name="Far">Odległość, od której widać tylko mgłę.</param>
 /// <param name="ClearHeight">Wysokość, na której mgły nie ma.</param>
 /// <param name="FullHeight">Wysokość, na której widać tylko mgłę.</param>
-public sealed record SceneFog(Vector3 Color, float Near, float Far, float ClearHeight, float FullHeight);
+public sealed record SceneFog(Vector3 Color, float Near, float Far, float ClearHeight, float FullHeight)
+{
+    /// <summary>Panorama, z której mgła bierze kolor według kierunku patrzenia, albo null. Zastępuje <see cref="Color"/>.</summary>
+    public TextureImage? Panorama { get; init; }
+}

@@ -63,14 +63,14 @@ public sealed class SceneSoundTests : IDisposable
     }
 
     [Fact]
-    public void Town_takes_its_background_and_music_from_the_table_of_races()
+    public void Town_takes_its_background_from_its_scene_and_music_from_the_table_of_races()
     {
         AddText("town.xdb", $"<ArenaDesc><objects/>{Link("AmbientSound", "set1", "AmbientSoundSet")}</ArenaDesc>");
         AddText("shared.xdb", $"<AdvMapTownShared>{Link("Interior", "town", "ArenaDesc")}<Type>TOWN_INFERNO</Type></AdvMapTownShared>");
 
         var sounds = Read("town.xdb");
 
-        Assert.Equal(4, Number(Assert.Single(sounds.Backgrounds)!.Loop!));
+        Assert.Equal(1, Number(Assert.Single(sounds.Backgrounds)!.Loop!));
         var track = Assert.Single(sounds.Tracks);
         Assert.Equal((1.5f, 0.5f, 1f, 3f), (track.FadeIn, track.FadeOut, track.MinPause, track.MaxPause));
         Assert.Equal(VorbisFile.BlockSize, track.Read().Content.Length);

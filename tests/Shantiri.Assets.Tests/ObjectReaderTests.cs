@@ -45,6 +45,8 @@ public sealed class ObjectReaderTests
     [InlineData("Sub\\deep.xdb#xpointer(/Texture)", "Units/Sub/deep.xdb", false)]
     [InlineData("../Textures/Imp.xdb#xpointer(/Texture)", "Units/../Textures/Imp.xdb", true)] // gra nie skraca ".."
     [InlineData("/brak.xdb#xpointer(/Texture)", "brak.xdb", true)]
+    [InlineData("//Textures/imp.xdb#xpointer(/Texture)", "Textures/Imp.xdb", false)] // drugi ukośnik zdejmuje otwarcie pliku
+    [InlineData("///Textures/imp.xdb#xpointer(/Texture)", "//Textures/imp.xdb", true)]
     public void Links_follow_the_rules_of_the_game(string href, string path, bool missing)
     {
         var link = Read($"<Model><Texture href=\"{href}\"/></Model>").Fields[0].Link!;
@@ -61,6 +63,16 @@ public sealed class ObjectReaderTests
     [InlineData("<ExpSrcClipFolder href=\"/src/Clip/\"/>")]
     [InlineData("<SrcName href=\"/src/imp.mb\"/>")] // źródła, z którego powstał plik, gra nie czyta
     public void Empty_and_unused_links_are_not_missing(string field) => Assert.Null(Read($"<Model>{field}</Model>").Fields[0].Link);
+
+    [Theory]
+    [InlineData("0", false)]
+    [InlineData("0.5", true)]
+    public void Empty_volume_has_no_file_and_it_is_not_missing(string size, bool missing)
+    {
+        var volume = Read($"<AIGeometry><uid>735BFC92-00FD-4AE4-987E-42749C92B945</uid><AABBHalfSize><x>0</x><y>{size}</y><z>0</z></AABBHalfSize></AIGeometry>");
+
+        Assert.Equal(missing, volume.Fields[0].Link?.IsMissing ?? false);
+    }
 
     [Fact]
     public void Inline_object_is_read_and_can_be_pointed_at()

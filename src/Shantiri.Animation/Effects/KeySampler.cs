@@ -33,7 +33,7 @@ internal static class KeySampler
     public static uint Read(KeyTrack<uint> track, float frame)
     {
         var (low, high, part) = FindKeys(track.Frames, frame, clamps: true);
-        var first = (int)MathF.Round((1 - part) * 16384);
+        var first = (int)((1 - part) * 16384);
         var second = 16384 - first;
         var result = 0u;
         for (var shift = 0; shift < 32; shift += 8)
@@ -47,7 +47,7 @@ internal static class KeySampler
     private static (int Low, int High, float Part) FindKeys(short[] frames, float frame, bool clamps)
     {
         var (low, high) = (0, frames.Length - 1);
-        var whole = MathF.Round(frame - 0.5f);
+        var whole = MathF.Truncate(frame - 0.5f);
         while (high - low > 1)
         {
             var middle = (low + high) / 2;

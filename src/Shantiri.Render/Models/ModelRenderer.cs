@@ -181,7 +181,10 @@ public sealed class ModelRenderer : IModelRenderer
             if (model.Scene is null)
                 view = view with { Light = view.Light with { Fog = null, SkyDome = null, SunFlares = null, Clouds = null, Rain = [] } };
             else if (view.Light.Fog is { } fog)
-                view = view with { Background = fog.Color };
+            {
+                fog = fog with { Color = LightConstants.FindFogColor(fog, ViewTransform.Create(view.Camera, model.Min, 1, 1).Forward) };
+                view = view with { Light = view.Light with { Fog = fog }, Background = fog.Color };
+            }
             if (model.Scene is { IsMap: true, Camera: var start } && view.Camera.Distance - start.Distance is var farther and > 0 && view.Light.Fog is { } thick)
                 // Mapę można oddalić bardziej niż w grze. Mgła zostaje wtedy taka, jaką widać z kamery gry, bo inaczej zakryłaby wszystko.
                 view = view with { Light = view.Light with { Fog = thick with { Near = thick.Near + farther, Far = thick.Far + farther } } };
@@ -262,21 +265,26 @@ public sealed class ModelRenderer : IModelRenderer
 
             var (center, size) = ((min + max) / 2, Vector3.Distance(min, max) / 2 * 1.05f); // Zapas na kołysanie.
             var drops = RainDrop.Create(view.Light.Rain, ViewTransform.FindEye(view.Camera), view.Seconds);
-            if (FindWaterLevel(parts) is { } level)
+            var straight = ViewTransform.Create(view.Camera, center, size, (float)canvas.Width / canvas.Height);
+            if (FindWaterLevel(parts, straight) is { } level)
             {
                 // Obraz odbicia nie zawiera samej tafli i tego, co jest pod nią. H5-Render: docs/pseudocode/lighting.md §7, VA 00C45680
                 const float margin = 0.2f;
                 var mirrored = ViewTransform.CreateMirrored(view.Camera, center, size, (float)canvas.Width / canvas.Height, level);
                 _device.Begin(_reflectionSurface, _reflectionDepth, new(view.Background, 1));
                 _device.SetClipPlane(mirrored.FindClipPlane(new(0, 0, 1, margin - level)));
-                DrawScene(parts, drops, view, mirrored, isReflection: true);
+                // Na mapie przygody woda odbija tylko kolor mgły i wirtualne niebo. Tak działa gra bez opcji gfx_true_water_reflection.
+                // H5-Render: docs/engine/12b-light-details.md §4, VA 00C45680 i 00C44C70
+                if (model.Scene is { IsMap: true })
+                    DrawScene(Array.FindAll(parts, part => part.Content.Material.IsVirtualSky), [], view with { Pose = null }, mirrored, isReflection: true);
+                else
+                    DrawScene(parts, drops, view, mirrored, isReflection: true);
                 _device.SetClipPlane(null);
                 _device.End();
                 SetPlainTexture(3, _reflection);
             }
 
             _device.Begin(canvas.Target, canvas.Depth, new(view.Background, 1));
-            var straight = ViewTransform.Create(view.Camera, center, size, (float)canvas.Width / canvas.Height);
             DrawScene(parts, drops, view, straight, isReflection: false);
             var outlineStep = model.Scene is null ? 0.03f : 0.1f;
             if (view.ShowsOutlines)
@@ -290,12 +298,19 @@ public sealed class ModelRenderer : IModelRenderer
             _device.End();
         }
 
-        // Jedna płaszczyzna służy wszystkim taflom, tak jak w grze.
-        private static float? FindWaterLevel(PlacedPart[] parts)
+        // Jedna płaszczyzna służy wszystkim widocznym taflom: średnia po ich wierzchołkach. Gra bierze same widoczne wierzchołki,
+        // a tutaj liczą się wszystkie z części, którą choć trochę widać. H5-Render: docs/engine/12b-light-details.md §4, VA 00C45680
+        private static float? FindWaterLevel(PlacedPart[] parts, ViewTransform view)
         {
-            float[] levels = [.. parts.Where(part => part.Opacity > 0 && IsReflecting(part.Content.Material))
-                .Select(part => part.Content.Material.WaterLevel is not 0 and var level ? level : part.Center.Z)];
-            return levels.Length == 0 ? null : levels.Average();
+            var (sum, count) = (0.0, 0);
+            foreach (var part in parts.Where(part => part.Opacity > 0 && IsReflecting(part.Content.Material) && view.Sees(part.Center, part.Half + new Vector3(Margin))))
+            {
+                var level = part.Content.Material.WaterLevel;
+                foreach (var vertex in part.Buffers.Moved)
+                    sum += MathF.Abs(level) > 1e-12f ? level : Vector3.Transform(vertex.Position, part.Place).Z;
+                count += part.Buffers.Moved.Length;
+            }
+            return count == 0 ? null : (float)(sum / count);
         }
 
         // Tafla z zerową siłą odbicia byłaby niewidoczna. Podgląd pokazuje ją wtedy bez odbicia, jak gra z wyłączonym odbiciem wody.
@@ -412,7 +427,11 @@ public sealed class ModelRenderer : IModelRenderer
         private void SetMaterial(ModelPart part, float opacity, PartPass pass, LightConstants light, bool hasEnvironment, ModelView view)
         {
             var material = part.Material;
-            _device.SetVertexConstants(10, new Vector4(light.Back(material), 0), new(material.Color, material.IsSelfLit ? 1 : 0));
+            // Krycie zanikającej części mnoży też jej kolor, więc w połowie drogi jest ciemniejsza. Osobna droga części AM_TRANSPARENT
+            // i materiałów specjalnych nie jest pod tym względem opisana, więc zakładamy, że tam działa tylko samo krycie.
+            // H5-Render: docs/pseudocode/materials.md („Jak wygląda część w trakcie zanikania”), VA 00899720
+            var color = material.Color * (material.Kind == MaterialKind.Generic && material.Alpha != MaterialAlpha.Transparent ? opacity : 1);
+            _device.SetVertexConstants(10, new Vector4(light.Back(material), 0), new(color, material.IsSelfLit ? 1 : 0));
             _device.SetVertexConstants(49, new Vector4(material.UsesVertexAlpha ? 1 : 0, material.Zoom, material.Kind == MaterialKind.Surf ? 1 : 0, TextureMotion.FindSurfTime(material, view.Seconds)));
             SetStates(material, pass);
 
@@ -446,13 +465,13 @@ public sealed class ModelRenderer : IModelRenderer
             SetTexture(5, part.Lightmap, _white);
             _device.SetPixelShader(shader);
             _device.SetPixelConstants(0, new Vector4(LightConstants.GlossWeights(material.SpecFactor), 0));
-            // Test przezroczystości sprawdza samą teksturę, więc w przejściu z głębią krycie nie działa.
-            _device.SetPixelConstants(2, new(material.DetailScale), new Vector4(pass == PartPass.Depth ? 1 : opacity));
+            // Próg testu przezroczystości się nie zmienia, więc część z dziurami pojawia się dopiero przy kryciu 0,47.
+            _device.SetPixelConstants(2, new(material.DetailScale), new Vector4(opacity));
             _device.SetPixelConstants(6, new Vector4(material.DielMirror, material.MetalMirror, 0, 0));
             // Materiał, który dodaje kolor do tła, znika we mgle do czerni, więc jej nie rozjaśnia.
             // H5-Render: docs/pseudocode/materials.md (mieszanie i mgła), VA 00899350
             var fog = view.Light.Fog is { } found && material.IsInFog ? new Vector4(material.IsAdditive && pass != PartPass.Mirror ? Vector3.Zero : found.Color, 1) : default;
-            _device.SetPixelConstants(7, fog, new(material.Color, 0));
+            _device.SetPixelConstants(7, fog, new(color, 0));
             SetMotion(material, view.Seconds);
         }
 

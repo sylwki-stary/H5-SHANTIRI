@@ -40,7 +40,7 @@ internal sealed class ModelReader(ResourceLibrary library, bool isOnMap = false)
                 return allowsEmpty ? new(name, [], default, default, [])
                     : throw new InvalidDataException("Ten model jest pusty. Gra używa takich w obiektach, które pokazują sam efekt.");
             if (source.Type == "Geometry")
-                return Read(name, source, [], null);
+                return Read(name, source, null, null);
             if (geometry is not null)
                 return Read(name, geometry, source.Items("Materials"), ReadSkeleton(source));
             if (source.Find("Model") is not { } field || library.ReadObject(field) is not { } next)
@@ -50,8 +50,11 @@ internal sealed class ModelReader(ResourceLibrary library, bool isOnMap = false)
         return null;
     }
 
-    // H5-Render: docs/engine/08-parts.md, VA 00B78C90
-    private ModelContent Read(string name, ResourceObject geometry, IReadOnlyList<ResourceField> materials, SkeletonContent? skeleton)
+    /// <param name="materials">Null, gdy podgląd pokazuje samą siatkę.</param>
+    // Część, dla której zabrakło materiału, dostaje w grze domyślny. Gdy opis siatki nie ma listy MaterialQuantities, części biorą kolejne
+    // materiały, a ostatni się powtarza, ale nie ma wtedy ani domyślnego materiału, ani falowania.
+    // H5-Render: docs/engine/08-parts.md §1, VA 00B78C90
+    private ModelContent Read(string name, ResourceObject geometry, IReadOnlyList<ResourceField>? materials, SkeletonContent? skeleton)
     {
         if (geometry.ContentFile is not { } file)
             throw new InvalidDataException("Gra nie ma pliku z danymi siatki.");
@@ -69,7 +72,7 @@ internal sealed class ModelReader(ResourceLibrary library, bool isOnMap = false)
         var number = 0;
         for (var i = 0; i < Math.Min(count, meshes.Count); i++)
         {
-            var isInWind = i < wind.Count && FieldValues.IsTrue(wind[i].Text);
+            var isInWind = quantities.Count > 0 && i < wind.Count && FieldValues.IsTrue(wind[i].Text);
             // Wiele postaci ma tę listę pustą, a w grze się ruszają. Dlatego bez wpisu decyduje to, czy siatka ma kości.
             // To założenie: badania nie podają, co gra robi z krótszą listą.
             var isRigid = i < animated.Count && !FieldValues.IsTrue(animated[i].Text);
@@ -81,9 +84,14 @@ internal sealed class ModelReader(ResourceLibrary library, bool isOnMap = false)
                     Report("Opis siatki wymienia części, których nie ma w pliku");
                     continue;
                 }
-                var used = Math.Min(number, materials.Count - 1);
+                var used = quantities.Count > 0 ? number : Math.Min(number, (materials?.Count ?? 0) - 1);
                 if (!ready.TryGetValue(used, out var material))
-                    ready.Add(used, material = used < 0 ? DefaultMaterial : ReadMaterial(materials[used], used));
+                    ready.Add(used, material = used >= 0 && used < materials?.Count ? ReadMaterial(materials[used], used) : DefaultMaterial);
+                if (materials is not null && quantities.Count == 0 && materials.Count == 0)
+                    // Podgląd pokazuje taką część, żeby było co oglądać.
+                    Report("Model nie podaje żadnego materiału i nie ma listy MaterialQuantities, więc gra nie rysuje jego części. Tutaj są szare");
+                else if (materials is { Count: > 0 } && used >= materials.Count)
+                    Report("Model ma mniej materiałów niż części, więc ostatnie części są szare");
                 if (meshes[i].Parts[part] is { Indices.Length: > 0 } mesh)
                     parts.Add(new(isRigid ? mesh with { Skin = [] } : mesh, isInWind ? PutInWind(material) : material) { MeshName = i < names.Count ? names[i].Text : "" });
             }
@@ -104,7 +112,8 @@ internal sealed class ModelReader(ResourceLibrary library, bool isOnMap = false)
             ? material with { Spin = 0, WindSpeed = material.Spin + 1 }
             : material with { Spin = 0 };
 
-    // Bez szkieletu model stoi w pozie z siatki. H5-Render: docs/pseudocode/skinned-model.md §1, VA 009DC210
+    // Bez szkieletu model stoi tu w pozie z siatki. Gra nie tworzy wtedy ruchomych części modelu, który ma animacje.
+    // H5-Render: docs/engine/03f-missing-files.md, VA 00892F70; docs/pseudocode/skinned-model.md §1, VA 009DC210
     private SkeletonContent? ReadSkeleton(ResourceObject model)
     {
         var field = model.Find("Skeleton");
@@ -116,7 +125,7 @@ internal sealed class ModelReader(ResourceLibrary library, bool isOnMap = false)
             {
                 if (source.ContentFile is { } file)
                     return library.Read(file, GrannyReader.ReadSkeleton);
-                Report("Gra nie ma pliku ze szkieletem, więc model się nie porusza");
+                Report("Gra nie ma pliku ze szkieletem, więc animowany model nie ma w niej ruchomych części. Tutaj stoją nieruchomo");
                 return null;
             }
         }
@@ -124,7 +133,7 @@ internal sealed class ModelReader(ResourceLibrary library, bool isOnMap = false)
         {
             // Zgłasza to wiersz niżej.
         }
-        Report("Nie odczytano szkieletu, więc model się nie porusza");
+        Report("Nie odczytano szkieletu. Jeśli brakuje go też w grze, animowany model nie ma tam ruchomych części. Tutaj stoją nieruchomo");
         return null;
     }
 
@@ -190,7 +199,10 @@ internal sealed class ModelReader(ResourceLibrary library, bool isOnMap = false)
             "AM_DECAL" => MaterialAlpha.Decal,
             _ => MaterialAlpha.Opaque,
         };
-        var liesOnGround = isGeneric && source.Flag("ProjectOnTerrain");
+        // Materiał specjalny czyta tylko część pól, a resztę pliku gra pomija. H5-Render: docs/pseudocode/water-sky.md §1, VA 00898FFC
+        var hasBump = kind is not (MaterialKind.Sky or MaterialKind.Clouds or MaterialKind.Tracks);
+        var castsShadow = isGeneric ? alpha is not (MaterialAlpha.Overlay or MaterialAlpha.Decal) : kind is MaterialKind.Terrain or MaterialKind.Clouds;
+        var liesOnGround = kind is MaterialKind.Generic or MaterialKind.AnimatedWater or MaterialKind.Clouds && source.Flag("ProjectOnTerrain");
         if (liesOnGround && !isOnMap)
             Report("Materiał układa się w grze na terenie", name);
         if (kind == MaterialKind.Tracks)
@@ -201,12 +213,12 @@ internal sealed class ModelReader(ResourceLibrary library, bool isOnMap = false)
         return new()
         {
             Texture = ReadTexture(source, "Texture", name),
-            Bump = ReadTexture(source, "Bump", name),
-            Gloss = ReadTexture(source, "Gloss", name),
-            Detail = ReadTexture(source, "DetailTexture", name),
-            SpecFactor = source.Number("SpecFactor"),
+            Bump = hasBump ? ReadTexture(source, "Bump", name) : null,
+            Gloss = isGeneric ? ReadTexture(source, "Gloss", name) : null,
+            Detail = isGeneric ? ReadTexture(source, "DetailTexture", name) : null,
+            SpecFactor = isGeneric ? source.Number("SpecFactor") : 0,
             DetailScale = source.Number("DetailScale", 5),
-            Mirror = ReadTexture(source, "Mirror", name),
+            Mirror = isGeneric ? ReadTexture(source, "Mirror", name) : null,
             MetalMirror = source.Number("MetalMirror"),
             DielMirror = source.Number("DielMirror"),
             // Inne rodzaje niż zwykły leżą w kolejce jak materiał nakładany, bez względu na AlphaMode.
@@ -215,18 +227,19 @@ internal sealed class ModelReader(ResourceLibrary library, bool isOnMap = false)
             Alpha = isGeneric ? alpha : MaterialAlpha.Overlay,
             Spin = isGeneric ? number : 0,
             Scroll = kind == MaterialKind.Clouds ? number * 1000 / 1024 : 0,
-            Zoom = kind == MaterialKind.Sky && Math.Abs(number) > 1.1920929e-7f ? number : 1,
+            IsVirtualSky = source.Text("Effect") == "M_VIRTUAL_SKY",
+            Zoom = kind == MaterialKind.Sky && number > 1.1920929e-7f ? number : 1,
             WaterLevel = kind == MaterialKind.ReflectingWater ? number : 0,
             UsesVertexAlpha = kind is MaterialKind.Water or MaterialKind.AnimatedWater or MaterialKind.ReflectingWater or MaterialKind.Surf or MaterialKind.Terrain,
-            // Założenie: pozostałe rodzaje nie rzucają cienia. Badania mówią to tylko o wodzie animowanej (docs/pseudocode/shadows.md §5).
-            CastsShadow = isGeneric && alpha is not (MaterialAlpha.Overlay or MaterialAlpha.Decal) && source.Flag("CastShadow", true),
-            IsDynamic = source.Text("DynamicMode") == "DM_FORCE_DYNAMIC",
+            // Z materiałów specjalnych pole CastShadow czytają tylko grunt i chmury. Założenie: pozostałe rodzaje cienia nie rzucają.
+            CastsShadow = castsShadow && source.Flag("CastShadow", true),
+            IsDynamic = isGeneric && source.Text("DynamicMode") == "DM_FORCE_DYNAMIC",
             LiesOnGround = liesOnGround,
             IsAdditive = source.Flag("AddPlaced"),
-            IsTwoSided = source.Flag("Is2Sided"),
-            IsSelfLit = source.Text("LightingMode") == "L_SELFILLUM",
+            IsTwoSided = isGeneric && source.Flag("Is2Sided"),
+            IsSelfLit = isGeneric && source.Text("LightingMode") == "L_SELFILLUM",
             IsInFog = source.Flag("AffectedByFog", true),
-            Translucency = source.Vector("TranslucentColor"),
+            Translucency = isGeneric ? source.Vector("TranslucentColor") : default,
             Priority = (int)source.Number("Priority"),
         };
     }

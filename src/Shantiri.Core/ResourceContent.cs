@@ -7,7 +7,11 @@ namespace Shantiri.Core;
 public abstract record ResourceContent;
 
 /// <param name="Encoding">Nazwa kodowania dla użytkownika.</param>
-public sealed record TextContent(string Text, string Encoding) : ResourceContent;
+public sealed record TextContent(string Text, string Encoding) : ResourceContent
+{
+    /// <summary>Dlaczego gra nie pokaże tego tekstu, albo null.</summary>
+    public string? Problem { get; init; }
+}
 
 /// <param name="Width">Wymiary największego poziomu.</param>
 /// <param name="Levels">Liczba poziomów (mipmap) w pliku, razem z największym.</param>

@@ -201,6 +201,9 @@ internal sealed class EffectReader(ResourceLibrary library)
             else
             {
                 _problems.UnionWith(model.Problems);
+                // H5-Render: docs/engine/13a-effect-functions.md §1, VA 00B77126
+                if (model.Skeleton is null && IsSet(animation) && TryRead(field)?.Find("Skeleton") is var skeleton && IsSet(skeleton))
+                    _problems.Add($"Model {FileOf(field)} w efekcie ma się ruszać, a nie odczytano jego szkieletu. W grze cały efekt wtedy znika.");
                 if (model.Skeleton is not null && IsSet(animation))
                 {
                     // Zakładamy, że SpeedFactor przyspiesza klip także tutaj, bo efekt podaje prędkość z obiektu animacji.

@@ -38,6 +38,18 @@ public sealed class TextTests : IDisposable
     }
 
     [Fact]
+    public void Text_that_the_game_cannot_read_has_a_warning()
+    {
+        _game.AddLoose("a.txt", [0xFF, 0xFE, .. Encoding.Unicode.GetBytes("Imp")]);
+        _game.AddLoose("b.txt", Encoding.UTF8.GetBytes("Imp"));
+        _game.AddLoose("c.lua", Encoding.UTF8.GetBytes("Imp"));
+        var library = _game.Load();
+
+        Assert.Equal([("Imp", false), ("Imp", true), ("Imp", false)], new[] { "a.txt", "b.txt", "c.lua" }.Select(path => (TextContent)library.ReadContent(library.GetFile(path)!)!)
+            .Select(text => (text.Text, text.Problem is not null)));
+    }
+
+    [Fact]
     public void Texts_scripts_and_objects_show_their_content()
     {
         AddFiles();

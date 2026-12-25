@@ -42,12 +42,18 @@ internal static class LightReader
         Vector3 NotBlack(string field, float neutral) => source.Vector(field) is var color && color != Vector3.Zero ? color : new(neutral);
     }
 
-    // Obrazu z pola ColorTexture, który barwi mgłę zależnie od kierunku, badania nie opisują, więc mgła ma jeden kolor.
     // H5-Render: docs/engine/05-ndb-classes.md (SDistanceFog); docs/pseudocode/particle-shading.md §3, VA 009ADD40
     private static SceneFog? ReadFog(ResourceLibrary library, ResourceField? field) => TryRead(library, field) is { } fog
         ? new(fog.Find("Color") is null ? new(0.768627f, 0.666667f, 0.368627f) : fog.Vector("Color"),
             fog.Number("MinDist"), fog.Number("MaxDist", 300), fog.Number("MinZDis", -10000), fog.Number("MaxZDis", -10001))
+        {
+            Panorama = ReadPanorama(library, fog.Find("ColorTexture")),
+        }
         : null;
+
+    // Z obrazka w innym formacie gra nie korzysta. H5-Render: docs/pseudocode/particle-shading.md §3, VA 00B732E0
+    private static TextureImage? ReadPanorama(ResourceLibrary library, ResourceField? field) =>
+        TryRead(library, field) is { } source && source.Text("Format") == "TF_8888" ? ModelReader.ReadTexture(library, field!)?.Levels[0] : null;
 
     // H5-Render: docs/engine/14b-terrain-helpers.md §5, VA 00B24D50
     private static ModelContent? ReadSkyDome(ResourceLibrary library, ResourceField? field)
