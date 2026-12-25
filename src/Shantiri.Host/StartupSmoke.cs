@@ -352,12 +352,24 @@ internal static class StartupSmoke
             return;
         }
         // Plik odłożony w zasobach czeka na półce projektu.
-        window.Shell.Show(ViewIds.Assets, TestSign);
+        var sign = session.Projects.CurrentId!;
+        window.Shell.Show(ViewIds.Assets, TestObject);
         await Task.Delay(300);
-        Find<Button>(window).First(button => button.Name == "ProjectButton").RaiseEvent(new(ButtonBase.ClickEvent));
-        window.Shell.Navigate(ViewIds.MapObject);
+        var assets = Find<AssetsView>(window).Single();
+        Find<ToggleButton>(assets).First(button => button.Name == "ProjectButton").IsChecked = true;
         await Task.Delay(300);
-        if (Find<ListBox>(view).First(list => list.Name == "ShelfItems").Items.Count != 1)
+        var panel = Find<ProjectPanel>(assets).Single();
+        Find<CheckBox>(panel).First().IsChecked = true; // Najnowszy projekt jest pierwszy.
+        await Task.Delay(100);
+        Find<Button>(panel).First(button => button.Name == "CreateProjectButton").RaiseEvent(new(ButtonBase.ClickEvent));
+        await Task.Delay(1500);
+        if (session.Projects.Current is not { Source: null, Assets: [TestObject] } started || started.Id == sign || Find<ModelViewport>(view).First() is not { HasImage: true })
+            errors.WriteLine("Nowy projekt z zasobów nie ma od razu wybranego modelu.");
+        window.Shell.Show(ViewIds.Assets, TestObject);
+        await Task.Delay(300);
+        Find<Button>(panel).Where(button => Equals(button.Content, "Otwórz")).ElementAt(1).RaiseEvent(new(ButtonBase.ClickEvent));
+        await Task.Delay(1000);
+        if (session.Projects.CurrentId != sign || Find<ListBox>(view).First(list => list.Name == "ShelfItems").Items.Count != 1)
             errors.WriteLine("Projekt nie pokazuje pliku dodanego w zasobach.");
         models.SelectedIndex = 0;
         await Task.Delay(1500);

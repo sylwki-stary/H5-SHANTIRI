@@ -64,6 +64,9 @@ public sealed record MapObjectSlot(string Field, string Title, string Type, stri
 
     public static IReadOnlyList<MapObjectSlot> For(MapObjectType type) =>
         [Model, Animations, Effect, .. type.HasOwner ? (MapObjectSlot[])[OwnedEffect] : [], VisitSound, PlaceSound, Icon];
+
+    /// <summary>Pierwsze miejsce, do którego pasuje plik, albo null.</summary>
+    public static MapObjectSlot? Find(MapObjectType type, ResourceFile? file) => file is null ? null : For(type).FirstOrDefault(slot => slot.Type == file.ObjectType);
 }
 
 /// <summary>Pole mapy względem obiektu, który stoi na polu (0, 0) i nie jest obrócony.</summary>

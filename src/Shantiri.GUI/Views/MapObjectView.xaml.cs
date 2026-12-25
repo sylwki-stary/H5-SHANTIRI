@@ -80,6 +80,18 @@ public partial class MapObjectView : UserControl, IResourceView, IPlaceView, ISt
 
     void IResourceView.Show(string path) => Model.Show(path);
 
+    /// <summary>Przechodzi do projektu.</summary>
+    internal void Open(string id) => Model.Go(id);
+
+    /// <summary>Zaczyna projekt od obiektu mapy, a z innym plikiem od czystego opisu, w którym ten plik już jest.</summary>
+    internal void Create(string name, MapObjectType type, ResourceFile file)
+    {
+        if (file.ObjectType == type.Name)
+            Model.Create(name, type.Name, file.Path);
+        else
+            Model.Create(name, type, file);
+    }
+
     void IStateView.Save()
     {
         Model.Finish();

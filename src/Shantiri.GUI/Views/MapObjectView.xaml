@@ -217,7 +217,7 @@
             <Grid>
               <StackPanel Visibility="{Binding IsShelfEmpty, Converter={StaticResource ShowWhen}}">
                 <TextBlock Style="{DynamicResource Secondary}"
-                           Text="Tu trafiają pliki, które chcesz mieć pod ręką. W zasobach zaznacz plik i wybierz „Dodaj do projektu”." />
+                           Text="Tu trafiają pliki, które chcesz mieć pod ręką. W zasobach zaznacz plik i wybierz „Użyj w projekcie…”." />
                 <Button Content="Przejdź do zasobów" HorizontalAlignment="Left" Margin="0,8,0,0" Click="OpenAssets" />
               </StackPanel>
               <ListBox x:Name="ShelfItems" ItemsSource="{Binding Shelf}" SelectedItem="{Binding SelectedShelf}" MouseDoubleClick="InsertClicked"

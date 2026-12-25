@@ -66,6 +66,23 @@ public sealed record MapObjectProjects
         return this with { Items = [.. Items, project], CurrentId = project.Id };
     }
 
+    /// <summary>
+    /// Dodaje projekt od czystego pliku, który ma już odłożony ten plik. Pasujący do któregoś miejsca jest w nim od razu wstawiony.
+    /// </summary>
+    public MapObjectProjects AddWith(string name, MapObjectType type, ResourceFile asset)
+    {
+        var projects = Add(name, type.Name, null);
+        return projects.Update(projects.CurrentId!, project => project with
+        {
+            Assets = [asset.Path],
+            Design = MapObjectSlot.Find(type, asset) is { } slot ? (BlankMapObject.Create(type) with { Name = project.Name }).SetBlock(slot, asset).ToSaved() : null,
+        });
+    }
+
+    /// <summary>Projekt, w którym jest już ten własny obiekt z moda, albo null.</summary>
+    public MapObjectProject? FindOwn(string? source) => source is not null && source.StartsWith(MapObjectDesign.Folder + "/", StringComparison.OrdinalIgnoreCase)
+        ? Items.FirstOrDefault(project => source.Equals(project.Source, StringComparison.OrdinalIgnoreCase)) : null;
+
     /// <summary>Pokazuje projekt albo, przy null, ekran startowy.</summary>
     public MapObjectProjects Show(string? id) => Find(id) is { } project
         ? Update(project.Id, item => item with { IsOpen = true }) with { CurrentId = project.Id } : this with { CurrentId = null };
