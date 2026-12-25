@@ -27,7 +27,7 @@ public sealed class ModelDesigner(IAnimator animator, Func<byte[], TextureImage>
     private const string Simplified = "_LOD";
 
     /// <summary>Przy mniejszej części wspólnych kości pasują już tylko pojedyncze, na przykład głowa.</summary>
-    // Zmierzone na Przystani: w jednej linii ulepszeń wspólne jest ponad 80% kości, a między liniami najwyżej jedna trzecia.
+    // Zmierzone na Przystani: w jednej linii ulepszeń wspólne jest co najmniej 76% kości, a między liniami najwyżej 44%.
     private const float SmallestShare = 0.6f;
 
     public IReadOnlyList<ModelRelative> FindRelatives(IResourceLibrary library, string model, CancellationToken cancellation = default)
