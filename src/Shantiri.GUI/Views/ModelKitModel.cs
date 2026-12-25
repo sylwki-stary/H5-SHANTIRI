@@ -79,6 +79,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
             ShowRows();
         };
         Preview.PropertyChanged += (_, _) => ShowBones();
+        Start = new(session);
         Start.Created += Create;
         Borrow = new(session, _pictures);
         _kits = [.. session.Kits.Load(out var problems)];
@@ -94,7 +95,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    public ModelKitStart Start { get; } = new();
+    public ModelKitStart Start { get; }
     public ModelKitBorrow Borrow { get; }
     public AnimationPlayer Player { get; }
     public SceneLighting Lighting { get; } = new();
@@ -126,7 +127,11 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
     /// <summary>Model jest wczytany.</summary>
     public bool IsReady => IsKit && _workshop is not null;
     public string Problem { get; private set; } = "";
-    public string About => _kit is null ? "" : $"Model: {_kit.Model}. Szkielet i animacje z gry, bez zmian.";
+    public string About => _kit is null ? "" : _kit.Copy is null ? $"Model: {_kit.Model}. Szkielet i animacje z gry, bez zmian."
+        : $"Model: {_kit.Model}, wersja z moda. Zestaw ma u siebie jej kopię, więc następne zapisy w modzie go nie zmienią. Animacje z gry, bez zmian.";
+
+    /// <summary>Skąd są części, od których zestaw zaczyna.</summary>
+    private static string DescribeBase(ModelKit? kit) => kit?.Copy is null ? "z gry" : "z moda";
 
     public KitPage Page
     {
@@ -178,7 +183,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
     public string Title => !IsReady ? "" : Page switch
     {
         KitPage.Compose => _kit!.Variants.FirstOrDefault(variant => variant.Look.IsSame(_kit.Look))?.Name is { } name ? $"{_kit.Name}: {name}"
-            : _kit.Look.IsOriginal ? $"{_kit.Name}, jak w grze" : $"{_kit.Name}, nowy wygląd",
+            : _kit.Look.IsOriginal ? $"{_kit.Name}, {(_kit.Copy is null ? "jak w grze" : "wersja z moda")}" : $"{_kit.Name}, nowy wygląd",
         KitPage.Import when _check is not null => $"{_kit!.Name} z nową częścią",
         _ => $"{_kit!.Name}, podział na części",
     };
@@ -238,7 +243,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
         }
     }
 
-    public string CombinationsText => _kit is null ? "" : _kit.Parts.Count == 0 ? "Zestaw ma na razie tylko części z gry. Gotowe pliki dodasz przyciskiem „Dodaj części”, a nowe zaczniesz robić na zakładce Zestaw."
+    public string CombinationsText => _kit is null ? "" : _kit.Parts.Count == 0 ? $"Zestaw ma na razie tylko części {DescribeBase(_kit)}. Gotowe pliki dodasz przyciskiem „Dodaj części”, a nowe zaczniesz robić na zakładce Zestaw."
         : $"Możliwe kombinacje z tego zestawu: {_kit.Combinations:N0}";
 
     // Zaznaczona część
@@ -270,7 +275,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
                     : "Dodatek, na przykład kapelusz albo naramiennik, leży na modelu i niczego nie zastępuje. Zestaw nie ma jeszcze żadnego.")] : [new("", "W tym miejscu model nie ma nic.")];
             return
             [
-                new("Źródło", ShownPart is { Origin: { } origin } ? $"model {origin.Model} z gry, przeliczony na szkielet tej jednostki" : ShownPart is { IsPainted: true } ? "oryginalny model z gry, w kopii tekstury z nowym kolorem" : ShownPart is { } part ? $"plik {part.File} w folderze zestawu" : "oryginalny model z gry"),
+                new("Źródło", ShownPart is { Origin: { } origin } ? $"model {origin.Model} {(origin.Copy is null ? "z gry" : "z moda")}, przeliczony na szkielet tej jednostki" : ShownPart is { IsPainted: true } ? $"model tej jednostki {DescribeBase(_kit)}, w kopii tekstury z nowym kolorem" : ShownPart is { } part ? $"plik {part.File} w folderze zestawu" : $"model tej jednostki {DescribeBase(_kit)}"),
                 .. picture.IsReady && picture.Problem.Length == 0 ? (PropertyText[])[new("Trójkąty", $"{picture.Triangles:N0}"), new("Kości", CheckRow.JoinShort(picture.Bones))] : [],
                 .. picture.Problem.Length > 0 ? (PropertyText[])[new("Problem", picture.Problem)] : [],
                 .. ShownPart is null ? [] : (PropertyText[])[new("Zastępuje", ShownPart.IsAddition ? "nic, leży na modelu" : $"oryginalną część: {SlotTitle}")],
@@ -642,7 +647,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
             SetLook(_kit.EmptySlots.ToArray().Aggregate(_kit.Look, (look, slot) => look.Choose(slot.Id, null)));
     }
 
-    public string TotalText => _view is null ? "" : $"{ResourceText.Count(_view.Triangles, "trójkąt", "trójkąty", "trójkątów")}, w grze {_kit!.Cut.Length:N0}";
+    public string TotalText => _view is null ? "" : $"{ResourceText.Count(_view.Triangles, "trójkąt", "trójkąty", "trójkątów")}, {(_kit!.Copy is null ? "w grze" : "w wersji z moda")} {_kit.Cut.Length:N0}";
 
     public string VariantName
     {
@@ -671,7 +676,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
     public string SaveHint => !IsReady ? "" : _isSaving ? "Trwa zapis." : _isAdding ? "Trwa dodawanie części." : _session.GameFolder is not { IsReady: true } game ? "Najpierw wskaż folder gry."
         : game.FindModPath(ModName) is null ? "Wpisz nazwę moda, która może być nazwą pliku."
         : _library is not { HasLinks: true } ? "Trwa odczyt powiązań między plikami. Zapis będzie możliwy za chwilę."
-        : _kit!.Look.IsOriginal ? "To jest wygląd z gry, więc nie ma czego zapisywać. Wybierz inną część." : "";
+        : _kit is { Copy: null, Look.IsOriginal: true } ? "To jest wygląd z gry, więc nie ma czego zapisywać. Wybierz inną część." : "";
     public bool CanSave => IsReady && SaveHint.Length == 0;
     public bool CanRestore => IsReady && _mods.Count > 0 && !_isSaving && !_isAdding;
     public string RestoreHint => _mods.Count == 0 ? "Żaden mod zapisany w SHANTIRI nie zmienia tego modelu."
@@ -688,7 +693,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
 
     public string CutHint => _kit is null ? "" : IsCutLocked ? "Linie są zablokowane, bo zestaw ma już nowe części, które się na nich kończą. Po przesunięciu linii przestałyby pasować."
         : Slot is null ? "Dodatki nie należą do oryginalnego ciała. Wybierz inne miejsce z lewej."
-        : Slot.IsWhole ? $"„{Slot.Name}” to w grze osobna siatka, więc nie trzeba jej wycinać."
+        : Slot.IsWhole ? $"„{Slot.Name}” to w modelu osobna siatka, więc nie trzeba jej wycinać."
         : $"Maluj po modelu. Trójkąty pod pędzlem przejdą do miejsca „{Slot.Name}”. Inne miejsce wybierzesz z lewej.";
 
     /// <summary>Wielkość pędzla od 0 do 1.</summary>
@@ -880,15 +885,16 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
         Refresh();
     }
 
-    private async void Create(ResourceFile file, string name)
+    private async void Create(ResourceFile file, string name, Task<ModelCopy?> starting)
     {
         if (_session.ModelDesigner is not { } designer || _session.Library is not { } library)
             return;
         Start.Problem = "";
         try
         {
+            var copy = await starting;
             var kit = await Task.Run(() => _session.Kits.Add(designer.CreateKit(library,
-                designer.FindModel(library, file) ?? throw new InvalidDataException("Ta jednostka nie ma modelu, który da się pociąć."), name)));
+                designer.FindModel(library, file) ?? throw new InvalidDataException("Ta jednostka nie ma modelu, który da się pociąć."), name, copy), copy));
             _kits.Add(kit);
             Page = KitPage.Compose;
             Open(kit);
@@ -1186,7 +1192,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
             {
                 var chosen = kit.Look.Choices.GetValueOrDefault(slot.Id);
                 var count = IsCut ? $"{kit.CountTriangles(slot.Id):N0}" : $"{1 + kit.Parts.Count(part => part.Slot == slot.Id)}";
-                return new SlotRow("Części główne", slot.Id, null, slot.Name, chosen is null ? "z gry" : chosen == KitLook.None ? "puste" : kit.FindPart(chosen)?.Name ?? "z gry",
+                return new SlotRow("Części główne", slot.Id, null, slot.Name, chosen is null ? DescribeBase(kit) : chosen == KitLook.None ? "puste" : kit.FindPart(chosen)?.Name ?? DescribeBase(kit),
                     $"PartColor{number % _colors.Count + 1}", count, FindPicture(slot.Id, IsCompose ? chosen : null))
                 {
                     IsEmpty = chosen == KitLook.None,
@@ -1209,7 +1215,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
             ? [.. additions.Where(part => KitGroup.Find(part.Group).Id == _group).Select(part => new PartTile(part.Id, part.Name, kit.Look.Additions.Contains(part.Id), FindPicture(null, part.Id)))]
             :
             [
-                Create(null, "Z gry"),
+                Create(null, kit.Copy is null ? "Z gry" : "Z moda"),
                 .. kit.Parts.Where(part => part.Slot == _slot).Select(part => Create(part.Id, part.Name)),
                 Create(KitLook.None, "Puste"),
             ];
@@ -1232,7 +1238,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
     {
         string[] names = [.. look.Choices.Values.Concat(look.Additions).Select(id => kit.FindPart(id)?.Name).OfType<string>()];
         var empty = look.Choices.Count(choice => choice.Value == KitLook.None);
-        return names.Length == 0 && empty == 0 ? "wygląd z gry" : string.Join(", ", empty == 0 ? names : [.. names, ResourceText.Count(empty, "miejsce puste", "miejsca puste", "miejsc pustych")]);
+        return names.Length == 0 && empty == 0 ? $"wygląd {DescribeBase(kit)}" : string.Join(", ", empty == 0 ? names : [.. names, ResourceText.Count(empty, "miejsce puste", "miejsca puste", "miejsc pustych")]);
     }
 
     private PartPicture? FindPicture(string? slot, string? part)
@@ -1268,15 +1274,16 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
         EndPlacing();
         if (ShownPart is not { } part)
             return;
-        Change(_kit!.WithoutPart(part.Id));
+        var files = _kit!.Files;
+        Change(_kit.WithoutPart(part.Id));
         // Historia mogłaby przywrócić wygląd z częścią, której już nie ma.
         _looks.Clear();
         _tile = null;
         try
         {
-            // Kopie tej części mogą nadal korzystać z tego pliku.
-            if (_kit!.Parts.All(other => other.File != part.File))
-                _session.Kits.DeleteFile(_kit, part.File);
+            // Inne części mogą nadal korzystać z tego samego pliku.
+            foreach (var file in files.Except(_kit.Files, StringComparer.OrdinalIgnoreCase))
+                _session.Kits.DeleteFile(_kit, file);
         }
         catch (Exception e) when (IsDiskProblem(e))
         {
@@ -1399,15 +1406,15 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
     /// <summary>Wraca do podziału, który program proponuje według kości.</summary>
     public async void ProposeCut()
     {
-        if (!CanEditCut || _session.ModelDesigner is not { } designer || _library is not { } library || _workshop is not { } workshop)
+        if (!CanEditCut || _workshop is not { } workshop)
             return;
         try
         {
-            var fresh = await Task.Run(() => designer.CreateKit(library, workshop.Model, ""));
+            var fresh = await Task.Run(workshop.Propose);
             if (_workshop != workshop || !CanEditCut)
                 return;
             _cuts.Add((_kit!.Slots, _kit.Cut));
-            PutCut((fresh.Slots, fresh.Cut));
+            PutCut(fresh);
         }
         catch (Exception e) when (IsDiskProblem(e))
         {
@@ -1712,6 +1719,8 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
                         continue;
                     }
                     KitPart part;
+                    if (tile.Copy is { } copy)
+                        _session.Kits.WriteCopy(kit, copy);
                     if (check is null)
                         kit = kit with { Parts = [.. kit.Parts, part = tile.Part with { Id = ModelKit.CreateId(), Name = kit.FindFreeName(tile.Part.Name) }] };
                     else

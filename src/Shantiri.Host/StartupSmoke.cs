@@ -485,6 +485,13 @@ internal static class StartupSmoke
         await WaitFor(() => IsEnabled("SaveButton"));
         Click("SaveButton");
         await WaitForMods(1);
+        // Nowy zestaw może zacząć od modelu, który jest już w modzie, i trzyma jego kopię.
+        Click("NewKitButton");
+        if (!await WaitFor(() => Find<RadioButton>(view).First(button => button.Name == "StartFromMod") is { IsVisible: true, IsChecked: true }))
+            errors.WriteLine("Projektant modeli nie zaproponował wersji z moda.");
+        Click("CreateKitButton");
+        if (!await WaitFor(() => session.Kits.Load(out _).Any(known => known.Copy is { } copy && File.Exists(Path.Combine(session.Kits.GetFolder(known), copy)))))
+            errors.WriteLine("Projektant modeli nie utworzył zestawu od wersji z moda.");
         await WaitFor(() => IsEnabled("RestoreButton"));
         Click("RestoreButton");
         await WaitForMods(0);

@@ -8,6 +8,9 @@ namespace Shantiri.Core;
 /// <param name="Triangles">Wybrane trójkąty modelu, po jednym bicie na każdy.</param>
 public sealed record KitOrigin(string Model, string Shape, byte[] Triangles)
 {
+    /// <summary>Nazwa z <see cref="ModelCopy"/>, gdy część jest z wersji modelu z moda. Null oznacza oryginał z gry.</summary>
+    public string? Copy { get; init; }
+
     public static byte[] Pack(IReadOnlyList<bool> chosen)
     {
         var bits = new byte[(chosen.Count + 7) / 8];
@@ -17,15 +20,23 @@ public sealed record KitOrigin(string Model, string Shape, byte[] Triangles)
         return bits;
     }
 
-    public bool IsSame(KitOrigin? other) => other is not null && (Model, Shape) == (other.Model, other.Shape) && Triangles.AsSpan().SequenceEqual(other.Triangles);
+    public bool IsSame(KitOrigin? other) => other is not null && (Model, Shape, Copy) == (other.Model, other.Shape, other.Copy) && Triangles.AsSpan().SequenceEqual(other.Triangles);
 
     public bool Has(int triangle) => triangle / 8 < Triangles.Length && (Triangles[triangle / 8] >> triangle % 8 & 1) != 0;
 }
 
+/// <summary>
+/// Wersja modelu, którą zapisało w modzie SHANTIRI, na przykład z Blendera. Zestaw trzyma ją u siebie, bo następny zapis tej jednostki zastąpi
+/// w modzie te same pliki.
+/// </summary>
+/// <param name="Name">Nazwa pliku w folderze zestawu. Ta sama wersja ma zawsze tę samą.</param>
+public sealed record ModelCopy(string Name, byte[] Content);
+
 /// <summary>Model, którego szkielet pasuje do szkieletu jednostki.</summary>
 /// <param name="Shared">Ile kości jednostki ma ten model, z tą samą nazwą, w tym samym miejscu szkieletu i z tą samą proporcją długości.</param>
 /// <param name="Bones">Ile kości ma jednostka.</param>
-public sealed record ModelRelative(ResourceFile Model, int Shared, int Bones)
+/// <param name="Copy">Wersja z moda albo null, gdy to oryginał z gry.</param>
+public sealed record ModelRelative(ResourceFile Model, int Shared, int Bones, ModelCopy? Copy = null)
 {
     public float Share => (float)Shared / Math.Max(1, Bones);
 }

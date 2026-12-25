@@ -28,6 +28,9 @@ public static class BoneNames
         ("cape", "peleryna", Form.Feminine), ("global", "cały model", Form.Masculine), ("root", "cały model", Form.Masculine),
     ];
 
+    /// <summary>Czy po nazwie widać, że kość trzyma broń albo tarczę, a nie część ciała.</summary>
+    public static bool IsWeapon(string bone) => Words.FirstOrDefault(known => bone.Contains(known.Word, StringComparison.OrdinalIgnoreCase)).Name is "broń" or "tarcza";
+
     /// <summary>Polska nazwa razem z nazwą z gry, na przykład „Lewe przedramię (L_ForeArm)”. Nieznana kość ma tylko nazwę z gry.</summary>
     /// <param name="all">Nazwy wszystkich kości szkieletu.</param>
     public static string Describe(string bone, IReadOnlyCollection<string> all)

@@ -36,14 +36,15 @@ internal static class CutPlanner
         var body = new string[mesh.Count];
         for (var triangle = 0; triangle < mesh.Count; triangle++)
             body[triangle] = mesh.GetWeights(triangle).GroupBy(weight => bones[weight.Bone], weight => weight.Weight).MaxBy(group => group.Sum())?.Key ?? Torso;
+        var meshes = source.Parts.Index().GroupBy(part => part.Item.Mesh, part => part.Index).ToArray();
+        var weapons = meshes.Length > 1 ? JoinWeapons(source, mesh, body) : [];
         Settle(mesh, body);
 
         var names = new UniqueNames();
         var whole = new Dictionary<int, KitSlot>();
-        var meshes = source.Parts.Index().GroupBy(part => part.Item.Mesh, part => part.Index).ToArray();
         foreach (var (group, triangles) in meshes.Select(group => (group, Enumerable.Range(0, mesh.Count).Where(triangle => group.Contains(mesh.PartOf[triangle])).ToArray())))
-            if (meshes.Length > 1 && triangles.GroupBy(triangle => body[triangle]).Count(slot => slot.Count() >= SmallShare * triangles.Length) < 2)
-                whole.Add(group.Key, new($"mesh-{group.Key}", names.Add(DescribeMesh(source.Parts[group.First()].Name)), IsWhole: true));
+            if (weapons.Contains(group.Key) || meshes.Length > 1 && triangles.GroupBy(triangle => body[triangle]).Count(slot => slot.Count() >= SmallShare * triangles.Length) < 2)
+                whole.Add(group.Key, new(GetId(group.Key), names.Add(DescribeMesh(source.Parts[group.First()].Name)), IsWhole: true));
 
         KitSlot[] slots =
         [
@@ -54,6 +55,25 @@ internal static class CutPlanner
         return (slots, [.. Enumerable.Range(0, mesh.Count).Select(triangle =>
             (byte)Array.FindIndex(slots, slot => slot.Id == (whole.TryGetValue(source.Parts[mesh.PartOf[triangle]].Mesh, out var own) ? own.Id : body[triangle])))]);
     }
+
+    /// <summary>Do osobnej siatki broni dokłada to, co w innych siatkach rusza się razem z nią, na przykład owijki na drzewcu.</summary>
+    /// <returns>Numery siatek broni.</returns>
+    private static HashSet<int> JoinWeapons(ExchangeSource source, KitMesh mesh, string[] slots)
+    {
+        int[] bones = [.. Enumerable.Range(0, mesh.Count).Select(triangle => mesh.GetWeights(triangle).GroupBy(weight => weight.Bone, weight => weight.Weight).MaxBy(group => group.Sum())?.Key ?? -1)];
+        var weapons = new Dictionary<int, int>();
+        foreach (var triangles in Enumerable.Range(0, mesh.Count).GroupBy(mesh.GetMesh))
+            if (triangles.CountBy(triangle => bones[triangle]).MaxBy(bone => bone.Value) is { Key: >= 0 } main && main.Value > (1 - SmallShare) * triangles.Count()
+                && BoneNames.IsWeapon(source.Skeleton!.Bones[main.Key].Name))
+                weapons.TryAdd(main.Key, triangles.Key);
+        for (var triangle = 0; triangle < mesh.Count; triangle++)
+            if (weapons.TryGetValue(bones[triangle], out var weapon))
+                slots[triangle] = GetId(weapon);
+        return [.. weapons.Values];
+    }
+
+    /// <summary>Znacznik miejsca, które jest osobną siatką.</summary>
+    private static string GetId(int mesh) => $"mesh-{mesh}";
 
     /// <summary>Miejsce każdej kości. Kość o nieznanej nazwie idzie tam, gdzie nadrzędna.</summary>
     public static string[] FindBoneSlots(SkeletonContent? skeleton)
@@ -90,11 +110,17 @@ internal static class CutPlanner
             for (var triangle = 0; triangle < mesh.Count; triangle++)
                 if (mesh.Neighbors[triangle].Where(other => slots[other] != slots[triangle]).GroupBy(other => slots[other]).FirstOrDefault(group => group.Count() >= 2) is { } around)
                     slots[triangle] = around.Key;
+        // Liczy każdą siatkę osobno, bo gęsta kolczuga na tułowiu nie robi skrawka z tułowia pod nią.
+        var counts = slots.Index().CountBy(slot => (mesh.GetMesh(slot.Index), slot.Item)).ToDictionary();
         foreach (var piece in mesh.FindIslands((a, b) => slots[a] == slots[b]))
-            if (piece.Count * 10 < slots.Count(slot => slot == slots[piece[0]])
+            if (piece.Count * 10 < counts[(mesh.GetMesh(piece[0]), slots[piece[0]])]
                 && piece.SelectMany(triangle => mesh.Neighbors[triangle]).Where(other => slots[other] != slots[piece[0]]).GroupBy(other => slots[other]).MaxBy(group => group.Count()) is { } nearest)
+            {
+                counts[(mesh.GetMesh(piece[0]), slots[piece[0]])] -= piece.Count;
+                counts[(mesh.GetMesh(piece[0]), nearest.Key)] += piece.Count;
                 foreach (var triangle in piece)
                     slots[triangle] = nearest.Key;
+            }
     }
 
     private static string DescribeMesh(string name)

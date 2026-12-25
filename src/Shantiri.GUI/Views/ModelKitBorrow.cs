@@ -9,7 +9,7 @@ internal sealed class ModelKitBorrow(CoreSession session, PartPictures pictures)
 {
     private const string PictureKey = "obca:";
 
-    private (IResourceLibrary Library, string Model, RelativeRow[] Rows)? _found; // Porównanie szkieletów całej gry trwa, a wynik zależy tylko od plików.
+    private (IResourceLibrary Library, string Model, string? Copy, RelativeRow[] Rows)? _found; // Porównanie szkieletów całej gry trwa, a wynik zależy tylko od plików.
     private CancellationTokenSource? _work;
     private IResourceLibrary? _library;
     private IModelWorkshop? _workshop;
@@ -41,7 +41,7 @@ internal sealed class ModelKitBorrow(CoreSession session, PartPictures pictures)
             if (value is null || value == _selected)
                 return;
             _selected = value;
-            ShowParts(value.Relative.Model.Path);
+            ShowParts(value.Relative);
         }
     }
 
@@ -49,7 +49,7 @@ internal sealed class ModelKitBorrow(CoreSession session, PartPictures pictures)
     {
         Close();
         (_library, _kit, _workshop, _kits) = (library, kit, workshop, [.. kits]);
-        if (_found is { } found && found.Library == library && found.Model == kit.Model)
+        if (_found is { } found && found.Library == library && (found.Model, found.Copy) == (kit.Model, kit.Copy))
         {
             Fill(found.Rows);
             return;
@@ -61,12 +61,12 @@ internal sealed class ModelKitBorrow(CoreSession session, PartPictures pictures)
             return;
         }
         var cancellation = StartWork();
-        ListText = "Porównuję szkielety modeli z gry.";
+        ListText = "Porównuję szkielety modeli z gry i z modów.";
         Refresh();
         try
         {
-            RelativeRow[] rows = await Task.Run(() => designer.FindRelatives(library, kit.Model, cancellation).Select(relative => new RelativeRow(relative)).ToArray(), cancellation);
-            _found = (library, kit.Model, rows);
+            RelativeRow[] rows = await Task.Run(() => designer.FindRelatives(library, kit, cancellation).Select(relative => new RelativeRow(relative)).ToArray(), cancellation);
+            _found = (library, kit.Model, kit.Copy, rows);
             if (!cancellation.IsCancellationRequested)
                 Fill(rows);
         }
@@ -107,18 +107,21 @@ internal sealed class ModelKitBorrow(CoreSession session, PartPictures pictures)
     private void Fill(RelativeRow[] rows)
     {
         Rows = rows;
-        ListText = rows.Length > 0 ? "" : "Żaden inny model z gry nie ma pasującego szkieletu.";
+        ListText = rows.Length > 0 ? "" : "Żaden inny model nie ma pasującego szkieletu.";
         Refresh();
         if (rows.Length > 0)
             Selected = rows[0];
         Refresh();
     }
 
-    private async void ShowParts(string model)
+    private async void ShowParts(ModelRelative relative)
     {
         if (_library is not { } library || _workshop is not { } workshop || _kit is not { } kit || session.ModelDesigner is not { } designer)
             return;
-        var (cancellation, kits) = (StartWork(), _kits.Where(other => other.Model == model && other.Parts.Any(part => part.File.Length > 0)).ToArray());
+        var (model, copy) = (relative.Model.Path, relative.Copy);
+        // Zestawy od wersji, której nie ma już w modzie, są przy oryginale.
+        var (cancellation, kits) = (StartWork(), _kits.Where(other => other.Model == model && other.Folder != kit.Folder && other.Parts.Any(part => part.File.Length > 0)
+            && (copy is null ? !Rows.Any(row => row.Relative.Model.Path == model && row.Relative.Copy is { } known && known.Name == other.Copy) : other.Copy == copy.Name)).ToArray());
         (Tiles, TilesText) = ([], "Przeliczam części na szkielet tej jednostki.");
         Refresh();
         var (tiles, problem) = (new List<BorrowTile>(), "");
@@ -131,10 +134,10 @@ internal sealed class ModelKitBorrow(CoreSession session, PartPictures pictures)
                 tiles.AddRange(other.Parts.Where(part => part.File.Length > 0).Select(part => new BorrowTile($"Twoje części z zestawu „{other.Name}”", part.Name, Count(part.Triangles), part, 0,
                     pictures.Get($"{PictureKey}{other.Folder}:{part.Id}", () => opened.ShowPart(other, part.Slot, part.Id)), target => workshop.Take(target, opened, other, part.Id), Refresh)));
             }
-            var found = await Task.Run(() => workshop.FindParts(kit, model), cancellation);
-            tiles.AddRange(found.Select(piece => new BorrowTile("Części z gry", kit.Slots.FirstOrDefault(slot => slot.Id == piece.Part.Slot)?.Name ?? piece.Part.Name,
+            var found = await Task.Run(() => workshop.FindParts(kit, model, copy), cancellation);
+            tiles.AddRange(found.Select(piece => new BorrowTile(copy is null ? "Części z gry" : "Części z moda", kit.Slots.FirstOrDefault(slot => slot.Id == piece.Part.Slot)?.Name ?? piece.Part.Name,
                 piece.OpenPoints == 0 ? Count(piece.Part.Triangles) : $"{Count(piece.Part.Triangles)}, brzeg nie domyka się w {ResourceText.Count(piece.OpenPoints, "punkcie", "punktach", "punktach")}",
-                piece.Part, piece.OpenPoints, pictures.Get($"{PictureKey}{model}:{piece.Part.Id}", () => workshop.ShowPart(kit with { Parts = [piece.Part] }, piece.Part.Slot, piece.Part.Id)), null, Refresh)));
+                piece.Part, piece.OpenPoints, pictures.Get($"{PictureKey}{model}|{copy?.Name}:{piece.Part.Id}", () => workshop.ShowPart(kit with { Parts = [piece.Part] }, piece.Part.Slot, piece.Part.Id)), null, Refresh) { Copy = copy }));
         }
         catch (OperationCanceledException)
         {

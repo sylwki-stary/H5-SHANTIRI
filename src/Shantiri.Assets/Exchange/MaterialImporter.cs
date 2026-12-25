@@ -217,7 +217,7 @@ internal sealed class MaterialImporter(ExchangeSource source, GltfScene scene, M
         var material = scene.Materials[number];
         if (material.Game is { } game)
         {
-            _changes.Add(new(ModelChangeKind.Texture, material.Name, ModelChangeState.New, game.IsRepainted ? "w nowym kolorze" : "materiał innej jednostki z gry", mesh));
+            _changes.Add(new(ModelChangeKind.Texture, material.Name, ModelChangeState.New, game.IsRepainted ? "z własną teksturą" : "materiał innej jednostki z gry", mesh));
             return _materials[number] = CopyFrom(game, material);
         }
         var texture = CreateImage(material) is { } image ? AddTexture(material.Name, Fit(image, material.Image), material) : null;

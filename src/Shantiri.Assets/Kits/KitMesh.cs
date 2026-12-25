@@ -67,6 +67,9 @@ internal sealed class KitMesh
     public int[] PartOf { get; }
     public int[][] Neighbors { get; }
 
+    /// <summary>Numer siatki, do której należy trójkąt. Siatka z kilkoma materiałami ma kilka części.</summary>
+    public int GetMesh(int triangle) => _parts[PartOf[triangle]].Mesh;
+
     /// <summary>Numer trójkąta w jego części.</summary>
     public int GetLocal(int triangle) => triangle - _starts[PartOf[triangle]];
 

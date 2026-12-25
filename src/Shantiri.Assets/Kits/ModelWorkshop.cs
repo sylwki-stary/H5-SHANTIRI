@@ -6,7 +6,7 @@ using Shantiri.Core;
 namespace Shantiri.Assets.Kits;
 
 /// <summary>
-/// Składa model z części. Punktem wyjścia jest zawsze oryginał z gry: złożony wygląd to scena, w której zamiast wymienionych trójkątów są siatki
+/// Składa model z części. Punktem wyjścia jest oryginał z gry albo wersja z moda, której kopię ma zestaw: złożony wygląd to scena, w której zamiast wymienionych trójkątów są siatki
 /// użytkownika. Do plików gry zamienia ją ten sam importer co modele z Blendera, więc nietknięte trójkąty zachowują bajty z gry.
 /// </summary>
 internal sealed class ModelWorkshop : IModelWorkshop
@@ -16,6 +16,9 @@ internal sealed class ModelWorkshop : IModelWorkshop
     private const float BrushSize = 0.1f;
 
     private readonly ResourceLibrary _game, _clean;
+    private readonly ResourceLibrary _base; // Oryginały, a przy zestawie od wersji z moda także jej pliki.
+    private readonly IReadOnlyDictionary<string, byte[]>? _copied;
+    private readonly Dictionary<string, byte[]> _copies = new(StringComparer.OrdinalIgnoreCase);
     private readonly IReadOnlyDictionary<string, byte[]> _original;
     private readonly ExchangeSource _source;
     private readonly KitMesh _mesh;
@@ -36,19 +39,34 @@ internal sealed class ModelWorkshop : IModelWorkshop
     private readonly Lazy<ImportedVertex[][]> _vertices;
     private (ReadyPart? Source, ReadyPart Part, Dictionary<int, TextureMap> Maps) _textures = (null, null!, []);
 
-    public ModelWorkshop(ResourceLibrary game, string model, string folder, IAnimator animator, Func<byte[], TextureImage>? decode)
+    public ModelWorkshop(ResourceLibrary game, ModelKit kit, string folder, IAnimator animator, Func<byte[], TextureImage>? decode)
     {
+        var model = kit.Model;
         (_game, _folder, _animator, _decode) = (game, folder, animator, decode);
         _clean = ModelExchange.FindOriginal(game);
         Model = game.GetFile(model) ?? throw new InvalidDataException($"Gra nie ma już modelu {model}, dla którego powstał ten zestaw.");
         // Ruchu części nie zmieniają, więc klipy zostają z gry bez czytania.
-        _source = ModelExchange.ReadGame(_clean, _clean.GetFile(model) ?? Model, out _original, _ => false);
+        var source = ModelExchange.ReadGame(_clean, _clean.GetFile(model) ?? Model, out _original, _ => false);
+        _copied = kit.Copy is null ? null : ReadCopy(kit.Copy);
+        _base = _copied is null ? _clean : _clean.WithFiles(_copied);
+        _source = _copied is null ? source : ModelExchange.ReadGame(_base, _base.GetFile(model)!, out _, _ => false);
         _mesh = new(_source.Parts);
         _size = Math.Max(1e-3f, Vector3.Distance(_source.Content.Min, _source.Content.Max));
         _tools = new(CreateTools);
         _vertices = new(() => [.. _source.Parts.Select(part => GamePiece.ReadVertices(part).ToArray())]);
         _scene = new(() => new ModelExporter(_source, animator).Export().Scene);
     }
+
+    /// <summary>Pliki wersji modelu z moda.</summary>
+    private IReadOnlyDictionary<string, byte[]> ReadCopy(string name)
+    {
+        if (_copies.TryGetValue(name, out var known))
+            return ExchangeNotes.ReadFiles(known);
+        var path = Path.Combine(_folder, name);
+        return File.Exists(path) ? ExchangeNotes.ReadFiles(File.ReadAllBytes(path)) : throw new InvalidDataException($"W folderze zestawu nie ma pliku {name} z wersją modelu z moda.");
+    }
+
+    public (IReadOnlyList<KitSlot> Slots, byte[] Cut) Propose() => CutPlanner.Plan(_source, _mesh);
 
     public ResourceFile Model { get; }
     public string Shape => _mesh.Shape;
@@ -134,7 +152,7 @@ internal sealed class ModelWorkshop : IModelWorkshop
     {
         CheckShape(kit);
         // W edytorze przydają się też animacje, bo na nich widać, czy część dobrze się zgina.
-        var source = ModelExchange.ReadGame(_clean, _source.File, out _);
+        var source = ModelExchange.ReadGame(_base, _source.File, out _);
         var scene = new ModelExporter(source, _animator).Export().Scene;
         var (nodes, meshes, names) = (scene.Nodes.Where(node => node.Mesh < 0).ToList(), new List<GltfMesh>(), new UniqueNames());
         foreach (var (number, item) in kit.Slots.Index())
@@ -200,26 +218,31 @@ internal sealed class ModelWorkshop : IModelWorkshop
 
     // Części innych jednostek
 
-    public IReadOnlyList<RelativePart> FindParts(ModelKit kit, string model)
+    public IReadOnlyList<RelativePart> FindParts(ModelKit kit, string model, ModelCopy? copy = null)
     {
         CheckShape(kit);
-        var relative = OpenRelative(model);
+        if (copy is not null)
+            lock (_lock)
+                _copies[copy.Name] = copy.Content;
+        var relative = OpenRelative(model, copy?.Name);
         var (file, own) = (_clean.GetFile(model)!, _clean.GetFile(kit.Model)!);
         // Ulepszenie z dodatku do gry bywa zapisane pod nazwą zwykłej jednostki, tylko w innym folderze.
         var name = file.ShortName == own.ShortName ? $"{file.ShortName} ({file.Folder[(file.Folder.LastIndexOf('/') + 1)..]})" : file.ShortName;
-        var parts = new List<RelativePart>();
-        foreach (var piece in relative.Split(kit, _source, _mesh))
+        if (file.Path == own.Path)
+            name = copy is null ? $"{file.ShortName} z gry" : file.ShortName;
+        if (copy is not null)
+            name += " z moda";
+        return [.. relative.Split(kit, _source, _mesh).AsParallel().AsOrdered().Select(piece =>
         {
             var edge = FindEdge(kit, piece.Slot);
-            var origin = new KitOrigin(model, relative.Mesh.Shape, KitOrigin.Pack(piece.Triangles));
+            var origin = new KitOrigin(model, relative.Mesh.Shape, KitOrigin.Pack(piece.Triangles)) { Copy = copy?.Name };
             var ready = relative.Build(origin.Has, name, edge, out var open);
-            parts.Add(new(new(ModelKit.CreateId(), $"{piece.Name}, {name}", piece.Slot?.Id, "", ready.Meshes.Sum(mesh => mesh.Indices.Length / 3))
+            return new RelativePart(new(ModelKit.CreateId(), $"{piece.Name}, {name}", piece.Slot?.Id, "", ready.Meshes.Sum(mesh => mesh.Indices.Length / 3))
             {
                 Origin = origin,
                 Group = piece.Slot is null ? _tools.Value.Rig.GuessGroup(ready) : null,
-            }, edge?.Count ?? 0, open));
-        }
-        return parts;
+            }, edge?.Count ?? 0, open);
+        })];
     }
 
     public PartCheck Take(ModelKit kit, IModelWorkshop workshop, ModelKit from, string part)
@@ -247,14 +270,16 @@ internal sealed class ModelWorkshop : IModelWorkshop
         return part with { Materials = materials, Images = images };
     }
 
-    private RelativeModel OpenRelative(string model)
+    private RelativeModel OpenRelative(string model, string? copy)
     {
         lock (_lock)
         {
-            if (_relatives.TryGetValue(model, out var known))
+            var key = $"{model}|{copy}";
+            if (_relatives.TryGetValue(key, out var known))
                 return known;
-            var file = _clean.GetFile(model) ?? throw new InvalidDataException($"Gra nie ma już modelu {model}, z którego jest ta część.");
-            return _relatives[model] = new(ModelExchange.ReadGame(_clean, file, out _, _ => false), _source);
+            var library = copy is null ? _clean : _clean.WithFiles(ReadCopy(copy));
+            var file = library.GetFile(model) ?? throw new InvalidDataException($"Gra nie ma już modelu {model}, z którego jest ta część.");
+            return _relatives[key] = new(ModelExchange.ReadGame(library, file, out _, _ => false), _source, copy is not null);
         }
     }
 
@@ -263,11 +288,11 @@ internal sealed class ModelWorkshop : IModelWorkshop
     private ReadyPart Load(ModelKit kit, KitPart part, KitOrigin origin)
     {
         // Kopie części mają wspólny przepis, więc mają też wspólne tekstury.
-        var key = $"{origin.Model}|{part.Slot}|{Convert.ToHexString(origin.Triangles)}";
+        var key = $"{origin.Model}|{origin.Copy}|{part.Slot}|{Convert.ToHexString(origin.Triangles)}";
         lock (_lock)
             if (_borrowed.TryGetValue(key, out var known) && known.Cut == kit.Cut)
                 return known.Part;
-        var relative = OpenRelative(origin.Model);
+        var relative = OpenRelative(origin.Model, origin.Copy);
         if (relative.Mesh.Shape != origin.Shape)
             throw new InvalidDataException($"Model {origin.Model} jest w grze inny niż wtedy, gdy wzięto z niego część „{part.Name}”. Weź ją jeszcze raz.");
         var ready = relative.Build(origin.Has, part.Name, FindEdge(kit, kit.Slots.FirstOrDefault(slot => slot.Id == part.Slot)), out _);
@@ -328,7 +353,7 @@ internal sealed class ModelWorkshop : IModelWorkshop
         // Siatka, z której nic nie zostało, znika z modelu. Animacje zostają z gry.
         var answers = _source.Parts.ToDictionary(part => $"part:{part.Name}/{_source.Materials[part.Material].Name}", _ => 0);
         var importer = new ModelImporter(_source, scene with { Nodes = nodes, Meshes = meshes, Materials = materials, Images = images, Animations = [] }, _animator, _decode, answers, isExact: true);
-        return ModelExchange.CreateImport(_game, _clean, Model, _original, importer);
+        return ModelExchange.CreateImport(_game, _clean, Model, _original, importer, _copied);
     }
 
     private void CheckShape(ModelKit kit)

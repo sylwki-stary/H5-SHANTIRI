@@ -48,7 +48,8 @@ internal static class GamePiece
     }
 
     /// <summary>Dokłada obrazy z gry do materiałów, które są samą nazwą. W modzie taki materiał zostaje kopią oryginału, a nie zwykłym nowym.</summary>
-    public static ReadyPart Embed(ReadyPart part, ExchangeSource source)
+    /// <param name="isCopy">Model jest z moda, więc jego tekstury mogą z niego zniknąć i część potrzebuje własnych.</param>
+    public static ReadyPart Embed(ReadyPart part, ExchangeSource source, bool isCopy = false)
     {
         var (materials, images) = (part.Materials.ToArray(), part.Images.ToList());
         foreach (var (index, mesh) in part.Meshes.Index())
@@ -65,7 +66,7 @@ internal static class GamePiece
                 IsUnlit = look.IsSelfLit,
                 WrapX = look.Texture?.WrapX ?? true,
                 WrapY = look.Texture?.WrapY ?? true,
-                Game = new(source, known.Number),
+                Game = new(source, known.Number, isCopy && look.Texture is not null),
             };
             if (look.Texture is { } texture)
                 images.Add(new(known.Name, PngFile.Write(texture.Levels[0])));
