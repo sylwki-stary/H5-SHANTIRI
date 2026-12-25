@@ -5,7 +5,11 @@ using Shantiri.Core;
 namespace Shantiri.Assets.Kits;
 
 /// <param name="Center">Środek, wokół którego część się obraca, już po przesunięciu.</param>
-internal sealed record PlacedPart(ReadyPart Part, Vector3 Center);
+internal sealed record PlacedPart(ReadyPart Part, Vector3 Center)
+{
+    /// <summary>Trójkąty ciała, których pod częścią nie ma.</summary>
+    public IReadOnlySet<int> Hidden { get; init; } = new HashSet<int>();
+}
 
 /// <summary>
 /// Ustawia własną część na modelu według <see cref="KitPlace"/>. To pomoc edytora, a nie zachowanie gry: gra dostaje gotową siatkę.
@@ -175,6 +179,53 @@ internal sealed class PartPlacer(BodySurface body)
         Vector3 Find(Vector3[] points, (int Triangle, Vector3 Share) sample) => points[corners[sample.Triangle * 3]] * sample.Share.X
             + points[corners[sample.Triangle * 3 + 1]] * sample.Share.Y + points[corners[sample.Triangle * 3 + 2]] * sample.Share.Z;
     }
+
+    /// <summary>
+    /// Przenosi część w inne miejsce ciała. Zostaje po tej samej stronie, na przykład z tyłu, i dotyka powierzchni. Część, która ciało otacza,
+    /// na przykład karwasz, otoczy nowe miejsce.
+    /// </summary>
+    public KitPlace MoveTo(ReadyPart part, KitPlace place, Vector3 target)
+    {
+        var center = FindCenter(part) + place.Move;
+        var points = Place(part, place with { Pull = 0 }, []).Part.Meshes.SelectMany(mesh => mesh.Vertices).Select(vertex => vertex.Position).ToArray();
+        var move = target - center;
+        if (body.Measure(center, out var side) < 0)
+        {
+            // Naramiennik obejmuje ramię, ale nie obejmie klatki piersiowej, tylko się w niej schowa. Wtedy trafia na najbliższą powierzchnię.
+            // Porównuje się z miejscem z pliku, bo teraz część może już być schowana.
+            if (CountSunk(move) <= CountSunk(-place.Move) + points.Length * LostShare)
+                return place.WithMove(place.Move + move);
+            body.Measure(target, out side);
+        }
+        var radius = points.Max(point => Vector3.Distance(point, center));
+        // Kapelusz przy biodrze nie może leżeć na wierzchu, bo nad biodrem jest tułów. Szuka wtedy wolnej strony, najpierw z przodu.
+        Vector3[] sides = [side, Vector3.Normalize(new Vector3(side.X, side.Y, 0) - Vector3.UnitY * 1e-3f), -Vector3.UnitY, Vector3.UnitY];
+        var (way, depth) = sides.Select(way => (Way: way, Depth: FindWayOut(target, way, radius))).FirstOrDefault(way => way.Depth is not null, (-Vector3.UnitY, radius));
+        return Snug(part, place.WithMove(place.Move + move + way * (depth!.Value + radius + PullReach * _size)));
+
+        int CountSunk(Vector3 by) => points.Count(point => body.Measure(point + by, out _) < 0);
+    }
+
+    /// <summary>Jak daleko w tę stronę kończy się ciało. Null, gdy zaraz za wyjściem zaczyna się znowu albo końca nie ma blisko.</summary>
+    private float? FindWayOut(Vector3 from, Vector3 way, float free)
+    {
+        var (step, exit) = (PullReach * _size / 4, (float?)null);
+        for (var along = 0f; along < (exit ?? LongestWay * _size) + (exit is null ? 0 : 2 * free); along += step)
+            if (body.Measure(from + way * along, out _) < 0)
+            {
+                if (exit is not null)
+                    return null;
+            }
+            else
+                exit ??= along;
+        return exit;
+    }
+
+    /// <summary>Kość leży najwyżej tak głęboko w ciele, licząc w wysokościach modelu.</summary>
+    private const float LongestWay = 0.25f;
+
+    /// <summary>Gdy po przeniesieniu o tyle większy udział części chowa się w ciele, część go nie otoczy.</summary>
+    private const float LostShare = 0.15f;
 
     /// <summary>Przesuwa całą część w stronę ciała, aż się go dotknie. Kształtu, obrotu i wielkości nie zmienia.</summary>
     public KitPlace Snug(ReadyPart part, KitPlace place)

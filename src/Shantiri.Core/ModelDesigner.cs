@@ -14,6 +14,12 @@ public interface IModelDesigner
     /// <summary>Zestaw z cięciem zaproponowanym według kości.</summary>
     ModelKit CreateKit(IResourceLibrary library, ResourceFile model, string name);
 
+    /// <summary>
+    /// Modele z gry, których szkielet pasuje do szkieletu tego, od najbardziej podobnego. Czyta szkielety wszystkich modeli, więc trwa dłużej.
+    /// Spis musi znać powiązania.
+    /// </summary>
+    IReadOnlyList<ModelRelative> FindRelatives(IResourceLibrary library, string model, CancellationToken cancellation = default);
+
     /// <summary>Otwiera zestaw do pracy.</summary>
     /// <param name="folder">Folder z plikami części.</param>
     IModelWorkshop Open(IResourceLibrary library, ModelKit kit, string folder);
@@ -30,6 +36,42 @@ public interface IModelWorkshop
 
     /// <summary>Wysokość modelu z gry.</summary>
     float Height { get; }
+
+    /// <summary>Nazwy kości szkieletu w kolejności z gry. Puste, gdy model go nie ma.</summary>
+    IReadOnlyList<string> Bones { get; }
+
+    /// <summary>Te same kości z miejscami w pozie z siatki.</summary>
+    IReadOnlyList<KitBone> Skeleton { get; }
+
+    /// <summary>Kości, które ruszają wskazanymi częściami.</summary>
+    IReadOnlySet<string> FindBones(KitView view, Func<KitPiece, bool> isChosen);
+
+    /// <summary>Części, które rusza ta kość, od tej, na którą działa najmocniej. Pomija te, które ledwo pociąga.</summary>
+    IReadOnlyList<KitPiece> FindPieces(KitView view, string bone);
+
+    /// <summary>Znacznik grupy z <see cref="KitGroup"/>, do której dodatek pasuje według kości i położenia.</summary>
+    string GuessGroup(ModelKit kit, string part);
+
+    /// <summary>Główne kolory części przed zmianą, od największego. Puste, gdy część nie ma tekstury.</summary>
+    /// <param name="spot">Fragment części albo null, gdy chodzi o całą.</param>
+    IReadOnlyList<PartColor> FindColors(ModelKit kit, string part, TextureSpot? spot = null);
+
+    /// <summary>Większe fragmenty części, które można pomalować osobno, od największego. Puste, gdy tekstura nie dzieli się na nie wyraźnie.</summary>
+    IReadOnlyList<PartFragment> FindFragments(ModelKit kit, string part);
+
+    /// <summary>Miejsce tekstury na środku wskazanego trójkąta.</summary>
+    /// <param name="number">Numer części w <see cref="KitView.Pieces"/>.</param>
+    TextureSpot FindSpot(ModelKit kit, string part, KitView view, int number, int triangle);
+
+    /// <summary>Który z fragmentów leży w tym miejscu tekstury, albo null.</summary>
+    PartFragment? FindFragment(ModelKit kit, string part, IReadOnlyList<PartFragment> fragments, TextureSpot spot);
+
+    /// <summary>Kość, która rusza częścią najmocniej, albo null, gdy część nie ma kości.</summary>
+    string? FindBone(ModelKit kit, string part);
+
+    /// <summary>Kość, która najmocniej rusza wskazanym trójkątem, albo null, gdy trójkąt nie ma kości.</summary>
+    /// <param name="part">Numer części w <see cref="KitView.Pieces"/>.</param>
+    string? FindBone(KitView view, int part, int triangle);
 
     /// <summary>Model złożony z wybranych części.</summary>
     /// <param name="spread">Jak daleko rozsunąć części, od 0 do 1.</param>
@@ -63,13 +105,31 @@ public interface IModelWorkshop
     /// <summary>Miejsce, do którego krawędzi pasuje część z tego pliku, albo null, gdy wygląda na dodatek.</summary>
     string? GuessSlot(ModelKit kit, string path);
 
+    /// <summary>Części, na które dzieli się model innej jednostki przy tym samym cięciu, już przeliczone na ten szkielet. Niczego nie zapisuje.</summary>
+    /// <param name="model">Ścieżka modelu w grze.</param>
+    IReadOnlyList<RelativePart> FindParts(ModelKit kit, string model);
+
+    /// <summary>Przelicza na ten szkielet własną część z zestawu innej jednostki, razem z jej położeniem i ruchem. Niczego nie zapisuje.</summary>
+    /// <param name="workshop">Otwarty zestaw tamtej jednostki.</param>
+    PartCheck Take(ModelKit kit, IModelWorkshop workshop, ModelKit from, string part);
+
     /// <summary>Dosuwa część do ciała bez zmiany jej kształtu, aż się go dotknie.</summary>
     /// <returns>Nowa wartość <see cref="KitPart.Place"/>.</returns>
     KitPlace Snug(ModelKit kit, string part);
 
+    /// <summary>Przenosi część do ciała, którym rusza jej kość z <see cref="KitMotion.Bone"/>.</summary>
+    /// <returns>Nowa wartość <see cref="KitPart.Place"/>.</returns>
+    KitPlace MoveToBone(ModelKit kit, string part);
+
     /// <summary>Składa pliki gry z wybranych części. Zapisuje je <see cref="IModelExchange.Save"/>.</summary>
     ModelImport Compose(ModelKit kit, KitLook look);
 }
+
+/// <summary>Kość jednostki.</summary>
+/// <param name="Parent">Numer kości nadrzędnej albo -1.</param>
+/// <param name="Place">Początek kości w pozie z siatki.</param>
+/// <param name="IsFree">Siatka z gry jej nie używa, więc jest tylko zaczepem, na przykład dla smugi broni.</param>
+public sealed record KitBone(string Name, int Parent, Vector3 Place, bool IsFree);
 
 /// <param name="Pieces">Skąd jest każda część modelu, w tej samej kolejności co <see cref="ModelContent.Parts"/>.</param>
 public sealed record KitView(ModelContent Model, IReadOnlyList<KitPiece> Pieces)
@@ -100,6 +160,9 @@ public sealed record PartCheck(KitView View, string? Slot, int Triangles, IReadO
 {
     /// <summary>Część gotowa do zapisania w folderze zestawu.</summary>
     public required byte[] Content { get; init; }
+
+    /// <summary>Grupa, do której pasuje dodatek, albo null, gdy część ma miejsce.</summary>
+    public string? Group { get; init; }
 
     /// <summary>Szpara nie przeszkadza w dodaniu, bo część może też wchodzić pod sąsiednią albo na nią zachodzić.</summary>
     public bool CanAdd => Notes.All(note => !note.IsProblem);

@@ -47,11 +47,23 @@ internal sealed class PlaceRow(string name, string? color, string unit, double m
     public void Refresh() => PropertyChanged?.Invoke(this, new(null));
 }
 
-/// <summary>Wygląd razem z położeniem części, czyli to, do czego wraca „Cofnij”.</summary>
-internal sealed record KitWork(KitLook Look, IReadOnlyDictionary<string, KitPlace> Places)
+/// <summary>To, co w części można zmienić na modelu.</summary>
+internal sealed record PartFit(KitPlace Place, KitMotion Motion, bool HidesBody, IReadOnlyList<KitDye> Dyes)
 {
-    public static KitWork Read(ModelKit kit) => new(kit.Look, kit.Parts.ToDictionary(part => part.Id, part => part.Place));
+    public static PartFit Read(KitPart part) => new(part.Place, part.Motion, part.HidesBody, part.Dyes);
+
+    public KitPart Put(KitPart part) => part with { Place = Place, Motion = Motion, HidesBody = HidesBody, Dyes = Dyes };
+}
+
+/// <summary>Wygląd razem z ustawieniami części, czyli to, do czego wraca „Cofnij”.</summary>
+internal sealed record KitWork(KitLook Look, IReadOnlyDictionary<string, PartFit> Parts)
+{
+    public static KitWork Read(ModelKit kit) => new(kit.Look, kit.Parts.ToDictionary(part => part.Id, PartFit.Read));
 
     /// <summary>Części dodane później zostają bez zmian.</summary>
-    public ModelKit Put(ModelKit kit) => kit with { Look = Look, Parts = [.. kit.Parts.Select(part => Places.TryGetValue(part.Id, out var place) ? part with { Place = place } : part)] };
+    public ModelKit Put(ModelKit kit) => kit with { Look = Look, Parts = [.. kit.Parts.Select(part => Parts.TryGetValue(part.Id, out var known) ? known.Put(part) : part)] };
+
+    /// <summary>Części, które w tym zestawie mają inne ustawienia.</summary>
+    public IEnumerable<string> FindChanged(ModelKit kit) =>
+        kit.Parts.Where(part => !Parts.TryGetValue(part.Id, out var known) || known != PartFit.Read(part)).Select(part => part.Id);
 }

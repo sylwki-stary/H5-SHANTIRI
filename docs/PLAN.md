@@ -35,6 +35,11 @@ Kolejność ustalił właściciel 23 grudnia 2026. Każdy etap zaczyna się na j
 | 13a. Zestaw części jednostki | cięcie modelu z gry na części: głowa, ramiona, tułów, nogi i dodatki | pocięty i złożony z powrotem model wygląda tak samo jak w grze |
 | 13b. Części z Blendera | eksport części razem ze szkieletem, import nowych i sprawdzenie, czy ich brzegi pasują do reszty | nowa głowa pasuje do tułowia i rusza się z animacjami jednostki |
 | 13c. Projektant modeli | wybór części w oknie, podgląd 3D z animacją i zapis dowolnej liczby wariantów | złożony wariant wczytuje gra |
+| 13d. Części główne i dodatki | osobne listy, grupy dodatków, wybór kości, kopia i odbicie na drugą stronę | tarcza przełożona na rękę rusza się w grze z ręką |
+| 13e. Wygoda składania | ukrywanie ciała pod częścią, zmiana koloru części, losowanie z blokadą | ta sama tunika w kilku kolorach bez wracania do Blendera |
+| 13f. Części między ulepszeniami | wyszukiwanie modeli z pasującym szkieletem i branie z nich części z gry oraz własnych części z ich zestawów | Chłop z hełmem i kolczugą Militiamana rusza się w grze jak Chłop |
+| 13g. Szkielet na podglądzie | kości i wolne zaczepy widoczne na modelu, zaznaczanie kości i podpinanie do niej dodatków | dodatek podpięty z podglądu rusza się w grze z wybraną kością |
+| 13h. Malowanie części z gry | zmiana koloru oryginalnych części w całości albo po kawałku, kolory frakcji i plansza do mieszania | Chłop z czerwonym kapturem i oryginalną twarzą wygląda w grze tak, jak w podglądzie |
 
 24 grudnia 2026 właściciel zlecił dostosowanie GUI do wygodnego moddingu, zaczynając od największych bolączek (etap 10a).
 
@@ -42,7 +47,7 @@ Kolejność ustalił właściciel 23 grudnia 2026. Każdy etap zaczyna się na j
 
 24 grudnia 2026 właściciel zlecił wymianę modeli z edytorami, wszystkie etapy od 11a do 11d naraz.
 
-25 grudnia 2026 właściciel rozdzielił projektanta na dwa: obiektów (etap 12) i modeli (etapy od 13a do 13c). Zatwierdził ich [makietę](https://claude.ai/artifact/Uuqb6z9LWrZZbGF2SBb1AZ) i zlecił najpierw etap 12. Tego samego dnia zlecił pierwszą wersję etapów 13a do 13c, na Chłopie z Przystani. Modeli z mapy przygody (LOD) ta wersja nie zmienia. Potwierdził, że złożony Chłop działa w grze, i zlecił edytor położenia części. Dotychczasowy Projektant z etapu 5 nazywa się teraz Projektant efektów. Po obejrzeniu etapu 12 właściciel dodał do niego projekty: nowy od czystego pliku albo z istniejącego obiektu, każdy w swojej zakładce i z własną nazwą, oraz odkładanie do nich plików z widoku Zasoby. Potem dodał śledzenie odnośników klocka aż do końca, podmianę dalszych plików, folder projektu z lokalnymi kopiami i wskazywanie plików z dysku.
+25 grudnia 2026 właściciel rozdzielił projektanta na dwa: obiektów (etap 12) i modeli (etapy od 13a do 13c). Zatwierdził ich [makietę](https://claude.ai/artifact/Uuqb6z9LWrZZbGF2SBb1AZ) i zlecił najpierw etap 12. Tego samego dnia zlecił pierwszą wersję etapów 13a do 13c, na Chłopie z Przystani. Modeli z mapy przygody (LOD) ta wersja nie zmienia. Potwierdził, że złożony Chłop działa w grze, i zlecił edytor położenia części, a potem etapy od 13d do 13h. Dotychczasowy Projektant z etapu 5 nazywa się teraz Projektant efektów. Po obejrzeniu etapu 12 właściciel dodał do niego projekty: nowy od czystego pliku albo z istniejącego obiektu, każdy w swojej zakładce i z własną nazwą, oraz odkładanie do nich plików z widoku Zasoby. Potem dodał śledzenie odnośników klocka aż do końca, podmianę dalszych plików, folder projektu z lokalnymi kopiami i wskazywanie plików z dysku.
 
 Podgląd nie pokazuje jeszcze: mgły wojny, śladów za bohaterem i przezroczystości obiektów, które zasłaniają widok. To części rozgrywki, a nie wyglądu plików.
 

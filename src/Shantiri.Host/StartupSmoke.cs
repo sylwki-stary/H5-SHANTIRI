@@ -57,7 +57,7 @@ internal static class StartupSmoke
                     </BasicSkelAnim></Item>
                   </Animations>
                   <Materials>
-                    <Item href="#n:inline(Material)" id="a"><Material><Texture href="/brak.xdb#xpointer(/Texture)"/></Material></Item>
+                    <Item href="#n:inline(Material)" id="a"><Material><Texture href="#n:inline(Texture)" id="w"><Texture><DestName href="test.dds"/></Texture></Texture><Bump href="/brak.xdb#xpointer(/Texture)"/></Material></Item>
                     <Item href="/test.txt"/>
                   </Materials>
                 </Model>
@@ -424,6 +424,37 @@ internal static class StartupSmoke
             if (!await WaitFor(() => session.Kits.Load(out _) is [{ Parts: [{ Place.IsOriginal: true }, { Place.Z: > 0 }] }]))
                 errors.WriteLine("Projektant modeli nie zapamiętał położenia części.");
         }
+        // Dodatek na drugiej stronie ciała to osobna część z tym samym plikiem.
+        var rows = Find<ListBox>(view).First(list => list.Name == "SlotItems");
+        rows.SelectedIndex = rows.Items.Count - 1;
+        await WaitFor(() => Find<Button>(view).First(button => button.Name == "MirrorButton").IsVisible);
+        Click("MirrorButton");
+        if (!await WaitFor(() => session.Kits.Load(out _) is [{ Parts: [{ IsMirrored: false, Group: not null } first, _, { IsMirrored: true } copy], Look.Additions.Count: 2 }] && copy.File == first.File))
+            errors.WriteLine("Projektant modeli nie odbił dodatku na drugą stronę.");
+        Find<ToggleButton>(view).First(button => button.Name == "BonesToggle").IsChecked = true;
+        var hasBones = session.ModelDesigner!.Open(library, kit, session.Kits.GetFolder(kit)).Bones.Count > 0;
+        if (!await WaitFor(() => Find<ModelViewport>(view).First().Bones is { Count: > 0 } == hasBones))
+            errors.WriteLine("Projektant modeli nie pokazał szkieletu.");
+        Find<ToggleButton>(view).First(button => button.Name == "BonesToggle").IsChecked = false;
+        // Zmiana koloru części z gry dokłada jej kopię, a część z gry zostaje na liście.
+        rows.SelectedIndex = 0;
+        await Task.Delay(100);
+        Find<ListBox>(view).First(list => list.Name == "TileItems").SelectedIndex = 0;
+        var samples = Find<ItemsControl>(view).First(list => list.Name == "SampleItems");
+        if (!await WaitFor(() => samples.IsVisible && Find<Button>(samples).Any()))
+            errors.WriteLine("Projektant modeli nie pokazał kolorów części z gry.");
+        else
+            Find<Button>(samples).First().RaiseEvent(new(ButtonBase.ClickEvent));
+        if (!await WaitFor(() => session.Kits.Load(out _) is [{ Parts: var parts }] && parts.Count(part => part is { IsPainted: true, Dyes.Count: 1 }) == 1))
+            errors.WriteLine("Projektant modeli nie pomalował części z gry.");
+        // Mała gra z testu ma tylko jeden szkielet, więc wybór części innych jednostek jest pusty, ale musi się otworzyć i zamknąć.
+        await WaitFor(() => IsEnabled("BorrowButton"));
+        Click("BorrowButton");
+        var borrow = Find<Button>(view).First(button => button.Name == "CloseBorrowButton");
+        if (!await WaitFor(() => borrow.IsVisible))
+            errors.WriteLine("Projektant modeli nie pokazał części innych jednostek.");
+        await Task.Delay(200);
+        Click("CloseBorrowButton");
         await WaitFor(() => IsEnabled("SaveButton"));
         Click("SaveButton");
         await WaitForMods(1);

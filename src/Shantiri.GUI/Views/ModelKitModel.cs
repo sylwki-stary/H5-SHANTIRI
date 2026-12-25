@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Globalization;
 using System.IO;
 using System.Numerics;
 using System.Windows.Threading;
@@ -22,7 +23,7 @@ internal enum KitPage
 }
 
 /// <summary>Projektant modeli: jeden otwarty zestaw części i wygląd, który się z nich składa.</summary>
-internal sealed class ModelKitModel : INotifyPropertyChanged
+internal sealed partial class ModelKitModel : INotifyPropertyChanged
 {
     private const int RememberedViews = 6;
     private const float SmallestSize = 0.05f, LargestSize = 10;
@@ -40,6 +41,7 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
     private IReadOnlyList<ModelAnimation> _animations = [];
     private KitView? _view;
     private string? _slot; // Null to dodatki.
+    private string? _group; // Grupa dodatków, gdy wybrane są dodatki.
     private string? _tile; // Ostatnio wybrana część miejsca z dodatkami.
     private byte[]? _strokeStart;
     private KitWork? _placeStart; // Stan sprzed ustawiania części, którego nie ma jeszcze w historii ani na dysku.
@@ -77,6 +79,7 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
             ShowRows();
         };
         Start.Created += Create;
+        Borrow = new(session, _pictures);
         _kits = [.. session.Kits.Load(out var problems)];
         session.Messages.Report("kits", [.. problems.Select(text => new Message(MessageSeverity.Warning, text, ViewIds.ModelKit))]);
         session.PropertyChanged += (_, _) =>
@@ -91,6 +94,7 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
 
     public ModelKitStart Start { get; } = new();
+    public ModelKitBorrow Borrow { get; }
     public AnimationPlayer Player { get; }
     public SceneLighting Lighting { get; } = new();
     public IModelRenderer? Renderer => _session.Renderer;
@@ -114,7 +118,7 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
 
     /// <summary>Widać wybór jednostki dla nowego zestawu.</summary>
     public bool IsStart { get; private set; } = true;
-    public bool IsKit => !IsStart;
+    public bool IsKit => !IsStart && !IsBorrow;
     public bool CanCloseStart => IsStart && _kit is not null;
 
     /// <summary>Model jest wczytany.</summary>
@@ -192,7 +196,7 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
     }
 
     public bool IsPainting => IsReady && IsCut && Slot is { IsWhole: false } && !_kit!.IsCutLocked;
-    public string MouseHint => PlaceTarget is not null ? "Ciągnij kolorowe uchwyty przy części. Poza nimi mysz działa jak zawsze: lewy przycisk obraca widok, prawy przesuwa, kółko zbliża." : IsPainting ? "Lewy przycisk maluje, prawy obraca, środkowy przesuwa, kółko zbliża." : "Kliknij część na modelu, żeby ją wybrać.";
+    public string MouseHint => IsPickingBone ? "Kliknij kość albo miejsce na ciele, z którym ma się ruszać część. Przeciąganie nadal obraca widok." : PlaceTarget is not null ? "Ciągnij kolorowe uchwyty przy części. Poza nimi mysz działa jak zawsze: lewy przycisk obraca widok, prawy przesuwa, kółko zbliża." : IsPainting ? "Lewy przycisk maluje, prawy obraca, środkowy przesuwa, kółko zbliża." : BonePoints is not null ? "Kliknij kość, żeby coś do niej podpiąć. Romb to wolny zaczep, a zielone kości ruszają zaznaczoną częścią." : "Kliknij część na modelu, żeby ją wybrać.";
 
     // Miejsca i części
 
@@ -200,12 +204,12 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
 
     public SlotRow? SelectedSlot
     {
-        get => _isFilling ? null : Slots.FirstOrDefault(row => row.Id == _slot);
+        get => _isFilling ? null : Slots.FirstOrDefault(row => row.Id == _slot && (_slot is not null || row.Group == _group));
         set
         {
-            if (value is null || value.Id == _slot)
+            if (value is null || value == SelectedSlot)
                 return;
-            (_slot, _tile) = (value.Id, null);
+            (_slot, _group, _tile) = (value.Id, value.Group, null);
             EndStroke();
             ShowRows();
             Refresh();
@@ -215,7 +219,7 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
     private KitSlot? Slot => _kit?.Slots.FirstOrDefault(slot => slot.Id == _slot);
     private string SlotTitle => Slot?.Name ?? "Dodatki";
 
-    public string TilesTitle => _slot is null ? "Dodatki: kliknij, żeby założyć albo zdjąć" : $"{SlotTitle}: wybierz część";
+    public string TilesTitle => _slot is null ? $"Dodatki{(_group is null ? "" : $" {char.ToLower(KitGroup.Find(_group).Name[0], CultureInfo.CurrentCulture)}{KitGroup.Find(_group).Name[1..]}")}: kliknij, żeby założyć albo zdjąć" : $"{SlotTitle}: wybierz część";
     public IReadOnlyList<PartTile> Tiles { get; private set; } = [];
 
     public PartTile? SelectedTile
@@ -264,7 +268,7 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
                     : "Dodatek, na przykład kapelusz albo naramiennik, leży na modelu i niczego nie zastępuje. Zestaw nie ma jeszcze żadnego.")] : [new("", "W tym miejscu model nie ma nic.")];
             return
             [
-                new("Źródło", ShownPart is { } part ? $"plik {part.File} w folderze zestawu" : "oryginalny model z gry"),
+                new("Źródło", ShownPart is { Origin: { } origin } ? $"model {origin.Model} z gry, przeliczony na szkielet tej jednostki" : ShownPart is { IsPainted: true } ? "oryginalny model z gry, w kopii tekstury z nowym kolorem" : ShownPart is { } part ? $"plik {part.File} w folderze zestawu" : "oryginalny model z gry"),
                 .. picture.IsReady && picture.Problem.Length == 0 ? (PropertyText[])[new("Trójkąty", $"{picture.Triangles:N0}"), new("Kości", CheckRow.JoinShort(picture.Bones))] : [],
                 .. picture.Problem.Length > 0 ? (PropertyText[])[new("Problem", picture.Problem)] : [],
                 .. ShownPart is null ? [] : (PropertyText[])[new("Zastępuje", ShownPart.IsAddition ? "nic, leży na modelu" : $"oryginalną część: {SlotTitle}")],
@@ -276,7 +280,26 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
 
     /// <summary>Dopasować można własną część, którą widać na modelu.</summary>
     public bool CanPlace => IsReady && IsCompose && ShownPart is { } part && (!part.IsAddition || _kit!.Look.Additions.Contains(part.Id));
-    public string PlaceHint => IsReady && IsCompose && HasOwnPart && !CanPlace ? "Załóż tę część, żeby dopasować jej położenie." : "";
+    public string PlaceHint => HasPartTabs && PartTab == 2 && !CanPlace ? "Załóż tę część, żeby dopasować jej położenie." : "";
+
+    /// <summary>Zakładka z ustawieniami części: 0 to kolory, 1 ruch, a 2 położenie. Część główna nie ma ruchu do wyboru.</summary>
+    public int PartTab
+    {
+        get => field == 1 && !HasAddition ? 0 : field;
+        set
+        {
+            if (value < 0 || value == field)
+                return;
+            field = value;
+            if (value != 2)
+                IsPlacing = false;
+            Refresh();
+        }
+    }
+
+    public bool HasPartTabs => IsReady && IsCompose && HasOwnPart;
+    public bool ShowsMotion => HasAddition && PartTab == 1;
+    public bool ShowsPlace => CanPlace && PartTab == 2;
 
     /// <summary>Widać uchwyty i suwaki położenia.</summary>
     public bool IsPlacing
@@ -290,6 +313,7 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
             field = value;
             if (value)
             {
+                PartTab = 2;
                 Player.Pause(); // Ruszającą się część trudno złapać.
                 Spread = 0;
             }
@@ -417,10 +441,15 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
 
     private void SetPlace(KitPlace place)
     {
-        if (!CanPlace || ShownPart is not { } part || part.Place == place)
-            return;
+        if (CanPlace && ShownPart is { } part && part.Place != place)
+            Adjust(part with { Place = place });
+    }
+
+    /// <summary>Krok zmiany, która jeszcze trwa. Do historii i na dysk trafia dopiero całość.</summary>
+    private void Adjust(KitPart part)
+    {
         _placeStart ??= KitWork.Read(_kit!);
-        Change(_kit!.WithPlace(part.Id, place));
+        Change(_kit!.WithPart(part));
         ShowView();
         ShowPlace();
     }
@@ -431,6 +460,7 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
             row.Refresh();
         PullRow.Refresh();
         PropertyChanged?.Invoke(this, new(nameof(CanResetPlace)));
+        ShowDye();
     }
 
     /// <summary>Zapisuje ustawienie części jako jedną zmianę.</summary>
@@ -450,8 +480,8 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
 
     private void ForgetPlaced(KitWork before)
     {
-        foreach (var part in _kit!.Parts.Where(part => before.Places.TryGetValue(part.Id, out var place) && place != part.Place))
-            _pictures.Forget($"część:{part.Id}");
+        foreach (var part in before.FindChanged(_kit!))
+            _pictures.Forget($"część:{part}");
         _pictures.Forget("wariant:");
     }
 
@@ -463,7 +493,12 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
     }
 
     /// <summary>Przysuwa część do ciała, aż się go dotknie.</summary>
-    public async void Snug()
+    public void Snug() => Move((workshop, kit, part) => workshop.Snug(kit, part));
+
+    /// <summary>Przenosi część tam, gdzie jest jej kość.</summary>
+    public void MoveToBone() => Move((workshop, kit, part) => workshop.MoveToBone(kit, part));
+
+    private async void Move(Func<IModelWorkshop, ModelKit, string, KitPlace> find)
     {
         if (!CanSnug || _workshop is not { } workshop)
             return;
@@ -471,7 +506,7 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
         var (kit, part) = (_kit!, ShownPart!);
         try
         {
-            var place = await Task.Run(() => workshop.Snug(kit, part.Id));
+            var place = await Task.Run(() => find(workshop, kit, part.Id));
             if (_workshop != workshop || ShownPart != part)
                 return;
             SetPlace(place);
@@ -483,7 +518,127 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
         }
     }
 
+    // Ruch i kopie dodatku
+
+    public bool HasAddition => IsReady && IsCompose && ShownPart is { IsAddition: true };
+    public IReadOnlyList<KitGroup> Groups => KitGroup.All;
+
+    public KitGroup? PartGroup
+    {
+        get => HasAddition ? KitGroup.Find(ShownPart!.Group) : null;
+        set
+        {
+            if (value is null || !HasAddition || value == PartGroup)
+                return;
+            Change(_kit!.WithPart(ShownPart! with { Group = value.Id }));
+            _group = value.Id;
+            ShowRows();
+            Refresh();
+        }
+    }
+
+    private KitMotion Motion => ShownPart?.Motion ?? KitMotion.FromFile;
+    public bool IsFromFile { get => Motion.Kind == KitMotionKind.File; set => ChooseMotion(value, KitMotionKind.File); }
+    public bool IsFromBody { get => Motion.Kind == KitMotionKind.Body; set => ChooseMotion(value, KitMotionKind.Body); }
+    public bool IsFromBone { get => Motion.Kind == KitMotionKind.Bone; set => ChooseMotion(value, KitMotionKind.Bone); }
+
+    public string MotionHint => Motion.Kind switch
+    {
+        KitMotionKind.File => "Część rusza się z kośćmi, które dostała w Blenderze.",
+        KitMotionKind.Body => "Część zgina się jak ciało, na którym leży. Dobre dla ubrań i pancerza, bo ciało rzadziej je wtedy przebija.",
+        _ => "Część jest sztywna i trzyma się jednej kości. Dobre dla tarczy, hełmu albo sakiewki. Gdy po zmianie kości leży daleko od niej, przenieś ją.",
+    };
+
+    public IReadOnlyList<MotionBone> Bones { get; private set; } = [];
+
+    public MotionBone? SelectedBone
+    {
+        get => Bones.FirstOrDefault(bone => bone.Id == Motion.Bone);
+        set
+        {
+            if (value is not null && IsFromBone)
+                SetMotion(new(KitMotionKind.Bone, value.Id));
+        }
+    }
+
+    /// <summary>Następne kliknięcie na modelu wskaże kość.</summary>
+    public bool IsPickingBone
+    {
+        get => field && HasAddition && IsFromBone;
+        set
+        {
+            if (value == IsPickingBone)
+                return;
+            field = value;
+            Refresh();
+        }
+    }
+
+    private void ChooseMotion(bool isChosen, KitMotionKind kind)
+    {
+        if (!isChosen || kind == Motion.Kind || !HasAddition)
+            return;
+        try
+        {
+            // Zaczyna od kości, która i tak rusza częścią najmocniej.
+            SetMotion(kind != KitMotionKind.Bone ? new(kind) : _workshop!.FindBone(_kit!, ShownPart!.Id) is { } bone ? new(kind, bone) : Motion);
+        }
+        catch (Exception e) when (IsDiskProblem(e))
+        {
+            Fail(e.Message);
+        }
+    }
+
+    private void SetMotion(KitMotion motion)
+    {
+        if (HasAddition && motion != Motion)
+            SetPart(ShownPart! with { Motion = motion });
+    }
+
+    /// <summary>Zmiana ustawień części za jednym razem.</summary>
+    private void SetPart(KitPart part)
+    {
+        EndPlacing();
+        _looks.Add(KitWork.Read(_kit!));
+        PutWork(KitWork.Read(_kit!.WithPart(part)));
+    }
+
+    /// <summary>Ciało pod dodatkiem znika z modelu.</summary>
+    public bool HidesBody
+    {
+        get => ShownPart is { HidesBody: true };
+        set
+        {
+            if (HasAddition && value != HidesBody)
+                SetPart(ShownPart! with { HidesBody = value });
+        }
+    }
+
+    /// <summary>Dokłada drugi egzemplarz dodatku i od razu go zakłada.</summary>
+    public void Copy(bool isMirrored)
+    {
+        if (!HasAddition || _workshop is not { } workshop)
+            return;
+        EndPlacing();
+        var kit = _kit!.WithCopy(ShownPart!.Id, isMirrored, workshop.Bones, out var copy);
+        Wear(kit, copy, isMirrored ? $"Po drugiej stronie jest „{copy.Name}”. Ma własne położenie i ruch." : $"Kopia „{copy.Name}” leży na razie dokładnie na pierwszej części. Przesuń ją.");
+        if (!isMirrored)
+            IsPlacing = true;
+    }
+
     // Cały model
+
+    /// <summary>Puste miejsce ma być decyzją, a nie przeoczeniem.</summary>
+    public string EmptyText => _kit?.EmptySlots.Select(slot => slot.Name).ToArray() is { Length: > 0 } names
+        ? $"{(names.Length == 1 ? "Puste miejsce" : "Puste miejsca")}: {string.Join(", ", names)}. Tak samo będzie w grze." : "";
+    public bool HasEmpty => EmptyText.Length > 0;
+
+    /// <summary>W puste miejsca wracają części z gry.</summary>
+    public void FillEmpty()
+    {
+        if (_kit is not null)
+            SetLook(_kit.EmptySlots.ToArray().Aggregate(_kit.Look, (look, slot) => look.Choose(slot.Id, null)));
+    }
 
     public string TotalText => _view is null ? "" : $"{ResourceText.Count(_view.Triangles, "trójkąt", "trójkąty", "trójkątów")}, w grze {_kit!.Cut.Length:N0}";
 
@@ -642,6 +797,13 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
             }
     }
 
+    /// <summary>Blokuje albo odblokowuje miejsce dla losowania.</summary>
+    public void ToggleLock(SlotRow row)
+    {
+        Change(_kit!.ToggleLock(row.Id, row.Group));
+        ShowRows();
+    }
+
     public void ShowOriginal() => SetLook(new());
 
     /// <summary>Zakłada albo zdejmuje dodatek.</summary>
@@ -667,7 +829,7 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
     {
         var before = KitWork.Read(_kit!);
         Change(work.Put(_kit!));
-        if (work.Places.Any(place => before.Places.TryGetValue(place.Key, out var known) && known != place.Value))
+        if (before.FindChanged(_kit!).Any())
             ForgetPlaced(before);
         Result = "";
         ShowRows();
@@ -705,7 +867,7 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
 
     public void ShowStart()
     {
-        IsStart = true;
+        (IsStart, IsBorrow) = (true, false);
         Player.Pause();
         Refresh();
     }
@@ -765,12 +927,15 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
     {
         var opening = ++_opening;
         EndStroke();
+        IsBorrow = false;
+        Borrow.Close();
         var isSame = keeps && kit is not null && kit.Folder == _kit?.Folder;
         var wasStart = IsStart && isSame;
         if (!isSame)
         {
             _looks.Clear();
             _cuts.Clear();
+            (_bone, _palette) = (null, null);
             (_slot, _tile, _view, Result, ExportPath) = (kit?.Slots.FirstOrDefault()?.Id, null, null, "", null);
             _views.Clear();
             ClearImport();
@@ -800,6 +965,7 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
             if (opening != _opening)
                 return;
             (_workshop, _animations) = (workshop, animations);
+            Bones = [.. workshop.Bones.Select((bone, number) => new MotionBone(bone, DescribeBone(workshop, number)))];
         }
         catch (Exception e) when (IsDiskProblem(e))
         {
@@ -810,10 +976,38 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
             return;
         }
         _view = null;
+        FindGroups();
         ShowRows();
         ShowView();
         Refresh();
         FindSaved();
+    }
+
+    /// <summary>Zestaw sprzed podziału dodatków na grupy dostaje je według kości.</summary>
+    private async void FindGroups()
+    {
+        if (_workshop is not { } workshop || _kit is not { } kit)
+            return;
+        var groups = new Dictionary<string, string>();
+        await Task.Run(() =>
+        {
+            foreach (var part in kit.Parts.Where(part => part is { IsAddition: true, Group: null }))
+                try
+                {
+                    groups.Add(part.Id, workshop.GuessGroup(kit, part.Id));
+                }
+                catch (Exception e) when (IsDiskProblem(e))
+                {
+                    // Brak pliku zgłosi miniatura tej części. Do tego czasu część jest w grupie „Inne”.
+                }
+        });
+        if (_workshop != workshop || groups.Count == 0)
+            return;
+        Change(_kit with { Parts = [.. _kit.Parts.Select(part => part.Group is null && groups.TryGetValue(part.Id, out var group) ? part with { Group = group } : part)] });
+        if (_slot is null && _kit.FindPart(_tile) is { } shown)
+            _group = KitGroup.Find(shown.Group).Id;
+        ShowRows();
+        Refresh();
     }
 
     private void ShowKits()
@@ -888,6 +1082,8 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new(nameof(Model)));
         PropertyChanged?.Invoke(this, new(nameof(TotalText)));
         PropertyChanged?.Invoke(this, new(nameof(PlaceTarget)));
+        PropertyChanged?.Invoke(this, new(nameof(BonePoints)));
+        PropertyChanged?.Invoke(this, new(nameof(BoneText)));
         if (isFirst)
             Player.Show(_library, view.Model, _animations, Player.Selected is { Animation: not null } played ? played : FindIdle(), isSame: true);
         else
@@ -902,17 +1098,34 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
         if (_views.LastOrDefault(view => view.Model == model) is not { } view || _kit is null || _workshop is null)
             return;
         var piece = view.Pieces[part];
+        if (IsPickingBone)
+        {
+            if (piece.Part == ShownPart!.Id || _workshop.FindBone(view, part, triangle) is not { } bone)
+                return; // Część zasłania ciało, które trzeba wskazać obok niej.
+            IsPickingBone = false;
+            SetMotion(new(KitMotionKind.Bone, bone));
+            return;
+        }
         if (IsPainting)
         {
             if (piece.Part is null)
                 Paint(piece.Triangles[triangle]);
             return;
         }
-        if (IsImport || piece.Slot == _slot && piece.Part == _tile)
+        if (IsImport)
             return;
+        if (piece.Slot == _slot && (piece.Slot is not null || piece.Part == _tile))
+        {
+            PointFragment(view, part, triangle);
+            return;
+        }
         EndPlacing();
-        (_slot, _tile) = (piece.Slot, piece.Slot is null ? piece.Part : null);
+        if (piece.Slot is null && _kit.FindPart(piece.Part) is { } addition)
+            Select(addition);
+        else
+            (_slot, _tile) = (piece.Slot, null);
         ShowRows();
+        PointFragment(view, part, triangle);
         Refresh();
     }
 
@@ -961,24 +1174,37 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
             return;
         }
         var additions = kit.Parts.Where(part => part.IsAddition).ToArray();
-        var worn = additions.Where(part => kit.Look.Additions.Contains(part.Id)).ToArray();
+        var groups = additions.GroupBy(part => KitGroup.Find(part.Group)).OrderBy(group => KitGroup.All.Index().First(known => known.Item == group.Key).Index).ToArray();
+        if (_slot is null && groups.All(group => group.Key.Id != _group))
+            _group = groups.FirstOrDefault()?.Key.Id;
+        const string section = "Dodatki";
         SlotRow[] slots =
         [
             .. kit.Slots.Select((slot, number) =>
             {
                 var chosen = kit.Look.Choices.GetValueOrDefault(slot.Id);
                 var count = IsCut ? $"{kit.CountTriangles(slot.Id):N0}" : $"{1 + kit.Parts.Count(part => part.Slot == slot.Id)}";
-                return new SlotRow(slot.Id, slot.Name, chosen is null ? "z gry" : chosen == KitLook.None ? "puste" : kit.FindPart(chosen)?.Name ?? "z gry",
-                    $"PartColor{number % _colors.Count + 1}", count, FindPicture(slot.Id, IsCompose ? chosen : null));
+                return new SlotRow("Części główne", slot.Id, null, slot.Name, chosen is null ? "z gry" : chosen == KitLook.None ? "puste" : kit.FindPart(chosen)?.Name ?? "z gry",
+                    $"PartColor{number % _colors.Count + 1}", count, FindPicture(slot.Id, IsCompose ? chosen : null))
+                {
+                    IsEmpty = chosen == KitLook.None,
+                    IsLocked = kit.IsLocked(slot.Id, null),
+                    CanLock = IsCompose,
+                };
             }),
-            new(null, "Dodatki", worn.Length == 0 ? "bez dodatków" : string.Join(", ", worn.Select(part => part.Name)), null, IsCut ? "" : $"{additions.Length}",
-                worn.Length == 0 ? null : FindPicture(null, worn[0].Id)),
+            .. groups.Select(group =>
+            {
+                var worn = group.Where(part => kit.Look.Additions.Contains(part.Id)).ToArray();
+                return new SlotRow(section, null, group.Key.Id, group.Key.Name, worn.Length == 0 ? "nic nie założono" : string.Join(", ", worn.Select(part => part.Name)), null, IsCut ? "" : $"{group.Count()}",
+                    worn.Length == 0 ? null : FindPicture(null, worn[0].Id)) { IsLocked = kit.IsLocked(null, group.Key.Id), CanLock = IsCompose };
+            }),
+            .. groups.Length > 0 ? [] : (SlotRow[])[new(section, null, null, "Dodatki", "zestaw nie ma jeszcze żadnego", null, "", null)],
         ];
         if (!Slots.SequenceEqual(slots))
             Fill(nameof(SelectedSlot), nameof(Slots), () => Slots = slots);
 
         PartTile[] tiles = _slot is null
-            ? [.. additions.Select(part => new PartTile(part.Id, part.Name, kit.Look.Additions.Contains(part.Id), FindPicture(null, part.Id)))]
+            ? [.. additions.Where(part => KitGroup.Find(part.Group).Id == _group).Select(part => new PartTile(part.Id, part.Name, kit.Look.Additions.Contains(part.Id), FindPicture(null, part.Id)))]
             :
             [
                 Create(null, "Z gry"),
@@ -986,7 +1212,7 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
                 Create(KitLook.None, "Puste"),
             ];
         if (_slot is null && _tile is null)
-            _tile = worn.FirstOrDefault()?.Id;
+            _tile = tiles.FirstOrDefault(tile => tile.IsChosen)?.Id;
         if (!Tiles.SequenceEqual(tiles))
             Fill(nameof(SelectedTile), nameof(Tiles), () => Tiles = tiles);
 
@@ -1011,7 +1237,7 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
     {
         if (_workshop is not { } workshop || _kit is not { } kit || part == KitLook.None)
             return null;
-        var picture = _pictures.Get(part is null ? $"gra:{_pictureVersion}:{slot}" : $"część:{part}", () => workshop.ShowPart(kit, slot, part));
+        var picture = _pictures.Get(part is null ? $"gra:{_pictureVersion}:{slot}" : $"część:{part}{(kit.FindPart(part) is { IsPainted: true } ? $":{_pictureVersion}" : "")}", () => workshop.ShowPart(kit, slot, part));
         if (!picture.IsReady)
         {
             picture.PropertyChanged -= ShowFacts;
@@ -1046,7 +1272,9 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
         _tile = null;
         try
         {
-            _session.Kits.DeleteFile(_kit!, part.File);
+            // Kopie tej części mogą nadal korzystać z tego pliku.
+            if (_kit!.Parts.All(other => other.File != part.File))
+                _session.Kits.DeleteFile(_kit, part.File);
         }
         catch (Exception e) when (IsDiskProblem(e))
         {
@@ -1303,7 +1531,7 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
         KitPart part;
         try
         {
-            kit = _session.Kits.AddPart(kit, ImportName, check.Slot, check.Triangles, check.Content, out part);
+            kit = _session.Kits.AddPart(kit, ImportName, check.Slot, check.Triangles, check.Content, out part, check.Group);
         }
         catch (Exception e) when (IsDiskProblem(e))
         {
@@ -1312,19 +1540,25 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
             return;
         }
         ClearImport();
-        Wear(kit, part);
+        Wear(kit, part, DescribeAdded(part));
     }
 
     /// <summary>Od razu pokazuje nową część na modelu.</summary>
-    private void Wear(ModelKit kit, KitPart part)
+    private void Wear(ModelKit kit, KitPart part, string result)
     {
         _looks.Add(KitWork.Read(kit));
         Change(kit with { Look = part.IsAddition ? kit.Look.Toggle(part.Id) : kit.Look.Choose(part.Slot!, part.Id) });
-        (_slot, _tile) = (part.Slot, part.IsAddition ? part.Id : null);
+        Select(part);
         Page = KitPage.Compose;
-        (Result, HasFailed) = ($"Część „{part.Name}” jest w folderze zestawu i od razu na modelu.", false);
+        ShowRows();
+        ShowView();
+        (Result, HasFailed) = (result, false);
         Refresh();
     }
+
+    private static string DescribeAdded(KitPart part) => $"Część „{part.Name}” jest w {(part.Origin is null ? "folderze zestawu" : "zestawie")} i od razu na modelu.";
+
+    private void Select(KitPart part) => (_slot, _group, _tile) = (part.Slot, part.IsAddition ? KitGroup.Find(part.Group).Id : null, part.IsAddition ? part.Id : null);
 
     /// <summary>Folder w katalogu programu, w którym leżą części otwartego zestawu.</summary>
     public string? PartsFolder => _kit is null ? null : _session.Kits.GetFolder(_kit);
@@ -1374,12 +1608,12 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
                         problems.Add($"{file}: ta część już jest w zestawie jako „{same.Name}”.");
                         continue;
                     }
-                    kit = _session.Kits.AddPart(kit, Path.GetFileNameWithoutExtension(path).Replace('_', ' '), check.Slot, check.Triangles, check.Content, out var part);
+                    kit = _session.Kits.AddPart(kit, Path.GetFileNameWithoutExtension(path).Replace('_', ' '), check.Slot, check.Triangles, check.Content, out var part, check.Group);
                     added.Add(part);
                     if (check.OpenPoints > 0)
                         problems.Add($"{file}: brzeg części nie domyka się w {ResourceText.Count(check.OpenPoints, "punkcie", "punktach", "punktach")}.");
                     if (files.Length == 1)
-                        Wear(kit, part);
+                        Wear(kit, part, DescribeAdded(part));
                     else
                         Change(kit);
                 }
@@ -1409,8 +1643,8 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
     {
         if (added.Count > 0)
         {
-            if (added.All(part => part.Slot != _slot))
-                (_slot, _tile) = (added[0].Slot, null);
+            if (added.All(part => part.Slot != _slot || part.IsAddition && KitGroup.Find(part.Group).Id != _group))
+                Select(added[0]);
             Page = KitPage.Compose;
             ShowRows();
         }
@@ -1420,12 +1654,96 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
             .. added.Count switch
             {
                 0 => ["Nie dodano żadnej części."],
-                1 when problems.Count == 0 => [$"Część „{added[0].Name}” jest w folderze zestawu i od razu na modelu."],
-                _ => places.Prepend($"Nowe części w folderze zestawu: {added.Count}."),
+                1 when problems.Count == 0 => [DescribeAdded(added[0])],
+                _ => places.Prepend($"Nowe części w zestawie: {added.Count}."),
             },
             .. problems,
         ];
         (Result, HasFailed) = (string.Join('\n', lines), added.Count == 0);
+    }
+
+    // Części innych jednostek
+
+    /// <summary>Widać wybór części z modeli, których szkielet pasuje do tej jednostki.</summary>
+    public bool IsBorrow { get; private set; }
+
+    public void ShowBorrow()
+    {
+        if (!CanAddFiles || _kit is not { } kit || _workshop is not { } workshop || _library is not { } library)
+            return;
+        EndPlacing();
+        (IsBorrow, Result) = (true, "");
+        Player.Pause();
+        Borrow.Show(library, kit, workshop, _kits);
+        Refresh();
+    }
+
+    public void CloseBorrow()
+    {
+        IsBorrow = false;
+        Borrow.Close();
+        Refresh();
+    }
+
+    /// <summary>Dodaje do zestawu wybrane części i od razu je zakłada. Cofnięcie zdejmuje wszystkie naraz.</summary>
+    public async void AddBorrowed()
+    {
+        if (!IsBorrow || !Borrow.CanAdd || _workshop is not { } workshop || _kit is not { } start)
+            return;
+        var (tiles, added, problems) = (Borrow.Chosen, new List<KitPart>(), new List<string>());
+        CloseBorrow();
+        (_isAdding, Result, HasFailed) = (true, "Przeliczam części na szkielet tej jednostki.", false);
+        Refresh();
+        try
+        {
+            foreach (var tile in tiles)
+                try
+                {
+                    var check = tile.Take is { } take ? await Task.Run(() => take(start)) : null;
+                    if (_workshop != workshop || _kit is not { } kit)
+                        return; // W tym czasie otwarto inny zestaw. Dodane części są już zapisane.
+                    if (check is { CanAdd: false })
+                        throw new InvalidDataException(string.Join(' ', check.Notes.Where(note => note.IsProblem).Select(note => note.Text)));
+                    if ((check is null ? kit.Parts.FirstOrDefault(part => part.Slot == tile.Part.Slot && tile.Part.Origin!.IsSame(part.Origin)) : _session.Kits.FindSame(kit, check.Slot, check.Content)) is { } same)
+                    {
+                        problems.Add($"{tile.Part.Name}: ta część już jest w zestawie jako „{same.Name}”.");
+                        continue;
+                    }
+                    KitPart part;
+                    if (check is null)
+                        kit = kit with { Parts = [.. kit.Parts, part = tile.Part with { Id = ModelKit.CreateId(), Name = kit.FindFreeName(tile.Part.Name) }] };
+                    else
+                    {
+                        kit = _session.Kits.AddPart(kit, tile.Part.Name, check.Slot, check.Triangles, check.Content, out part, check.Slot is null ? tile.Part.Group ?? check.Group : null);
+                        part = part with { Dyes = tile.Part.Dyes, HidesBody = tile.Part.HidesBody && part.IsAddition };
+                        kit = kit.WithPart(part);
+                    }
+                    if ((check?.OpenPoints ?? tile.OpenPoints) is > 0 and var open)
+                        problems.Add($"{part.Name}: brzeg części nie domyka się w {ResourceText.Count(open, "punkcie", "punktach", "punktach")}.");
+                    added.Add(part);
+                    Change(kit);
+                }
+                catch (Exception e) when (IsDiskProblem(e))
+                {
+                    problems.Add($"{tile.Part.Name}: {e.Message}");
+                }
+        }
+        finally
+        {
+            _isAdding = false;
+            Result = "";
+            if (_workshop == workshop && _kit is { } kit)
+            {
+                if (added.Count > 0)
+                {
+                    _looks.Add(KitWork.Read(kit));
+                    Change(kit with { Look = added.Aggregate(kit.Look, (look, part) => part.IsAddition ? look.Toggle(part.Id) : look.Choose(part.Slot!, part.Id)) });
+                    ShowView();
+                }
+                ShowAdded(added, problems);
+            }
+            Refresh();
+        }
     }
 
     private void Fail(string text)
@@ -1438,6 +1756,7 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
 
     private void Refresh()
     {
+        FindColors();
         PropertyChanged?.Invoke(this, new(null));
         foreach (var row in ToolRows)
             row.Refresh();

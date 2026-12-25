@@ -10,7 +10,7 @@ namespace Shantiri.Assets.Kits;
 // To nie jest odtworzenie silnika: gra nie zna podziału na części ciała. Nazwy kości są umową grafików gry, więc użytkownik może poprawić wynik.
 internal static class CutPlanner
 {
-    private const string Torso = "torso", Head = "head", LeftArm = "arm-left", RightArm = "arm-right", Legs = "legs", Wings = "wings", Tail = "tail";
+    public const string Torso = "torso", Head = "head", LeftArm = "arm-left", RightArm = "arm-right", Legs = "legs", Wings = "wings", Tail = "tail";
 
     private static readonly (string Id, string Name)[] Body =
     [
@@ -24,8 +24,6 @@ internal static class CutPlanner
         (LeftArm, ["clavic", "shoulder", "arm", "elbow", "hand", "wrist", "palm", "finger", "thumb"]),
     ];
 
-    private static readonly string[] WeaponWords = ["fork", "sword", "axe", "bow", "spear", "staff", "mace", "hammer", "knife", "dagger", "blade", "weapon", "lance", "pike", "halberd", "scythe", "whip", "club"];
-
     /// <summary>Kawałek siatki, który w takiej części należy do jednego miejsca, trafia do niego cały, na przykład sakiewka u pasa.</summary>
     private const float WholeShare = 0.7f;
 
@@ -38,12 +36,7 @@ internal static class CutPlanner
         var body = new string[mesh.Count];
         for (var triangle = 0; triangle < mesh.Count; triangle++)
             body[triangle] = mesh.GetWeights(triangle).GroupBy(weight => bones[weight.Bone], weight => weight.Weight).MaxBy(group => group.Sum())?.Key ?? Torso;
-        foreach (var island in mesh.FindIslands((_, _) => true))
-            if (island.GroupBy(triangle => body[triangle]).MaxBy(group => group.Count()) is { } main && main.Count() >= WholeShare * island.Count)
-                if (main.Count() == island.Count || island.Count < mesh.Count / 4)
-                    foreach (var triangle in island)
-                        body[triangle] = main.Key;
-        Smooth(mesh, body);
+        Settle(mesh, body);
 
         var names = new UniqueNames();
         var whole = new Dictionary<int, KitSlot>();
@@ -63,7 +56,7 @@ internal static class CutPlanner
     }
 
     /// <summary>Miejsce każdej kości. Kość o nieznanej nazwie idzie tam, gdzie nadrzędna.</summary>
-    private static string[] FindBoneSlots(SkeletonContent? skeleton)
+    public static string[] FindBoneSlots(SkeletonContent? skeleton)
     {
         var slots = new List<string>();
         foreach (var bone in skeleton?.Bones ?? [])
@@ -76,6 +69,17 @@ internal static class CutPlanner
             slots.Add(found ?? (bone.Parent >= 0 ? slots[bone.Parent] : Torso));
         }
         return [.. slots];
+    }
+
+    /// <summary>Poprawia pierwszy podział: osobne kawałki siatki trafiają w całości do jednego miejsca, a linie są gładkie.</summary>
+    public static void Settle(KitMesh mesh, string[] slots)
+    {
+        foreach (var island in mesh.FindIslands((_, _) => true))
+            if (island.GroupBy(triangle => slots[triangle]).MaxBy(group => group.Count()) is { } main && main.Count() >= WholeShare * island.Count)
+                if (main.Count() == island.Count || island.Count < mesh.Count / 4)
+                    foreach (var triangle in island)
+                        slots[triangle] = main.Key;
+        Smooth(mesh, slots);
     }
 
     /// <summary>Wygładza linie: trójkąt otoczony innym miejscem przechodzi do niego, a oderwany skrawek do sąsiada.</summary>
@@ -97,7 +101,7 @@ internal static class CutPlanner
     {
         if (name.Contains("shield", StringComparison.OrdinalIgnoreCase))
             return "Tarcza";
-        if (WeaponWords.Any(word => name.Contains(word, StringComparison.OrdinalIgnoreCase)))
+        if (BoneNames.WeaponWords.Any(word => name.Contains(word, StringComparison.OrdinalIgnoreCase)))
             return "Broń";
         // Maya dodaje to słowo do nazwy każdej siatki.
         return name.EndsWith("Shape", StringComparison.Ordinal) && name.Length > 5 ? name[..^5] : name;

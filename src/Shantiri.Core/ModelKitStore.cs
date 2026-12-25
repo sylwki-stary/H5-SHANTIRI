@@ -59,17 +59,18 @@ public sealed class ModelKitStore(string folder)
 
     /// <summary>Zapisuje plik nowej części w folderze zestawu i dopisuje ją do opisu. Sam opis trafia na dysk dopiero przez <see cref="Save"/>.</summary>
     /// <param name="slot">Miejsce części albo null, gdy to dodatek.</param>
-    public ModelKit AddPart(ModelKit kit, string name, string? slot, int triangles, byte[] content, out KitPart part)
+    /// <param name="group">Grupa dodatku.</param>
+    public ModelKit AddPart(ModelKit kit, string name, string? slot, int triangles, byte[] content, out KitPart part, string? group = null)
     {
         name = kit.FindFreeName(name);
-        part = new(Guid.NewGuid().ToString("N")[..8], name, slot, FindFreeFile(kit, name), triangles);
+        part = new(ModelKit.CreateId(), name, slot, FindFreeFile(kit, name), triangles) { Group = group };
         WriteFile(kit, part.File, content);
         return kit with { Parts = [.. kit.Parts, part] };
     }
 
     /// <summary>Część na to samo miejsce, której plik ma dokładnie taką treść, albo null.</summary>
     public KitPart? FindSame(ModelKit kit, string? slot, byte[] content) => kit.Parts.FirstOrDefault(part =>
-        part.Slot == slot && new FileInfo(Path.Combine(GetFolder(kit), part.File)) is { Exists: true } file && file.Length == content.Length && File.ReadAllBytes(file.FullName).AsSpan().SequenceEqual(content));
+        part.Slot == slot && part.File.Length > 0 && new FileInfo(Path.Combine(GetFolder(kit), part.File)) is { Exists: true } file && file.Length == content.Length && File.ReadAllBytes(file.FullName).AsSpan().SequenceEqual(content));
 
     /// <summary>Nazwa, którą przyjmie dysk.</summary>
     public static string Clean(string name, string empty) =>
@@ -89,7 +90,12 @@ public sealed class ModelKitStore(string folder)
         File.Move(temporary, path, overwrite: true);
     }
 
-    public void DeleteFile(ModelKit kit, string name) => File.Delete(Path.Combine(GetFolder(kit), name));
+    public void DeleteFile(ModelKit kit, string name)
+    {
+        // Część z gry nie ma pliku.
+        if (name.Length > 0)
+            File.Delete(Path.Combine(GetFolder(kit), name));
+    }
 
     /// <summary>Usuwa zestaw razem z jego częściami. Modele zapisane w modach zostają.</summary>
     public void Remove(ModelKit kit)

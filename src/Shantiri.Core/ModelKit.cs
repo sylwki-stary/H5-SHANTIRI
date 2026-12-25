@@ -7,16 +7,40 @@ namespace Shantiri.Core;
 /// <param name="IsWhole">Miejsce zajmuje całą osobną siatkę, na przykład broń, więc nie ma krawędzi cięcia.</param>
 public sealed record KitSlot(string Id, string Name, bool IsWhole = false);
 
-/// <summary>Własna część z edytora grafiki.</summary>
+/// <summary>Część z edytora grafiki albo z modelu innej jednostki.</summary>
 /// <param name="Slot">Miejsce, w którym zastępuje część z gry, albo null, gdy to dodatek nakładany na model.</param>
-/// <param name="File">Nazwa pliku .glb w folderze zestawu.</param>
+/// <param name="File">Nazwa pliku .glb w folderze zestawu. Pusta, gdy część ma <see cref="Origin"/> albo <see cref="IsPainted"/>.</param>
 public sealed record KitPart(string Id, string Name, string? Slot, string File, int Triangles)
 {
     [JsonIgnore]
     public bool IsAddition => Slot is null;
 
+    /// <summary>Skąd program bierze część z modelu innej jednostki. Null, gdy część ma własny plik.</summary>
+    public KitOrigin? Origin { get; init; }
+
+    /// <summary>
+    /// Część z gry z tego miejsca, tylko w innych kolorach. Zestaw nie ma jej siatki ani tekstury, a trójkąty bierze z cięcia, więc można je dalej
+    /// zmieniać. Sam oryginał zostaje na liście bez zmian.
+    /// </summary>
+    public bool IsPainted { get; init; }
+
     /// <summary>Poprawka położenia, taka sama w każdym wyglądzie zestawu.</summary>
     public KitPlace Place { get; init; } = KitPlace.Original;
+
+    /// <summary>Z czym rusza się dodatek. Część na miejscu z gry zawsze ma wagi z pliku, bo musi pasować do reszty na linii cięcia.</summary>
+    public KitMotion Motion { get; init; } = KitMotion.FromFile;
+
+    /// <summary>Część jest odbiciem swojego pliku na drugą stronę ciała.</summary>
+    public bool IsMirrored { get; init; }
+
+    /// <summary>Pod dodatkiem nie ma w modelu trójkątów ciała, które on całkiem zasłania.</summary>
+    public bool HidesBody { get; init; }
+
+    /// <summary>Zmienione kolory.</summary>
+    public IReadOnlyList<KitDye> Dyes { get; init; } = [];
+
+    /// <summary>Znacznik grupy dodatku z <see cref="KitGroup"/> albo null, gdy nikt go jeszcze nie ustalił.</summary>
+    public string? Group { get; init; }
 }
 
 /// <summary>Wybrane części. Miejsce, którego tu nie ma, zajmuje część z gry.</summary>
@@ -82,9 +106,21 @@ public sealed record ModelKit(string Name, string Model)
     /// <summary>Wygląd, nad którym trwa praca.</summary>
     public KitLook Look { get; init; } = new();
 
+    /// <summary>Znaczniki miejsc i grup dodatków, których nie rusza losowanie. Grupy mają przed sobą <see cref="GroupLock"/>.</summary>
+    public IReadOnlyList<string> Locked { get; init; } = [];
+
+    private const string GroupLock = "dodatki:";
+
+    public bool IsLocked(string? slot, string? group) => Locked.Contains(slot ?? GroupLock + group);
+
+    public ModelKit ToggleLock(string? slot, string? group) => this with
+    {
+        Locked = IsLocked(slot, group) ? [.. Locked.Where(key => key != (slot ?? GroupLock + group))] : [.. Locked, slot ?? GroupLock + group],
+    };
+
     /// <summary>Własna część pasuje tylko do linii, dla których powstała, więc przy niej linie się nie zmieniają.</summary>
     [JsonIgnore]
-    public bool IsCutLocked => Parts.Any(part => Slots.Any(slot => slot.Id == part.Slot && !slot.IsWhole));
+    public bool IsCutLocked => Parts.Any(part => !part.IsPainted && Slots.Any(slot => slot.Id == part.Slot && !slot.IsWhole));
 
     /// <summary>Ile różnych wyglądów da się złożyć, bez licznia pustych miejsc.</summary>
     [JsonIgnore]
@@ -106,7 +142,39 @@ public sealed record ModelKit(string Name, string Model)
         Variants = [.. Variants.Select(variant => variant with { Look = variant.Look.Without(id) })],
     };
 
-    public ModelKit WithPlace(string part, KitPlace place) => this with { Parts = [.. Parts.Select(known => known.Id == part ? known with { Place = place } : known)] };
+    public ModelKit WithPart(KitPart part) => this with { Parts = [.. Parts.Select(known => known.Id == part.Id ? part : known)] };
+
+    public ModelKit WithPlace(string part, KitPlace place) => FindPart(part) is { } known ? WithPart(known with { Place = place }) : this;
+
+    /// <summary>Dokłada drugi egzemplarz dodatku. Korzysta z tego samego pliku, a położenie i ruch ma już własne.</summary>
+    /// <param name="isMirrored">Kopia leży po drugiej stronie ciała.</param>
+    /// <param name="bones">Nazwy kości szkieletu.</param>
+    public ModelKit WithCopy(string part, bool isMirrored, IReadOnlyCollection<string> bones, out KitPart copy)
+    {
+        var known = Parts.First(one => one.Id == part);
+        copy = known with { Id = CreateId(), Name = FindFreeName(known.Name.TrimEnd([.. "0123456789"]).TrimEnd() is { Length: > 0 } name ? name : known.Name) };
+        if (isMirrored)
+            copy = copy with
+            {
+                IsMirrored = !known.IsMirrored,
+                Place = known.Place.Mirror(),
+                Motion = known.Motion.Bone is { } bone ? known.Motion with { Bone = BoneSides.FindPair(bone, bones) } : known.Motion,
+            };
+        return this with { Parts = [.. Parts, copy] };
+    }
+
+    /// <summary>Dokłada kopię części z gry, której można zmienić kolory.</summary>
+    public ModelKit WithPainted(string slot, out KitPart part)
+    {
+        part = new(CreateId(), FindFreeName($"{Slots.First(known => known.Id == slot).Name} z gry"), slot, "", CountTriangles(slot)) { IsPainted = true };
+        return this with { Parts = [.. Parts, part] };
+    }
+
+    public static string CreateId() => Guid.NewGuid().ToString("N")[..8];
+
+    /// <summary>Miejsca, w których model nie ma teraz nic.</summary>
+    [JsonIgnore]
+    public IEnumerable<KitSlot> EmptySlots => Slots.Where(slot => Look.Choices.GetValueOrDefault(slot.Id) == KitLook.None);
 
     /// <summary>Zapisuje wygląd pod nazwą. Istniejący wariant o tej nazwie zastępuje.</summary>
     public ModelKit WithVariant(string name)
@@ -134,16 +202,16 @@ public sealed record ModelKit(string Name, string Model)
             : this with { Slots = [.. Slots.Where(slot => slot.Id != id)], Cut = [.. Cut.Select(slot => slot > number ? (byte)(slot - 1) : slot)] };
     }
 
-    /// <summary>Losowy wygląd z części zestawu.</summary>
+    /// <summary>Losowy wygląd z części zestawu. To, co jest zablokowane, zostaje takie, jak w <see cref="Look"/>.</summary>
     public KitLook Shuffle(Random random)
     {
-        var look = new KitLook();
-        foreach (var slot in Slots)
+        var look = Look;
+        foreach (var slot in Slots.Where(slot => !IsLocked(slot.Id, null)))
         {
             string?[] parts = [null, .. Parts.Where(part => part.Slot == slot.Id).Select(part => part.Id)];
             look = look.Choose(slot.Id, parts[random.Next(parts.Length)]);
         }
-        return look with { Additions = [.. Parts.Where(part => part.IsAddition && random.Next(2) == 0).Select(part => part.Id)] };
+        return look with { Additions = [.. Parts.Where(part => part.IsAddition && (IsLocked(null, KitGroup.Find(part.Group).Id) ? Look.Additions.Contains(part.Id) : random.Next(2) == 0)).Select(part => part.Id)] };
     }
 
     /// <summary>Nazwa, której nie ma jeszcze żadna część.</summary>

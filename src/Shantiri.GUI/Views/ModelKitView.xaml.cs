@@ -159,6 +159,20 @@ public partial class ModelKitView : UserControl, IResourceView, IStateView
 
     private void Snug(object sender, RoutedEventArgs e) => Model.Snug();
 
+    private void MoveToBone(object sender, RoutedEventArgs e) => Model.MoveToBone();
+
+    private void DyePart(object sender, RoutedEventArgs e) => Model.Dye(((SampleRow)((FrameworkElement)sender).DataContext).Color);
+
+    private void ResetDyes(object sender, RoutedEventArgs e) => Model.ResetDyes();
+
+    private void ToggleLock(object sender, RoutedEventArgs e) => Model.ToggleLock((SlotRow)((FrameworkElement)sender).DataContext);
+
+    private void MirrorPart(object sender, RoutedEventArgs e) => Model.Copy(isMirrored: true);
+
+    private void CopyPart(object sender, RoutedEventArgs e) => Model.Copy(isMirrored: false);
+
+    private void FillEmpty(object sender, RoutedEventArgs e) => Model.FillEmpty();
+
     private void ResetPlace(object sender, RoutedEventArgs e) => Model.ResetPlace();
 
     private void UseOnEnter(object sender, KeyEventArgs e)
@@ -214,6 +228,27 @@ public partial class ModelKitView : UserControl, IResourceView, IStateView
             MessageBox.Show(_window!, $"Nie otwarto folderu. Pliki są tutaj: {path}", ProductInfo.Name, MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
+
+    private void PickBone(int bone) => Model.PickBone(bone);
+
+    private void ForgetBone(object sender, RoutedEventArgs e) => Model.ForgetBone();
+
+    private void Attach(object sender, RoutedEventArgs e) => Model.Attach(brings: false);
+
+    private void Bring(object sender, RoutedEventArgs e) => Model.Attach(brings: true);
+
+    private void AddToBone(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Title = "Wskaż część dla tej kości", Filter = "Model z Blendera|*.glb" };
+        if (dialog.ShowDialog(_window) == true)
+            Model.AddToBone(dialog.FileName);
+    }
+
+    private void ShowBorrow(object sender, RoutedEventArgs e) => Model.ShowBorrow();
+
+    private void CloseBorrow(object sender, RoutedEventArgs e) => Model.CloseBorrow();
+
+    private void AddBorrowed(object sender, RoutedEventArgs e) => Model.AddBorrowed();
 
     private void AddFiles(object sender, RoutedEventArgs e)
     {

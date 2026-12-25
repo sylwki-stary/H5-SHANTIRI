@@ -73,7 +73,7 @@ internal sealed class MaterialImporter(ExchangeSource source, GltfScene scene, M
     /// <summary>Materiał dla części, której w grze nie ma.</summary>
     /// <param name="number">Miejsce na liście materiałów modelu.</param>
     public void ImportNew(int number, int material, string mesh) => SetItems([number],
-        material >= 0 && source.Materials.FirstOrDefault(known => known.Number >= 0 && IsNameOf(scene.Materials[material].Name, known.Name)) is { } old ? CopyItem(old.Number) : AddMaterial(material, mesh));
+        material >= 0 && scene.Materials[material].Game is null && source.Materials.FirstOrDefault(known => known.Number >= 0 && IsNameOf(scene.Materials[material].Name, known.Name)) is { } old ? CopyItem(old.Number) : AddMaterial(material, mesh));
 
     /// <summary>Czy materiał z pliku wygląda tak samo jak ten z gry.</summary>
     public bool IsUnchanged(SourceMaterial old, int number) => FindChange(old, number) is null;
@@ -215,6 +215,11 @@ internal sealed class MaterialImporter(ExchangeSource source, GltfScene scene, M
         if (_materials.TryGetValue(number, out var known))
             return known;
         var material = scene.Materials[number];
+        if (material.Game is { } game)
+        {
+            _changes.Add(new(ModelChangeKind.Texture, material.Name, ModelChangeState.New, game.IsRepainted ? "w nowym kolorze" : "materiał innej jednostki z gry", mesh));
+            return _materials[number] = CopyFrom(game, material);
+        }
         var texture = CreateImage(material) is { } image ? AddTexture(material.Name, Fit(image, material.Image), material) : null;
         _changes.Add(new(ModelChangeKind.Texture, material.Name, ModelChangeState.New, material.Image < 0 ? "jednolity kolor" : "", mesh));
         return _materials[number] = CreateMaterial(texture, material);
@@ -231,13 +236,34 @@ internal sealed class MaterialImporter(ExchangeSource source, GltfScene scene, M
     }
 
     /// <summary>Materiał z gry z inną teksturą główną, zapisany w środku modelu.</summary>
-    private string CopyWithTexture(SourceMaterial old, string texture)
+    private string CopyWithTexture(SourceMaterial old, string texture) => SetTexture(edits.Find(source.MaterialFields[old.Number]), texture);
+
+    private static string SetTexture(ObjectText material, string texture)
     {
-        var material = edits.Find(source.MaterialFields[old.Number]);
         var copy = new XdbText(material.Text.File, Encoding.Latin1.GetBytes(material.Text.Copy(material.Node)));
         new ObjectText(copy, copy.Root).SetLink("Texture", texture, "Texture");
         // Materiał może pochodzić z pliku w innym folderze, więc odwołania względne trzeba zapisać od korzenia gry.
         return WrapMaterial(Encoding.Latin1.GetString(copy.Write(keepsFolder: false)));
+    }
+
+    /// <summary>Materiał innego modelu. Plik z materiałem tylko wskazuje, a zapisany w środku tamtego modelu przepisuje.</summary>
+    private string CopyFrom(GameMaterial game, GltfMaterial look)
+    {
+        var from = game.Source;
+        if (game.Number < 0 || game.Number >= from.MaterialFields.Count)
+            return CreateMaterial(null, null);
+        var texts = new ModelEdits(from.Library, from.File);
+        var model = texts.Find(from.Model).Text;
+        // Odwołania względne w tamtym pliku liczą się od jego folderu, więc trzeba je zapisać od korzenia gry.
+        var placed = new XdbText(model.File, model.Write(keepsFolder: false));
+        var text = new ObjectText(placed, placed.Root).CopyItems("Materials")[game.Number];
+        if (!game.IsRepainted || CreateImage(look) is not { } image)
+            return text;
+        var texture = AddTexture(look.Name, Fit(image, look.Image), look);
+        if (from.MaterialFields[game.Number].Link is { File: not null, ObjectId: null })
+            return SetTexture(texts.Find(from.MaterialFields[game.Number]), texture);
+        var copy = new XdbText(model.File, Encoding.Latin1.GetBytes(text));
+        return SetTexture(new(copy, copy.Root.Children.First(child => child.Name == "Material")), texture);
     }
 
     private static string WrapMaterial(string material) => $"<Item href=\"#n:inline(Material)\" id=\"item_0\">{material}</Item>";

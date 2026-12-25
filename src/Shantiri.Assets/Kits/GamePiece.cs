@@ -1,0 +1,96 @@
+using System.Numerics;
+using Shantiri.Assets.Exchange;
+using Shantiri.Core;
+
+namespace Shantiri.Assets.Kits;
+
+/// <summary>Zamienia kawałek modelu z gry na część taką samą jak własne, żeby dało się ją ustawić, przenieść albo pomalować.</summary>
+internal static class GamePiece
+{
+    public static IEnumerable<ImportedVertex> ReadVertices(SourcePart part) => part.Content.Vertices.Select((vertex, i) => new ImportedVertex(vertex.Position,
+        vertex.Normal.LengthSquared() > 1e-6f ? Vector3.Normalize(vertex.Normal) : Vector3.UnitZ, vertex.Texture, vertex.Texture2,
+        part.Content.Skin.Length == 0 ? [] : [.. ModelExporter.ReadInfluences(part.Content.Skin[i])]));
+
+    /// <summary>Wybrane trójkąty, po jednej siatce na materiał. Materiał to sama nazwa z gry, bez obrazu.</summary>
+    /// <param name="vertices">Wierzchołki każdej części modelu.</param>
+    public static ReadyPart Pick(ExchangeSource source, KitMesh mesh, IReadOnlyList<ImportedVertex[]> vertices, Func<int, bool> isChosen, string name)
+    {
+        var (meshes, materials, triangles) = (new List<ImportedPart>(), new List<SourceMaterial>(), new List<int[]>());
+        foreach (var group in source.Parts.Index().GroupBy(part => part.Item.Material))
+        {
+            var (points, indices, chosen) = (new List<ImportedVertex>(), new List<int>(), new List<int>());
+            foreach (var (index, part) in group)
+            {
+                var used = new Dictionary<int, int>();
+                for (var i = 0; i < part.Content.Indices.Length; i++)
+                {
+                    var triangle = mesh.GetGlobal(index, i / 3);
+                    if (!isChosen(triangle))
+                        continue;
+                    var vertex = part.Content.Indices[i];
+                    if (!used.TryGetValue(vertex, out var number))
+                    {
+                        used.Add(vertex, number = points.Count);
+                        points.Add(vertices[index][vertex]);
+                    }
+                    indices.Add(number);
+                    if (i % 3 == 0)
+                        chosen.Add(triangle);
+                }
+            }
+            if (indices.Count == 0)
+                continue;
+            meshes.Add(new(name, name, meshes.Count, [.. points], [.. indices], true, points.Any(vertex => vertex.Texture2 != Vector2.Zero)));
+            materials.Add(source.Materials[group.Key]);
+            triangles.Add([.. chosen]);
+        }
+        return new(meshes, [.. materials.Select(material => material.Look)], [.. materials.Select(material => new GltfMaterial(material.Name, Vector4.One, -1))], []) { Triangles = triangles };
+    }
+
+    /// <summary>Dokłada obrazy z gry do materiałów, które są samą nazwą. W modzie taki materiał zostaje kopią oryginału, a nie zwykłym nowym.</summary>
+    public static ReadyPart Embed(ReadyPart part, ExchangeSource source)
+    {
+        var (materials, images) = (part.Materials.ToArray(), part.Images.ToList());
+        foreach (var (index, mesh) in part.Meshes.Index())
+        {
+            var material = materials[mesh.Material];
+            if (material is not { Image: < 0, Game: null } || source.Materials.FirstOrDefault(known => known.Name == material.Name) is not { } known)
+                continue;
+            var look = known.Look;
+            materials[mesh.Material] = material with
+            {
+                Image = look.Texture is null ? -1 : images.Count,
+                Alpha = look.Alpha switch { MaterialAlpha.Opaque => "OPAQUE", MaterialAlpha.Test => "MASK", _ => "BLEND" },
+                IsTwoSided = look.IsTwoSided,
+                IsUnlit = look.IsSelfLit,
+                WrapX = look.Texture?.WrapX ?? true,
+                WrapY = look.Texture?.WrapY ?? true,
+                Game = new(source, known.Number),
+            };
+            if (look.Texture is { } texture)
+                images.Add(new(known.Name, PngFile.Write(texture.Levels[0])));
+        }
+        return part with { Materials = materials, Images = images };
+    }
+
+    /// <summary>Część z gry bez trójkątów, które zasłania jakiś dodatek.</summary>
+    public static ReadyPart Without(ReadyPart part, IReadOnlySet<int> hidden)
+    {
+        if (part.Triangles.Count == 0 || !part.Triangles.Any(numbers => numbers.Any(hidden.Contains)))
+            return part;
+        int[] left = [.. part.Meshes.Index().Where(mesh => part.Triangles[mesh.Index].Any(triangle => !hidden.Contains(triangle))).Select(mesh => mesh.Index)];
+        return part with
+        {
+            Meshes = [.. left.Select(number =>
+            {
+                var mesh = part.Meshes[number];
+                var indices = mesh.Indices.Chunk(3).Where((_, triangle) => !hidden.Contains(part.Triangles[number][triangle])).SelectMany(corners => corners).ToArray();
+                int[] used = [.. indices.Distinct().Order()];
+                var places = used.Index().ToDictionary(vertex => vertex.Item, vertex => vertex.Index);
+                return mesh with { Vertices = [.. used.Select(vertex => mesh.Vertices[vertex])], Indices = [.. indices.Select(vertex => places[vertex])] };
+            })],
+            Looks = [.. left.Select(number => part.Looks[number])],
+            Triangles = [.. left.Select(number => part.Triangles[number].Where(triangle => !hidden.Contains(triangle)).ToArray())],
+        };
+    }
+}

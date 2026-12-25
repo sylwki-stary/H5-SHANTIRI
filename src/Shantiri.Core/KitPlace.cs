@@ -41,6 +41,9 @@ public sealed record KitPlace(float X = 0, float Y = 0, float Z = 0, float TurnX
         return this with { TurnX = ToDegrees(x), TurnY = ToDegrees(y), TurnZ = ToDegrees(z) };
     }
 
+    /// <summary>To samo położenie po drugiej stronie ciała.</summary>
+    public KitPlace Mirror() => this with { X = -X, TurnY = -TurnY, TurnZ = -TurnZ };
+
     /// <summary>Przekształcenie bez dociskania, które jest osobno dla każdego wierzchołka.</summary>
     public Matrix4x4 CreateMatrix(Vector3 center) => Matrix4x4.CreateTranslation(-center) * Matrix4x4.CreateScale(Scale) * Rotation * Matrix4x4.CreateTranslation(center + Move);
 

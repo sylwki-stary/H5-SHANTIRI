@@ -1,3 +1,4 @@
+using System.Windows.Media.Imaging;
 using Shantiri.Core;
 
 namespace Shantiri.GUI.Views;
@@ -8,13 +9,22 @@ internal sealed record KitRow(string Folder, string Name)
     public override string ToString() => Name;
 }
 
-/// <summary>Miejsce na część. Ostatnie na liście to dodatki.</summary>
+/// <summary>Miejsce na część główną albo grupa dodatków.</summary>
+/// <param name="Section">Nagłówek, pod którym wiersz leży na liście.</param>
 /// <param name="Id">Znacznik miejsca albo null, gdy to dodatki.</param>
+/// <param name="Group">Znacznik grupy dodatków. Null także wtedy, gdy zestaw nie ma jeszcze żadnego.</param>
 /// <param name="Current">Co jest tam teraz.</param>
 /// <param name="Color">Klucz koloru z motywu albo null.</param>
 /// <param name="Count">Liczba części w zestawie razem z oryginalną.</param>
-internal sealed record SlotRow(string? Id, string Name, string Current, string? Color, string Count, PartPicture? Picture)
+internal sealed record SlotRow(string Section, string? Id, string? Group, string Name, string Current, string? Color, string Count, PartPicture? Picture)
 {
+    /// <summary>W tym miejscu model nie ma nic.</summary>
+    public bool IsEmpty { get; init; }
+
+    /// <summary>Losowanie tego nie zmienia.</summary>
+    public bool IsLocked { get; init; }
+    public bool CanLock { get; init; }
+
     /// <summary>Tekst dla czytników ekranu.</summary>
     public override string ToString() => $"{Name}: {Current}";
 }
@@ -27,6 +37,43 @@ internal sealed record PartTile(string? Id, string Name, bool IsChosen, PartPict
     public override string ToString() => IsChosen ? $"{Name}, wybrane" : Name;
 }
 
+/// <summary>Model, z którego można wziąć części.</summary>
+internal sealed record RelativeRow(ModelRelative Relative)
+{
+    public string Name => Relative.Model.ShortName;
+    public string Fit => $"{(Relative.Share > 0.98f ? "Pasuje w całości" : Relative.Share > 0.8f ? "Pasuje prawie w całości" : "Pasuje częściowo")}: {Relative.Shared} z {Relative.Bones} kości";
+    public string Folder => Relative.Model.Folder;
+    public override string ToString() => $"{Name}, {Fit}";
+}
+
+/// <summary>Część innej jednostki do wyboru.</summary>
+/// <param name="section">Nagłówek, pod którym leży.</param>
+/// <param name="info">Dopisek do nazwy w dymku.</param>
+/// <param name="openPoints">W ilu punktach krawędź części z gry nie styka się z ciałem.</param>
+/// <param name="take">Przelicza część z zestawu użytkownika. Null, gdy to część z gry, bo ta jest już przeliczona.</param>
+// Klasa, bo lista gubi pozycje, których skrót zmienia się po zaznaczeniu.
+internal sealed class BorrowTile(string section, string name, string info, KitPart part, int openPoints, PartPicture picture, Func<ModelKit, PartCheck>? take, Action changed)
+{
+    public string Section => section;
+    public string Name => name;
+    public KitPart Part => part;
+    public int OpenPoints => openPoints;
+    public PartPicture Picture => picture;
+    public Func<ModelKit, PartCheck>? Take => take;
+
+    public bool IsChosen
+    {
+        get;
+        set
+        {
+            field = value;
+            changed();
+        }
+    }
+
+    public override string ToString() => $"{name}, {info}";
+}
+
 internal sealed record VariantRow(string Name, string Info, bool IsShown, PartPicture Picture)
 {
     public override string ToString() => $"{Name}, {Info}";
@@ -37,6 +84,53 @@ internal sealed record VariantRow(string Name, string Info, bool IsShown, PartPi
 internal sealed record SlotChoice(string? Id, string Name)
 {
     public override string ToString() => Name;
+}
+
+/// <summary>Kość do wyboru dla dodatku.</summary>
+/// <param name="Id">Nazwa z gry.</param>
+internal sealed record MotionBone(string Id, string Name)
+{
+    public override string ToString() => Name;
+}
+
+/// <summary>Fragment części do malowania.</summary>
+/// <param name="Spot">Null oznacza całą część.</param>
+/// <param name="Image">Wycinek tekstury albo null.</param>
+internal sealed record FragmentRow(TextureSpot? Spot, string Name, string Share, BitmapSource? Image)
+{
+    private const int LargestImage = 96;
+
+    public bool IsWhole => Spot is null;
+    public override string ToString() => IsWhole ? Name : $"{Name}, {Share} części";
+
+    /// <summary>Wycinek rozjaśniony tak, jak robi to światło w grze.</summary>
+    public static BitmapSource CreateImage(TextureImage picture) => ContentPreview.CreateImage(picture with
+    {
+        Pixels = [.. picture.Pixels.Select((value, i) => i % 4 == 3 ? value : (byte)Math.Min(255, value * SampleRow.GameLight))],
+    }, hasAlpha: true, LargestImage);
+}
+
+/// <summary>Kolor części do zmiany.</summary>
+/// <param name="Source">Kolor z pliku części.</param>
+/// <param name="Target">Kolor, który część ma teraz.</param>
+internal sealed record ColorRow(string Source, string Target, string Share)
+{
+    public string SourceShown => SampleRow.Light(Source);
+    public string TargetShown => SampleRow.Light(Target);
+    public bool IsChanged => Source != Target;
+    public override string ToString() => $"Kolor, {Share} części{(IsChanged ? ", zmieniony" : "")}";
+}
+
+/// <summary>Gotowy kolor.</summary>
+internal sealed record SampleRow(string Name, string Color)
+{
+    // Tyle mniej więcej rozjaśnia teksturę światło w grze, więc próbka wygląda jak na modelu.
+    public const float GameLight = 1.4f;
+
+    public string Shown => Light(Color);
+    public override string ToString() => Name;
+
+    public static string Light(string color) => KitDye.Format(KitDye.Parse(color) * GameLight);
 }
 
 internal enum CheckState

@@ -21,35 +21,48 @@ internal sealed class BodySurface
         var (min, max) = (new Vector3(float.MaxValue), new Vector3(float.MinValue));
         foreach (var (position, _) in corners)
             (min, max) = (Vector3.Min(min, position), Vector3.Max(max, position));
-        Size = Math.Max(1e-3f, Vector3.Distance(min, max));
+        (Center, Size) = ((min + max) / 2, Math.Max(1e-3f, Vector3.Distance(min, max)));
     }
 
     /// <summary>Przekątna całego ciała.</summary>
     public float Size { get; }
+    public Vector3 Center { get; }
 
-    /// <param name="direction">Od powierzchni do tego miejsca, długości jeden. Wewnątrz ciała wskazuje na zewnątrz.</param>
-    /// <returns>Odległość od ciała. Ujemna, gdy miejsce jest w jego wnętrzu.</returns>
-    public float Measure(Vector3 place, out Vector3 direction)
+    public Vector3 GetCorner(int corner) => _corners[corner].Position;
+
+    /// <summary>Trójkąt najbliższego miejsca i udziały jego wierzchołków.</summary>
+    public (int Triangle, Vector3 Share) FindNearest(Vector3 place)
     {
-        var (best, nearest, normal) = (float.MaxValue, place, Vector3.UnitZ);
+        var (best, found) = (float.MaxValue, (Triangle: -1, Share: Vector3.UnitX));
         for (var triangle = 0; triangle < _bounds.Length; triangle++)
         {
             // Koło opisane na trójkącie wystarczy, żeby odrzucić prawie wszystkie.
             var limit = best + _bounds[triangle].Radius;
             if (Vector3.DistanceSquared(place, _bounds[triangle].Center) >= limit * limit)
                 continue;
-            var (a, b, c) = (_corners[triangle * 3], _corners[triangle * 3 + 1], _corners[triangle * 3 + 2]);
-            var share = FindNearest(place, a.Position, b.Position, c.Position);
-            var point = a.Position * share.X + b.Position * share.Y + c.Position * share.Z;
-            var distance = Vector3.Distance(place, point);
+            var (a, b, c) = (_corners[triangle * 3].Position, _corners[triangle * 3 + 1].Position, _corners[triangle * 3 + 2].Position);
+            var share = FindNearest(place, a, b, c);
+            var distance = Vector3.Distance(place, a * share.X + b * share.Y + c * share.Z);
             if (distance < best)
-                (best, nearest, normal) = (distance, point, a.Normal * share.X + b.Normal * share.Y + c.Normal * share.Z);
+                (best, found) = (distance, (triangle, share));
         }
-        if (best == float.MaxValue)
+        return found;
+    }
+
+    /// <param name="direction">Od powierzchni do tego miejsca, długości jeden. Wewnątrz ciała wskazuje na zewnątrz.</param>
+    /// <returns>Odległość od ciała. Ujemna, gdy miejsce jest w jego wnętrzu.</returns>
+    public float Measure(Vector3 place, out Vector3 direction)
+    {
+        var (triangle, share) = FindNearest(place);
+        if (triangle < 0)
         {
             direction = Vector3.UnitZ;
-            return best;
+            return float.MaxValue;
         }
+        var (a, b, c) = (_corners[triangle * 3], _corners[triangle * 3 + 1], _corners[triangle * 3 + 2]);
+        var nearest = a.Position * share.X + b.Position * share.Y + c.Position * share.Z;
+        var normal = a.Normal * share.X + b.Normal * share.Y + c.Normal * share.Z;
+        var best = Vector3.Distance(place, nearest);
         normal = normal.LengthSquared() > 0 ? Vector3.Normalize(normal) : Vector3.UnitZ;
         var isInside = Vector3.Dot(place - nearest, normal) < 0;
         direction = best > 1e-6f ? (place - nearest) / (isInside ? -best : best) : normal;

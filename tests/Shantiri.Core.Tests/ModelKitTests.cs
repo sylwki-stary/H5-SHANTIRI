@@ -44,6 +44,44 @@ public sealed class ModelKitTests : IDisposable
     }
 
     [Fact]
+    public void Copy_of_an_addition_has_its_own_place_and_bone()
+    {
+        string[] bones = ["Spine", "L_Hand", "R_Hand"];
+        var kit = Kit.WithPart(Kit.Parts[1] with { Place = new(X: 2, Z: 1, TurnX: 10, TurnY: 20, TurnZ: 30), Motion = new(KitMotionKind.Bone, "L_Hand"), Group = KitGroup.Arms });
+
+        kit = kit.WithCopy("b", isMirrored: true, bones, out var copy);
+        Assert.Equal((4, "Kapelusz 2", "b.glb", true, KitGroup.Arms, "R_Hand"), (kit.Parts.Count, copy.Name, copy.File, copy.IsMirrored, copy.Group, copy.Motion.Bone));
+        Assert.Equal(new(X: -2, Z: 1, TurnX: 10, TurnY: -20, TurnZ: -30), copy.Place);
+        Assert.NotEqual("b", copy.Id);
+
+        kit = kit.WithCopy(copy.Id, isMirrored: true, bones, out var back).WithCopy("b", isMirrored: false, bones, out var same);
+        Assert.Equal((false, kit.Parts[1].Place, kit.Parts[1].Motion), (back.IsMirrored, back.Place, back.Motion));
+        Assert.Equal((false, "Kapelusz 4", kit.Parts[1].Place), (same.IsMirrored, same.Name, same.Place));
+    }
+
+    [Fact]
+    public void Empty_places_are_known()
+    {
+        Assert.Empty(Kit.EmptySlots);
+        Assert.Equal("Broń", Assert.Single((Kit with { Look = new KitLook().Choose("head", "a").Choose("mesh-1", KitLook.None) }).EmptySlots).Name);
+    }
+
+    [Theory]
+    [InlineData("L_Hand", "R_Hand", true, "Lewa dłoń (L_Hand)")]
+    [InlineData("R_Hand", "L_Hand", false, "Prawa dłoń (R_Hand)")]
+    [InlineData("L_ForeArm_Twist", "R_ForeArm_Twist", true, "Lewe przedramię, skręt (L_ForeArm_Twist)")]
+    [InlineData("Bip Left Thigh", "Bip Right Thigh", true, "Lewe udo (Bip Left Thigh)")]
+    [InlineData("L_Finger2", "R_Finger2", true, "Lewy palec 2 (L_Finger2)")]
+    [InlineData("Spine", "Spine", null, "Kręgosłup (Spine)")]
+    [InlineData("L_Leg", "L_Leg", null, "Goleń (L_Leg)")]
+    [InlineData("r1", "r1", null, "r1")]
+    public void Bones_have_sides_and_polish_names(string bone, string pair, bool? isLeft, string name)
+    {
+        string[] all = ["L_Hand", "R_Hand", "L_ForeArm_Twist", "R_ForeArm_Twist", "Bip Left Thigh", "Bip Right Thigh", "L_Finger2", "R_Finger2", "Spine", "L_Leg", "r1"];
+        Assert.Equal((pair, isLeft, name), (BoneSides.FindPair(bone, all), BoneSides.IsLeft(bone, all), BoneNames.Describe(bone, all)));
+    }
+
+    [Fact]
     public void Lines_lock_only_for_parts_that_end_on_them()
     {
         Assert.True(Kit.IsCutLocked);
@@ -73,6 +111,29 @@ public sealed class ModelKitTests : IDisposable
     }
 
     [Fact]
+    public void Random_look_leaves_what_is_locked()
+    {
+        var kit = (Kit with { Look = new KitLook().Choose("head", KitLook.None).Toggle("b") }).ToggleLock("head", null).ToggleLock(null, KitGroup.Other);
+        Assert.True(kit.IsLocked("head", null) && kit.IsLocked(null, KitGroup.Other) && !kit.IsLocked("torso", null));
+
+        KitLook[] looks = [.. Enumerable.Range(0, 20).Select(seed => kit.Shuffle(new(seed)))];
+        Assert.All(looks, look => Assert.Equal((KitLook.None, "b"), (look.Choices["head"], Assert.Single(look.Additions))));
+        Assert.Equal(2, looks.Select(look => look.Choices.GetValueOrDefault("mesh-1")).Distinct().Count());
+        Assert.False(kit.ToggleLock("head", null).IsLocked("head", null));
+    }
+
+    [Theory]
+    [InlineData("#1c5674")]
+    [InlineData("#701f1a")]
+    [InlineData("#33502a")]
+    [InlineData("#808080")]
+    public void Color_comes_back_from_hue_saturation_and_value(string color)
+    {
+        var (hue, saturation, value) = KitDye.ToHsv(KitDye.Parse(color));
+        Assert.Equal(color, KitDye.Format(KitDye.FromHsv(hue, saturation, value)));
+    }
+
+    [Fact]
     public void Every_kit_has_its_own_folder()
     {
         var store = new ModelKitStore(_folder.Path);
@@ -95,11 +156,14 @@ public sealed class ModelKitTests : IDisposable
     {
         var store = new ModelKitStore(_folder.Path);
         var kit = store.AddPart(store.Add(Kit), "Kaptur", "head", 7, [1, 2, 3], out var part);
-        store.Save(kit);
+        var changed = part with { Motion = new(KitMotionKind.Bone, "Head"), IsMirrored = true, HidesBody = true, Group = KitGroup.Head, Dyes = [new("#14506e", "#701f1a")] };
+        store.Save(kit.WithPart(changed));
 
         Assert.Equal(("Kaptur 2", "head", "Kaptur 2.glb", 7), (part.Name, part.Slot, part.File, part.Triangles));
         Assert.Equal([1, 2, 3], File.ReadAllBytes(Path.Combine(store.GetFolder(kit), part.File)));
-        Assert.Equal(part, Assert.Single(store.Load(out _)).FindPart(part.Id));
+        var loaded = Assert.Single(store.Load(out _)).FindPart(part.Id)!;
+        Assert.Equal(changed.Dyes, loaded.Dyes);
+        Assert.Equal(changed, loaded with { Dyes = changed.Dyes });
         // Ten sam plik drugi raz już jest, ale na innym miejscu to inna część.
         Assert.Equal(part, store.FindSame(kit, "head", [1, 2, 3]));
         Assert.Null(store.FindSame(kit, null, [1, 2, 3]));
