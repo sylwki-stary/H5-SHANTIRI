@@ -8,13 +8,18 @@ internal sealed record KitRow(string Folder, string Name)
     public override string ToString() => Name;
 }
 
-/// <summary>Miejsce na część. Ostatnie na liście to dodatki.</summary>
+/// <summary>Miejsce na część główną albo grupa dodatków.</summary>
+/// <param name="Section">Nagłówek, pod którym wiersz leży na liście.</param>
 /// <param name="Id">Znacznik miejsca albo null, gdy to dodatki.</param>
+/// <param name="Group">Znacznik grupy dodatków. Null także wtedy, gdy zestaw nie ma jeszcze żadnego.</param>
 /// <param name="Current">Co jest tam teraz.</param>
 /// <param name="Color">Klucz koloru z motywu albo null.</param>
 /// <param name="Count">Liczba części w zestawie razem z oryginalną.</param>
-internal sealed record SlotRow(string? Id, string Name, string Current, string? Color, string Count, PartPicture? Picture)
+internal sealed record SlotRow(string Section, string? Id, string? Group, string Name, string Current, string? Color, string Count, PartPicture? Picture)
 {
+    /// <summary>W tym miejscu model nie ma nic.</summary>
+    public bool IsEmpty { get; init; }
+
     /// <summary>Tekst dla czytników ekranu.</summary>
     public override string ToString() => $"{Name}: {Current}";
 }
@@ -35,6 +40,13 @@ internal sealed record VariantRow(string Name, string Info, bool IsShown, PartPi
 /// <summary>Miejsce do wyboru dla nowej części.</summary>
 /// <param name="Id">Null oznacza dodatek.</param>
 internal sealed record SlotChoice(string? Id, string Name)
+{
+    public override string ToString() => Name;
+}
+
+/// <summary>Kość do wyboru dla dodatku.</summary>
+/// <param name="Id">Nazwa z gry.</param>
+internal sealed record MotionBone(string Id, string Name)
 {
     public override string ToString() => Name;
 }

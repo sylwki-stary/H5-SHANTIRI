@@ -176,6 +176,21 @@ internal sealed class PartPlacer(BodySurface body)
             + points[corners[sample.Triangle * 3 + 1]] * sample.Share.Y + points[corners[sample.Triangle * 3 + 2]] * sample.Share.Z;
     }
 
+    /// <summary>
+    /// Przenosi część w inne miejsce ciała. Zostaje po tej samej stronie, na przykład z tyłu, i dotyka powierzchni. Część, która ciało otacza,
+    /// na przykład karwasz, otoczy nowe miejsce.
+    /// </summary>
+    public KitPlace MoveTo(ReadyPart part, KitPlace place, Vector3 target)
+    {
+        var center = FindCenter(part) + place.Move;
+        var isAround = body.Measure(center, out var side) < 0;
+        var move = target - center;
+        if (isAround)
+            return place.WithMove(place.Move + move);
+        var radius = Place(part, place with { Pull = 0 }, []).Part.Meshes.SelectMany(mesh => mesh.Vertices).Max(vertex => Vector3.Distance(vertex.Position, center));
+        return Snug(part, place.WithMove(place.Move + move + side * (radius + PullReach * _size)));
+    }
+
     /// <summary>Przesuwa całą część w stronę ciała, aż się go dotknie. Kształtu, obrotu i wielkości nie zmienia.</summary>
     public KitPlace Snug(ReadyPart part, KitPlace place)
     {

@@ -424,6 +424,13 @@ internal static class StartupSmoke
             if (!await WaitFor(() => session.Kits.Load(out _) is [{ Parts: [{ Place.IsOriginal: true }, { Place.Z: > 0 }] }]))
                 errors.WriteLine("Projektant modeli nie zapamiętał położenia części.");
         }
+        // Dodatek na drugiej stronie ciała to osobna część z tym samym plikiem.
+        var rows = Find<ListBox>(view).First(list => list.Name == "SlotItems");
+        rows.SelectedIndex = rows.Items.Count - 1;
+        await WaitFor(() => Find<Button>(view).First(button => button.Name == "MirrorButton").IsVisible);
+        Click("MirrorButton");
+        if (!await WaitFor(() => session.Kits.Load(out _) is [{ Parts: [{ IsMirrored: false, Group: not null } first, _, { IsMirrored: true } copy], Look.Additions.Count: 2 }] && copy.File == first.File))
+            errors.WriteLine("Projektant modeli nie odbił dodatku na drugą stronę.");
         await WaitFor(() => IsEnabled("SaveButton"));
         Click("SaveButton");
         await WaitForMods(1);

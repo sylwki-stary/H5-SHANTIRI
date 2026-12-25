@@ -17,6 +17,15 @@ public sealed record KitPart(string Id, string Name, string? Slot, string File, 
 
     /// <summary>Poprawka położenia, taka sama w każdym wyglądzie zestawu.</summary>
     public KitPlace Place { get; init; } = KitPlace.Original;
+
+    /// <summary>Z czym rusza się dodatek. Część na miejscu z gry zawsze ma wagi z pliku, bo musi pasować do reszty na linii cięcia.</summary>
+    public KitMotion Motion { get; init; } = KitMotion.FromFile;
+
+    /// <summary>Część jest odbiciem swojego pliku na drugą stronę ciała.</summary>
+    public bool IsMirrored { get; init; }
+
+    /// <summary>Znacznik grupy dodatku z <see cref="KitGroup"/> albo null, gdy nikt go jeszcze nie ustalił.</summary>
+    public string? Group { get; init; }
 }
 
 /// <summary>Wybrane części. Miejsce, którego tu nie ma, zajmuje część z gry.</summary>
@@ -106,7 +115,32 @@ public sealed record ModelKit(string Name, string Model)
         Variants = [.. Variants.Select(variant => variant with { Look = variant.Look.Without(id) })],
     };
 
-    public ModelKit WithPlace(string part, KitPlace place) => this with { Parts = [.. Parts.Select(known => known.Id == part ? known with { Place = place } : known)] };
+    public ModelKit WithPart(KitPart part) => this with { Parts = [.. Parts.Select(known => known.Id == part.Id ? part : known)] };
+
+    public ModelKit WithPlace(string part, KitPlace place) => FindPart(part) is { } known ? WithPart(known with { Place = place }) : this;
+
+    /// <summary>Dokłada drugi egzemplarz dodatku. Korzysta z tego samego pliku, a położenie i ruch ma już własne.</summary>
+    /// <param name="isMirrored">Kopia leży po drugiej stronie ciała.</param>
+    /// <param name="bones">Nazwy kości szkieletu.</param>
+    public ModelKit WithCopy(string part, bool isMirrored, IReadOnlyCollection<string> bones, out KitPart copy)
+    {
+        var known = Parts.First(one => one.Id == part);
+        copy = known with { Id = CreateId(), Name = FindFreeName(known.Name.TrimEnd([.. "0123456789"]).TrimEnd() is { Length: > 0 } name ? name : known.Name) };
+        if (isMirrored)
+            copy = copy with
+            {
+                IsMirrored = !known.IsMirrored,
+                Place = known.Place.Mirror(),
+                Motion = known.Motion.Bone is { } bone ? known.Motion with { Bone = BoneSides.FindPair(bone, bones) } : known.Motion,
+            };
+        return this with { Parts = [.. Parts, copy] };
+    }
+
+    public static string CreateId() => Guid.NewGuid().ToString("N")[..8];
+
+    /// <summary>Miejsca, w których model nie ma teraz nic.</summary>
+    [JsonIgnore]
+    public IEnumerable<KitSlot> EmptySlots => Slots.Where(slot => Look.Choices.GetValueOrDefault(slot.Id) == KitLook.None);
 
     /// <summary>Zapisuje wygląd pod nazwą. Istniejący wariant o tej nazwie zastępuje.</summary>
     public ModelKit WithVariant(string name)

@@ -244,6 +244,114 @@ public sealed class KitTests : IDisposable
     }
 
     [Fact]
+    public void Addition_moves_with_the_chosen_bone()
+    {
+        AddHat();
+        _kit = _kit.WithPart(_kit.Parts[0] with { Motion = new(KitMotionKind.Bone, "L_Leg") });
+
+        Assert.All(GetPart(_kit).Skin, skin => Assert.Equal([new GltfInfluence(1, 1)], ModelExporter.ReadInfluences(skin)));
+        Assert.Equal("L_Leg", _workshop.FindBone(_kit, "p1"));
+        // Położenia to nie zmienia, a w grze jest to samo co na podglądzie.
+        Assert.Equal(GetPart(_kit.WithPart(_kit.Parts[0] with { Motion = KitMotion.FromFile })).Vertices, GetPart(_kit).Vertices);
+        Assert.Equal(GetTriangles(_workshop.Show(_kit, _kit.Look).Model), GetTriangles(Read(_workshop.Compose(_kit, _kit.Look).Library, Model)));
+
+        var error = Assert.Throws<InvalidDataException>(() => _workshop.Show(_kit.WithPart(_kit.Parts[0] with { Motion = new(KitMotionKind.Bone, "Ogon") }), _kit.Look));
+        Assert.Contains("nie ma kości „Ogon”", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Addition_goes_to_its_new_bone()
+    {
+        // Płytka z przodu tułowia trafia na przód głowy, a obręcz wokół tułowia obejmuje głowę.
+        Save(CreateBox("Plate", 0, new(0, -1.5f, 2.5f), new(0.4f, 0.2f, 0.4f), _ => [new(2, 1)]));
+        AddPart(null, isPulled: false, out _);
+        var plate = GetCenter();
+        Assert.InRange(plate.Y, -1.3f, -0.5f);
+        Assert.InRange(plate.Z, 3.8f, 5);
+
+        Save(CreateColumn(0, [(2, 1.3f), (2.5f, 1.3f)], _ => [new(2, 1)], 8));
+        AddPart(null, isPulled: false, out _);
+        Assert.InRange(new Vector2(GetCenter().X, GetCenter().Y).Length(), 0, 0.2f);
+
+        Vector3 GetCenter()
+        {
+            _kit = _kit.WithPart(_kit.Parts[0] with { Motion = new(KitMotionKind.Bone, "Head") });
+            var box = GetBox(GetPart(_kit.WithPlace("p1", _workshop.MoveToBone(_kit, "p1"))).Vertices.Select(vertex => vertex.Position));
+            return (box.Min + box.Max) / 2;
+        }
+    }
+
+    [Fact]
+    public void Addition_bends_like_the_body_beneath_it()
+    {
+        // Pancerz od tułowia do głowy trzyma się w pliku jednej kości. Na wysokości 3 jest tułów, a na 4 głowa.
+        Save(CreateColumn(0, [(3, 1.1f), (3.5f, 1.1f), (4, 1.1f)], _ => [new(2, 1)]));
+        AddPart(null, isPulled: false, out _);
+        _kit = _kit.WithPart(_kit.Parts[0] with { Motion = KitMotion.FromBody });
+
+        var part = GetPart(_kit);
+        var weights = part.Vertices.Zip(part.Skin, (vertex, skin) => (Z: Math.Round(vertex.Position.Z, 1), Head: ModelExporter.ReadInfluences(skin).Where(bone => bone.Joint == 3).Sum(bone => bone.Weight))).ToArray();
+        Assert.All(weights.Where(vertex => vertex.Z == 3), vertex => Assert.Equal(0, vertex.Head, 0.02f));
+        Assert.All(weights.Where(vertex => vertex.Z == 3.5), vertex => Assert.Equal(0.5f, vertex.Head, 0.02f));
+        Assert.All(weights.Where(vertex => vertex.Z == 4), vertex => Assert.Equal(1, vertex.Head, 0.02f));
+    }
+
+    [Fact]
+    public void Mirrored_copy_lies_on_the_other_side_and_shares_the_file()
+    {
+        Save(CreateBox("Plate", 2, new(2, 0.5f, 2.5f), new(0.2f, 0.4f, 0.6f), _ => [new(2, 1)]), scene => scene with
+        {
+            Materials = [.. scene.Materials, new("Steel", Vector4.One, scene.Images.Count)], Images = [.. scene.Images, new("Steel", PngFile.Write(Paint(32, 32, 90, 90, 90)))],
+        });
+        AddPart(null, isPulled: false, out _);
+        _kit = _kit.WithPlace("p1", new(X: 1, TurnZ: 30)).WithCopy("p1", isMirrored: true, _workshop.Bones, out var copy);
+        _kit = _kit with { Look = _kit.Look.Toggle(copy.Id) };
+
+        var (left, right) = (GetPart(_kit), Assert.Single(_workshop.ShowPart(_kit, null, copy.Id).Model.Parts).Mesh);
+        var (box, other) = (Round(GetBox(left.Vertices.Select(vertex => vertex.Position))), Round(GetBox(right.Vertices.Select(vertex => vertex.Position))));
+        Assert.Equal((new(-box.Max.X, box.Min.Y, box.Min.Z), new(-box.Min.X, box.Max.Y, box.Max.Z)), other);
+        Assert.All(right.Indices.Chunk(3), triangle =>
+        {
+            // Przód trójkąta patrzy nadal na zewnątrz, tak jak jego normalne.
+            Vector3[] corners = [.. triangle.Select(index => right.Vertices[index].Position)];
+            Assert.True(Vector3.Dot(Vector3.Cross(corners[1] - corners[0], corners[2] - corners[0]), right.Vertices[triangle[0]].Normal) > 0);
+        });
+
+        var import = _workshop.Compose(_kit, _kit.Look);
+        Assert.Single(import.Files.Keys, path => path.EndsWith(".dds", StringComparison.Ordinal));
+        Assert.Equal(GetTriangles(_workshop.Show(_kit, _kit.Look).Model), GetTriangles(Read(import.Library, Model)));
+    }
+
+    [Fact]
+    public void Bones_and_place_decide_the_group_of_an_addition()
+    {
+        AddHat();
+        Assert.Equal(KitGroup.Head, _workshop.GuessGroup(_kit, "p1"));
+        Assert.Equal(KitGroup.Legs, _workshop.GuessGroup(_kit.WithPart(_kit.Parts[0] with { Motion = new(KitMotionKind.Bone, "L_Leg") }), "p1"));
+
+        Assert.Equal(KitGroup.Torso, Guess(new(0, -1, 2.5f), new(1, 0.2f, 1)));
+        Assert.Equal(KitGroup.Back, Guess(new(0, 1.2f, 2.5f), new(1, 0.2f, 1)));
+        Assert.Equal(KitGroup.Belt, Guess(new(0, 0, 1.7f), new(2.4f, 2.4f, 0.3f)));
+
+        string? Guess(Vector3 center, Vector3 size)
+        {
+            Save(CreateBox("Plate", 0, center, size, _ => [new(2, 1)]));
+            return _workshop.Check(_kit, File, null, false).Group;
+        }
+    }
+
+    [Fact]
+    public void Click_on_the_model_finds_its_bone()
+    {
+        var view = _workshop.Show(_kit, new());
+        var sword = view.Pieces.Index().Single(piece => piece.Item.Slot == FindSlot("Broń")).Index;
+        var head = view.Pieces.Index().First(piece => piece.Item.Slot == FindSlot("Głowa")).Index;
+
+        Assert.Equal("Sword", _workshop.FindBone(view, sword, 0));
+        Assert.Equal("Head", _workshop.FindBone(view, head, view.Pieces[head].Triangles.Length - 1));
+    }
+
+    [Fact]
     public void Look_is_saved_in_the_mod_and_can_be_taken_back()
     {
         AddHat();
@@ -325,7 +433,7 @@ public sealed class KitTests : IDisposable
 
     private static (Vector3 Min, Vector3 Max) GetBox(IEnumerable<Vector3> places) => (places.Aggregate(Vector3.Min), places.Aggregate(Vector3.Max));
 
-    private static (Vector3, Vector3) Round((Vector3 Min, Vector3 Max) box) => (Vector3.Round(box.Min * 100) / 100, Vector3.Round(box.Max * 100) / 100);
+    private static (Vector3 Min, Vector3 Max) Round((Vector3 Min, Vector3 Max) box) => (Vector3.Round(box.Min * 100) / 100, Vector3.Round(box.Max * 100) / 100);
 
     private string FindSlot(string name) => _kit.Slots.Single(slot => slot.Name == name).Id;
 

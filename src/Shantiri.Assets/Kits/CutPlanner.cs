@@ -10,7 +10,7 @@ namespace Shantiri.Assets.Kits;
 // To nie jest odtworzenie silnika: gra nie zna podziału na części ciała. Nazwy kości są umową grafików gry, więc użytkownik może poprawić wynik.
 internal static class CutPlanner
 {
-    private const string Torso = "torso", Head = "head", LeftArm = "arm-left", RightArm = "arm-right", Legs = "legs", Wings = "wings", Tail = "tail";
+    public const string Torso = "torso", Head = "head", LeftArm = "arm-left", RightArm = "arm-right", Legs = "legs", Wings = "wings", Tail = "tail";
 
     private static readonly (string Id, string Name)[] Body =
     [
@@ -23,8 +23,6 @@ internal static class CutPlanner
         (Wings, ["wing"]), (Tail, ["tail"]), (Head, ["head", "neck", "jaw", "skull", "hair", "beard"]), (Legs, ["thig", "leg", "knee", "calf", "shin", "foot", "ankle", "toe"]),
         (LeftArm, ["clavic", "shoulder", "arm", "elbow", "hand", "wrist", "palm", "finger", "thumb"]),
     ];
-
-    private static readonly string[] WeaponWords = ["fork", "sword", "axe", "bow", "spear", "staff", "mace", "hammer", "knife", "dagger", "blade", "weapon", "lance", "pike", "halberd", "scythe", "whip", "club"];
 
     /// <summary>Kawałek siatki, który w takiej części należy do jednego miejsca, trafia do niego cały, na przykład sakiewka u pasa.</summary>
     private const float WholeShare = 0.7f;
@@ -63,7 +61,7 @@ internal static class CutPlanner
     }
 
     /// <summary>Miejsce każdej kości. Kość o nieznanej nazwie idzie tam, gdzie nadrzędna.</summary>
-    private static string[] FindBoneSlots(SkeletonContent? skeleton)
+    public static string[] FindBoneSlots(SkeletonContent? skeleton)
     {
         var slots = new List<string>();
         foreach (var bone in skeleton?.Bones ?? [])
@@ -97,7 +95,7 @@ internal static class CutPlanner
     {
         if (name.Contains("shield", StringComparison.OrdinalIgnoreCase))
             return "Tarcza";
-        if (WeaponWords.Any(word => name.Contains(word, StringComparison.OrdinalIgnoreCase)))
+        if (BoneNames.WeaponWords.Any(word => name.Contains(word, StringComparison.OrdinalIgnoreCase)))
             return "Broń";
         // Maya dodaje to słowo do nazwy każdej siatki.
         return name.EndsWith("Shape", StringComparison.Ordinal) && name.Length > 5 ? name[..^5] : name;

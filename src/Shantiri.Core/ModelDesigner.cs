@@ -31,6 +31,19 @@ public interface IModelWorkshop
     /// <summary>Wysokość modelu z gry.</summary>
     float Height { get; }
 
+    /// <summary>Nazwy kości szkieletu w kolejności z gry. Puste, gdy model go nie ma.</summary>
+    IReadOnlyList<string> Bones { get; }
+
+    /// <summary>Znacznik grupy z <see cref="KitGroup"/>, do której dodatek pasuje według kości i położenia.</summary>
+    string GuessGroup(ModelKit kit, string part);
+
+    /// <summary>Kość, która rusza częścią najmocniej, albo null, gdy część nie ma kości.</summary>
+    string? FindBone(ModelKit kit, string part);
+
+    /// <summary>Kość, która najmocniej rusza wskazanym trójkątem, albo null, gdy trójkąt nie ma kości.</summary>
+    /// <param name="part">Numer części w <see cref="KitView.Pieces"/>.</param>
+    string? FindBone(KitView view, int part, int triangle);
+
     /// <summary>Model złożony z wybranych części.</summary>
     /// <param name="spread">Jak daleko rozsunąć części, od 0 do 1.</param>
     KitView Show(ModelKit kit, KitLook look, float spread = 0);
@@ -67,6 +80,10 @@ public interface IModelWorkshop
     /// <returns>Nowa wartość <see cref="KitPart.Place"/>.</returns>
     KitPlace Snug(ModelKit kit, string part);
 
+    /// <summary>Przenosi część do ciała, którym rusza jej kość z <see cref="KitMotion.Bone"/>.</summary>
+    /// <returns>Nowa wartość <see cref="KitPart.Place"/>.</returns>
+    KitPlace MoveToBone(ModelKit kit, string part);
+
     /// <summary>Składa pliki gry z wybranych części. Zapisuje je <see cref="IModelExchange.Save"/>.</summary>
     ModelImport Compose(ModelKit kit, KitLook look);
 }
@@ -100,6 +117,9 @@ public sealed record PartCheck(KitView View, string? Slot, int Triangles, IReadO
 {
     /// <summary>Część gotowa do zapisania w folderze zestawu.</summary>
     public required byte[] Content { get; init; }
+
+    /// <summary>Grupa, do której pasuje dodatek, albo null, gdy część ma miejsce.</summary>
+    public string? Group { get; init; }
 
     /// <summary>Szpara nie przeszkadza w dodaniu, bo część może też wchodzić pod sąsiednią albo na nią zachodzić.</summary>
     public bool CanAdd => Notes.All(note => !note.IsProblem);

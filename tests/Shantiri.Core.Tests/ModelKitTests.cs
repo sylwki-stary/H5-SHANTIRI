@@ -44,6 +44,44 @@ public sealed class ModelKitTests : IDisposable
     }
 
     [Fact]
+    public void Copy_of_an_addition_has_its_own_place_and_bone()
+    {
+        string[] bones = ["Spine", "L_Hand", "R_Hand"];
+        var kit = Kit.WithPart(Kit.Parts[1] with { Place = new(X: 2, Z: 1, TurnX: 10, TurnY: 20, TurnZ: 30), Motion = new(KitMotionKind.Bone, "L_Hand"), Group = KitGroup.Arms });
+
+        kit = kit.WithCopy("b", isMirrored: true, bones, out var copy);
+        Assert.Equal((4, "Kapelusz 2", "b.glb", true, KitGroup.Arms, "R_Hand"), (kit.Parts.Count, copy.Name, copy.File, copy.IsMirrored, copy.Group, copy.Motion.Bone));
+        Assert.Equal(new(X: -2, Z: 1, TurnX: 10, TurnY: -20, TurnZ: -30), copy.Place);
+        Assert.NotEqual("b", copy.Id);
+
+        kit = kit.WithCopy(copy.Id, isMirrored: true, bones, out var back).WithCopy("b", isMirrored: false, bones, out var same);
+        Assert.Equal((false, kit.Parts[1].Place, kit.Parts[1].Motion), (back.IsMirrored, back.Place, back.Motion));
+        Assert.Equal((false, "Kapelusz 4", kit.Parts[1].Place), (same.IsMirrored, same.Name, same.Place));
+    }
+
+    [Fact]
+    public void Empty_places_are_known()
+    {
+        Assert.Empty(Kit.EmptySlots);
+        Assert.Equal("Broń", Assert.Single((Kit with { Look = new KitLook().Choose("head", "a").Choose("mesh-1", KitLook.None) }).EmptySlots).Name);
+    }
+
+    [Theory]
+    [InlineData("L_Hand", "R_Hand", true, "Lewa dłoń (L_Hand)")]
+    [InlineData("R_Hand", "L_Hand", false, "Prawa dłoń (R_Hand)")]
+    [InlineData("L_ForeArm_Twist", "R_ForeArm_Twist", true, "Lewe przedramię, skręt (L_ForeArm_Twist)")]
+    [InlineData("Bip Left Thigh", "Bip Right Thigh", true, "Lewe udo (Bip Left Thigh)")]
+    [InlineData("L_Finger2", "R_Finger2", true, "Lewy palec 2 (L_Finger2)")]
+    [InlineData("Spine", "Spine", null, "Kręgosłup (Spine)")]
+    [InlineData("L_Leg", "L_Leg", null, "Goleń (L_Leg)")]
+    [InlineData("r1", "r1", null, "r1")]
+    public void Bones_have_sides_and_polish_names(string bone, string pair, bool? isLeft, string name)
+    {
+        string[] all = ["L_Hand", "R_Hand", "L_ForeArm_Twist", "R_ForeArm_Twist", "Bip Left Thigh", "Bip Right Thigh", "L_Finger2", "R_Finger2", "Spine", "L_Leg", "r1"];
+        Assert.Equal((pair, isLeft, name), (BoneSides.FindPair(bone, all), BoneSides.IsLeft(bone, all), BoneNames.Describe(bone, all)));
+    }
+
+    [Fact]
     public void Lines_lock_only_for_parts_that_end_on_them()
     {
         Assert.True(Kit.IsCutLocked);

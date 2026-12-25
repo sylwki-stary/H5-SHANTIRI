@@ -159,6 +159,14 @@ public partial class ModelKitView : UserControl, IResourceView, IStateView
 
     private void Snug(object sender, RoutedEventArgs e) => Model.Snug();
 
+    private void MoveToBone(object sender, RoutedEventArgs e) => Model.MoveToBone();
+
+    private void MirrorPart(object sender, RoutedEventArgs e) => Model.Copy(isMirrored: true);
+
+    private void CopyPart(object sender, RoutedEventArgs e) => Model.Copy(isMirrored: false);
+
+    private void FillEmpty(object sender, RoutedEventArgs e) => Model.FillEmpty();
+
     private void ResetPlace(object sender, RoutedEventArgs e) => Model.ResetPlace();
 
     private void UseOnEnter(object sender, KeyEventArgs e)

@@ -20,9 +20,14 @@
           <TextBlock DockPanel.Dock="Right" Text="{Binding Count}" Style="{DynamicResource Secondary}" VerticalAlignment="Center" Margin="8,0,0,0" />
           <StackPanel VerticalAlignment="Center">
             <TextBlock Text="{Binding Name}" Style="{DynamicResource Caption}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
-            <TextBlock Text="{Binding Current}" TextTrimming="CharacterEllipsis" />
+            <TextBlock x:Name="Current" Text="{Binding Current}" TextTrimming="CharacterEllipsis" />
           </StackPanel>
         </DockPanel>
+        <DataTemplate.Triggers>
+          <DataTrigger Binding="{Binding IsEmpty}" Value="True">
+            <Setter TargetName="Current" Property="Foreground" Value="{DynamicResource WarningText}" />
+          </DataTrigger>
+        </DataTemplate.Triggers>
       </DataTemplate>
 
       <DataTemplate x:Key="PlaceRow">
@@ -52,6 +57,14 @@
   </UserControl.Resources>
 
   <Grid x:Name="Designer">
+    <Grid.Resources>
+      <!-- Tutaj, bo źródło listy bierze DataContext z tego elementu. -->
+      <CollectionViewSource x:Key="SlotRows" Source="{Binding Slots}">
+        <CollectionViewSource.GroupDescriptions>
+          <PropertyGroupDescription PropertyName="Section" />
+        </CollectionViewSource.GroupDescriptions>
+      </CollectionViewSource>
+    </Grid.Resources>
     <!-- Nowy zestaw -->
     <Border Style="{DynamicResource Card}" Margin="24,20" MaxWidth="620" HorizontalAlignment="Left" Visibility="{Binding IsStart, Converter={StaticResource ShowWhen}}">
       <DockPanel Width="560">
@@ -120,9 +133,18 @@
             </StackPanel>
           </TabItem>
         </TabControl>
-        <TextBlock DockPanel.Dock="Top" Text="Miejsca na części" Style="{DynamicResource Strong}" Margin="12,8,12,6" />
-        <ListBox x:Name="SlotItems" ItemsSource="{Binding Slots}" SelectedItem="{Binding SelectedSlot}" ItemTemplate="{StaticResource Slot}" Margin="8,0"
-                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Miejsca na części" />
+        <ListBox x:Name="SlotItems" ItemsSource="{Binding Source={StaticResource SlotRows}}" SelectedItem="{Binding SelectedSlot}" IsSynchronizedWithCurrentItem="False"
+                 ItemTemplate="{StaticResource Slot}" Margin="8,4,8,0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Części główne i dodatki">
+          <ListBox.GroupStyle>
+            <GroupStyle>
+              <GroupStyle.HeaderTemplate>
+                <DataTemplate>
+                  <TextBlock Text="{Binding Name}" Style="{DynamicResource Strong}" Margin="4,8,4,6" />
+                </DataTemplate>
+              </GroupStyle.HeaderTemplate>
+            </GroupStyle>
+          </ListBox.GroupStyle>
+        </ListBox>
       </DockPanel>
       <GridSplitter Grid.Column="1" />
 
@@ -230,6 +252,29 @@
               <Button Content="Usuń część z zestawu" Click="RemovePart" HorizontalAlignment="Left" Margin="0,8,0,0" />
             </StackPanel>
 
+            <StackPanel Visibility="{Binding HasAddition, Converter={StaticResource ShowWhen}}" Margin="0,12,0,0">
+              <TextBlock Text="Grupa na liście" Style="{DynamicResource Caption}" Margin="0,0,0,2" />
+              <ComboBox x:Name="GroupBox" ItemsSource="{Binding Groups}" SelectedItem="{Binding PartGroup}" AutomationProperties.Name="Grupa dodatku" />
+              <TextBlock Text="Drugi egzemplarz" Style="{DynamicResource Caption}" Margin="0,12,0,2" />
+              <WrapPanel>
+                <Button x:Name="MirrorButton" Content="Odbij na drugą stronę" Click="MirrorPart" Margin="0,0,8,8"
+                        ToolTip="Dokłada taką samą część po drugiej stronie ciała, na przykład drugi naramiennik. Można ją potem ustawić osobno." />
+                <Button Content="Skopiuj" Click="CopyPart" Margin="0,0,0,8" ToolTip="Dokłada taką samą część z własnym położeniem, na przykład drugą sakiewkę." />
+              </WrapPanel>
+              <TextBlock Text="Z czym się rusza" Style="{DynamicResource Strong}" Margin="0,8,0,6" />
+              <RadioButton Content="Jak w pliku" IsChecked="{Binding IsFromFile}" GroupName="Motion" Margin="0,0,0,4" />
+              <RadioButton x:Name="BodyMotion" Content="Jak ciało pod spodem" IsChecked="{Binding IsFromBody}" GroupName="Motion" Margin="0,0,0,4" />
+              <RadioButton x:Name="BoneMotion" Content="Z jedną kością" IsChecked="{Binding IsFromBone}" GroupName="Motion" Margin="0,0,0,4" />
+              <DockPanel Visibility="{Binding IsFromBone, Converter={StaticResource ShowWhen}}" Margin="0,4,0,4">
+                <ToggleButton x:Name="BoneToggle" DockPanel.Dock="Right" Content="Wskaż" IsChecked="{Binding IsPickingBone}" MinHeight="30" Margin="8,0,0,0"
+                              ToolTip="Kliknij potem na modelu miejsce, z którym ma się ruszać część" />
+                <ComboBox x:Name="BoneBox" ItemsSource="{Binding Bones}" SelectedItem="{Binding SelectedBone}" AutomationProperties.Name="Kość" />
+              </DockPanel>
+              <Button x:Name="MoveToBoneButton" Content="Przenieś część do tej kości" Click="MoveToBone" HorizontalAlignment="Left" Margin="0,4,0,6" IsEnabled="{Binding CanSnug}"
+                      Visibility="{Binding IsFromBone, Converter={StaticResource ShowWhen}}" ToolTip="Przesuwa część w nowe miejsce ciała i dosuwa ją do niego. Obrót i wielkość zostają." />
+              <TextBlock Text="{Binding MotionHint}" Style="{DynamicResource Caption}" TextWrapping="Wrap" />
+            </StackPanel>
+
             <TextBlock Text="{Binding PlaceHint}" Style="{StaticResource OptionalText}" Margin="0,8,0,0" />
             <StackPanel Visibility="{Binding CanPlace, Converter={StaticResource ShowWhen}}" Margin="0,16,0,0">
               <WrapPanel>
@@ -259,6 +304,10 @@
 
             <TextBlock Text="Cały model" Style="{DynamicResource SectionHeading}" Margin="0,20,0,4" />
             <TextBlock Text="{Binding TotalText}" Style="{DynamicResource Secondary}" Margin="0,0,0,8" />
+            <StackPanel Visibility="{Binding HasEmpty, Converter={StaticResource ShowWhen}}" Margin="0,0,0,12">
+              <TextBlock Text="{Binding EmptyText}" Foreground="{DynamicResource WarningText}" TextWrapping="Wrap" Margin="0,0,0,6" />
+              <Button Content="Wstaw części z gry" Click="FillEmpty" HorizontalAlignment="Left" />
+            </StackPanel>
             <TextBlock Text="Nazwa moda" Style="{DynamicResource Caption}" Margin="0,0,0,2" />
             <TextBox Text="{Binding ModName, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Nazwa moda" />
             <WrapPanel Margin="0,8,0,0">
