@@ -106,6 +106,10 @@ internal sealed class CutEdge
     {
         var limit = PullDistance * _size;
         var rim = FindRim(meshes);
+        // Przesunięcia i podziały zostają w tych miejscach, więc dalej wystarczy patrzeć na trójkąty, które mają w nich krawędź.
+        var near = rim.SelectMany(edge => new[] { edge.From, edge.To }).Concat(Places).ToHashSet();
+        foreach (var mesh in meshes)
+            mesh.Watch(near);
         var loose = rim.SelectMany(edge => new[] { edge.From, edge.To }).Distinct().Where(place => FindPoint(place) < 0).ToHashSet();
         var taken = FindMatches(meshes.Select(mesh => mesh.Write()));
         var pulled = new HashSet<Vector3>(taken.Select(point => _points[point].Position));
@@ -123,7 +127,7 @@ internal sealed class CutEdge
         foreach (var point in Enumerable.Range(0, _points.Length).Where(point => !taken.Contains(point)))
         {
             var place = _points[point].Position;
-            var nearest = FindRim(meshes).Select(edge => (Edge: edge, Distance: GetDistance(place, edge.From, edge.To))).OrderBy(edge => edge.Distance).FirstOrDefault();
+            var nearest = FindRim(meshes, near).Select(edge => (Edge: edge, Distance: GetDistance(place, edge.From, edge.To))).OrderBy(edge => edge.Distance).FirstOrDefault();
             if (nearest.Edge.Mesh is null || nearest.Distance > limit)
                 continue;
             nearest.Edge.Mesh.Split(nearest.Edge.Triangle, nearest.Edge.Corner, place);
@@ -134,7 +138,7 @@ internal sealed class CutEdge
         for (var isChanged = true; isChanged;)
         {
             isChanged = false;
-            foreach (var edge in FindRim(meshes))
+            foreach (var edge in FindRim(meshes, near))
             {
                 var place = pulled.Contains(edge.From) && !pulled.Contains(edge.To) ? edge.To : pulled.Contains(edge.To) && !pulled.Contains(edge.From) ? edge.From : (Vector3?)null;
                 if (place is not { } free || FindPoint(free) >= 0 || !_lines.Any(line => GetDistance(free, line.From, line.To) <= limit))
@@ -156,14 +160,15 @@ internal sealed class CutEdge
     }
 
     /// <summary>Krawędzie, które mają trójkąt tylko z jednej strony.</summary>
-    private static List<RimEdge> FindRim(EditedPart[] meshes)
+    /// <param name="near">Miejsca z <see cref="EditedPart.Watch"/>. Krawędzie, które nie leżą między nimi, się nie liczą.</param>
+    private static List<RimEdge> FindRim(EditedPart[] meshes, HashSet<Vector3>? near = null)
     {
         var edges = new Dictionary<(Vector3, Vector3), (RimEdge Edge, int Count)>();
         foreach (var mesh in meshes)
-            for (var i = 0; i < mesh.Indices.Count; i++)
+            foreach (var i in mesh.Watched)
             {
                 var (from, to) = (mesh.GetPlace(i), mesh.GetPlace(i / 3 * 3 + (i + 1) % 3));
-                if (from == to)
+                if (from == to || near is not null && !(near.Contains(from) && near.Contains(to)))
                     continue;
                 var key = edges.ContainsKey((to, from)) ? (to, from) : (from, to);
                 edges[key] = edges.TryGetValue(key, out var known) ? (known.Edge, known.Count + 1) : (new(mesh, i / 3, i % 3, from, to), 1);
@@ -177,6 +182,16 @@ internal sealed class CutEdge
     {
         public List<ImportedVertex> Vertices { get; } = [.. part.Vertices];
         public List<int> Indices { get; } = [.. part.Indices];
+
+        /// <summary>Rogi trójkątów, na które patrzy szukanie brzegu.</summary>
+        public List<int> Watched { get; private set; } = [.. Enumerable.Range(0, part.Indices.Length)];
+
+        /// <summary>Zostawia trójkąty, które mają krawędź między tymi miejscami. Wierzchołki spoza nich nie mogą się już przesunąć.</summary>
+        public void Watch(HashSet<Vector3> places) => Watched = [.. Watched.Where(corner =>
+        {
+            var first = corner / 3 * 3;
+            return Enumerable.Range(first, 3).Count(other => places.Contains(GetPlace(other))) > 1;
+        })];
 
         public Vector3 GetPlace(int corner) => Vertices[Indices[corner]].Position;
 
@@ -199,6 +214,7 @@ internal sealed class CutEdge
             var middle = Vertices.Count - 1;
             (Indices[triangle * 3], Indices[triangle * 3 + 1], Indices[triangle * 3 + 2]) = (a, middle, c);
             Indices.AddRange([middle, b, c]);
+            Watched.AddRange([Indices.Count - 3, Indices.Count - 2, Indices.Count - 1]);
         }
 
         public ImportedPart Write()

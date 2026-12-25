@@ -217,7 +217,7 @@
             <Grid>
               <StackPanel Visibility="{Binding IsShelfEmpty, Converter={StaticResource ShowWhen}}">
                 <TextBlock Style="{DynamicResource Secondary}"
-                           Text="Tu trafiają pliki, które chcesz mieć pod ręką. W zasobach zaznacz plik i wybierz „Dodaj do projektu”." />
+                           Text="Tu trafiają pliki, które chcesz mieć pod ręką. W zasobach zaznacz plik i wybierz „Użyj w projekcie…”." />
                 <Button Content="Przejdź do zasobów" HorizontalAlignment="Left" Margin="0,8,0,0" Click="OpenAssets" />
               </StackPanel>
               <ListBox x:Name="ShelfItems" ItemsSource="{Binding Shelf}" SelectedItem="{Binding SelectedShelf}" MouseDoubleClick="InsertClicked"
@@ -304,9 +304,10 @@
               <Border Background="{DynamicResource FrameBackground}" MinHeight="120">
                 <Grid>
                   <views:ModelViewport x:Name="Viewport" Subject="{Binding Subject}" Reach="{Binding GroundReach, Mode=OneWay}" Model="{Binding Model}" Pose="{Binding Pose}" Light="{Binding Lighting.Light}"
-                                       SharpTextures="{Binding SharpTextures, Mode=OneWay}" Renderer="{Binding Renderer}" Background="{DynamicResource FrameBackground}"
+                                       Options="{Binding Preview, Mode=OneWay}" SharpTextures="{Binding SharpTextures, Mode=OneWay}" Renderer="{Binding Renderer}" Background="{DynamicResource FrameBackground}"
                                        Visibility="{Binding HasModel, Converter={StaticResource ShowWhen}}" AutomationProperties.Name="Składany obiekt"
                                        FocusVisualStyle="{DynamicResource FocusFrameInside}" />
+                  <views:PreviewBar Viewport="{Binding ElementName=Viewport}" />
                   <TextBlock Text="{Binding LookText}" Style="{StaticResource OptionalText}" Margin="12" />
                   <TextBlock Text="{Binding Problem, ElementName=Viewport}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="12" />
                 </Grid>

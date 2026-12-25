@@ -35,6 +35,8 @@
                     ToolTip="Naprzód" AutomationProperties.Name="Naprzód" />
             <Button Style="{DynamicResource IconButton}" Tag="{DynamicResource IconUp}"
                     ToolTip="Folder wyżej" AutomationProperties.Name="Folder wyżej" />
+            <ToggleButton Style="{DynamicResource PreviewToggle}" Tag="{DynamicResource IconBones}" IsChecked="True" Margin="12,0,0,0"
+                          ToolTip="Pasek podglądu" AutomationProperties.Name="Pasek podglądu" />
             <Button Style="{DynamicResource Crumb}" Content="Ścieżka" Margin="12,0,0,0" />
             <Button Style="{DynamicResource Link}" Content="Odnośnik" Margin="12,0,0,0" VerticalAlignment="Center" />
           </StackPanel>

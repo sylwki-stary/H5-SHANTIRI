@@ -4,7 +4,7 @@ namespace Shantiri.Core;
 
 /// <summary>Miejsce na część, na przykład głowa.</summary>
 /// <param name="Id">Stały znacznik. Nazwę można zmienić.</param>
-/// <param name="IsWhole">Miejsce zajmuje całą osobną siatkę, na przykład broń, więc nie ma krawędzi cięcia.</param>
+/// <param name="IsWhole">Miejsce zajmuje całą osobną siatkę, na przykład broń z owijkami, więc nie ma krawędzi cięcia.</param>
 public sealed record KitSlot(string Id, string Name, bool IsWhole = false);
 
 /// <summary>Część z edytora grafiki albo z modelu innej jednostki.</summary>
@@ -86,13 +86,21 @@ public sealed record KitVariant(string Name, KitLook Look);
 
 /// <summary>
 /// Zestaw części jednej jednostki: przepis na pocięcie jej modelu, własne części i zapisane wyglądy. Siatki z gry tu nie ma,
-/// bo program czyta ją za każdym razem z gry.
+/// bo program czyta ją za każdym razem z gry. Wyjątkiem jest <see cref="ModelCopy"/>.
 /// </summary>
 /// <param name="Model">Ścieżka modelu w grze.</param>
 public sealed record ModelKit(string Name, string Model)
 {
     /// <summary>Nazwa folderu zestawu.</summary>
     public string Folder { get; init; } = "";
+
+    /// <summary>Nazwa z <see cref="ModelCopy"/>, gdy zestaw zaczyna od wersji modelu z moda. Null oznacza oryginał z gry.</summary>
+    public string? Copy { get; init; }
+
+    /// <summary>Pliki w folderze zestawu, z których korzysta.</summary>
+    [JsonIgnore]
+    public IReadOnlyCollection<string> Files =>
+        [.. Parts.Select(part => part.File).Where(file => file.Length > 0).Concat(Parts.Select(part => part.Origin?.Copy).Append(Copy).OfType<string>()).Distinct(StringComparer.OrdinalIgnoreCase)];
 
     /// <summary>Skrót kształtu siatki, dla której powstało cięcie. Po nim widać, że mod podmienił model.</summary>
     public string Shape { get; init; } = "";

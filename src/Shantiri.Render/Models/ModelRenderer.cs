@@ -89,6 +89,7 @@ public sealed class ModelRenderer : IModelRenderer
         private readonly ComObject _plain, _bump, _detail, _gloss, _mirror, _transparentMirror;
         private readonly ComObject _clouds, _sky, _layeredWater, _reflectingWater, _terrain;
         private readonly ComObject _lightmapped, _lightmappedDetail, _lightmappedGloss;
+        private readonly ComObject _bare, _bareLightmapped, _bareTerrain;
         private readonly ComObject _outlineVertexShader, _outline;
         private readonly SpriteRenderer _sprites;
         private readonly ShadowMap _shadowMap;
@@ -144,6 +145,9 @@ public sealed class ModelRenderer : IModelRenderer
                 _lightmapped = Share(_device.CreatePixelShader(source, "Lightmapped"));
                 _lightmappedDetail = Share(_device.CreatePixelShader(source, "LightmappedDetail"));
                 _lightmappedGloss = Share(_device.CreatePixelShader(source, "LightmappedGloss"));
+                _bare = Share(_device.CreatePixelShader(source, "Bare"));
+                _bareLightmapped = Share(_device.CreatePixelShader(source, "BareLightmapped"));
+                _bareTerrain = Share(_device.CreatePixelShader(source, "BareTerrain"));
                 _outlineVertexShader = Share(_device.CreateVertexShader(source, "OutlineVertex"));
                 _outline = Share(_device.CreatePixelShader(source, "Outline"));
                 _shadowMap = new(_device, source);
@@ -178,7 +182,7 @@ public sealed class ModelRenderer : IModelRenderer
             _anisotropy = view.SharpTextures ? _maxAnisotropy : 1;
             var still = new ModelPose([], [.. model.Parts.Select(_ => 1f)]);
             // Mgła, kopuła nieba, odblaski, chmury i deszcz należą do sceny. Pojedynczy model byłby za nimi gorzej widoczny.
-            if (model.Scene is null)
+            if (model.Scene is null || view.Surface == SurfaceView.Wires)
                 view = view with { Light = view.Light with { Fog = null, SkyDome = null, SunFlares = null, Clouds = null, Rain = [] } };
             else if (view.Light.Fog is { } fog)
             {
@@ -236,6 +240,20 @@ public sealed class ModelRenderer : IModelRenderer
             if (min.X > max.X)
                 (min, max) = (model.Min, model.Max); // Efekt, w którym nic teraz nie widać.
 
+            var (center, size) = ((min + max) / 2, Vector3.Distance(min, max) / 2 * 1.05f); // Zapas na kołysanie.
+            var straight = ViewTransform.Create(view.Camera, center, size, (float)canvas.Width / canvas.Height);
+            if (view.Surface == SurfaceView.Wires)
+            {
+                _device.Set(RenderState.Lighting, 0);
+                _device.Set(RenderState.DepthTest, 1);
+                _device.Begin(canvas.Target, canvas.Depth, new(view.Background, 1));
+                _device.SetVertexConstants(0, straight.Rows);
+                DrawEdges(parts, straight, view);
+                DrawAllOutlines();
+                _device.End();
+                return;
+            }
+
             // Na karcie nie może być naraz tekstury i rysowania na niej.
             SetPlainTexture(2, _noShadow);
             SetPlainTexture(3, _black);
@@ -263,9 +281,7 @@ public sealed class ModelRenderer : IModelRenderer
                 SetPlainTexture(2, _shadowMap.Texture);
             }
 
-            var (center, size) = ((min + max) / 2, Vector3.Distance(min, max) / 2 * 1.05f); // Zapas na kołysanie.
             var drops = RainDrop.Create(view.Light.Rain, ViewTransform.FindEye(view.Camera), view.Seconds);
-            var straight = ViewTransform.Create(view.Camera, center, size, (float)canvas.Width / canvas.Height);
             if (FindWaterLevel(parts, straight) is { } level)
             {
                 // Obraz odbicia nie zawiera samej tafli i tego, co jest pod nią. H5-Render: docs/pseudocode/lighting.md §7, VA 00C45680
@@ -286,16 +302,23 @@ public sealed class ModelRenderer : IModelRenderer
 
             _device.Begin(canvas.Target, canvas.Depth, new(view.Background, 1));
             DrawScene(parts, drops, view, straight, isReflection: false);
-            var outlineStep = model.Scene is null ? 0.03f : 0.1f;
-            if (view.ShowsOutlines)
-                DrawOutlines([.. parts.Where(part => part.Outline is not null && straight.Sees(part.Center, part.Half + new Vector3(Margin)))], null, outlineStep, view.Seconds);
-            if (view.Chosen is { } chosen)
-                DrawOutlines(Array.FindAll(parts, part => part.Source == chosen), OutlineColors.Chosen, outlineStep, view.Seconds);
-            if (view.ChosenMesh is { } mesh && model.Scene is null)
-                DrawOutlines(Array.FindAll(parts, part => part.Content.MeshName == mesh), OutlineColors.Chosen, outlineStep, view.Seconds);
+            if (view.ShowsEdges)
+                DrawEdges(parts, straight, view);
+            DrawAllOutlines();
             if (view.Light.SunFlares is { } flares && _glare.Update(flares, straight, parts, view.Seconds) is { } quads)
                 _sprites.DrawFlares(quads);
             _device.End();
+
+            void DrawAllOutlines()
+            {
+                var step = model.Scene is null ? 0.03f : 0.1f;
+                if (view.ShowsOutlines)
+                    DrawOutlines([.. parts.Where(part => part.Outline is not null && straight.Sees(part.Center, part.Half + new Vector3(Margin)))], null, step, view.Seconds);
+                if (view.Chosen is { } chosen)
+                    DrawOutlines(Array.FindAll(parts, part => part.Source == chosen), OutlineColors.Chosen, step, view.Seconds);
+                if (view.ChosenMesh is { } mesh && model.Scene is null)
+                    DrawOutlines(Array.FindAll(parts, part => part.Content.MeshName == mesh), OutlineColors.Chosen, step, view.Seconds);
+            }
         }
 
         // Jedna płaszczyzna służy wszystkim widocznym taflom: średnia po ich wierzchołkach. Gra bierze same widoczne wierzchołki,
@@ -341,7 +364,7 @@ public sealed class ModelRenderer : IModelRenderer
             {
                 var part = parts[index];
                 var (content, material) = (part.Content, part.Content.Material);
-                if (isReflection && IsReflecting(material) || pass == PartPass.Mirror && !hasEnvironment)
+                if (isReflection && IsReflecting(material) || pass == PartPass.Mirror && (!hasEnvironment || IsBare(material, view)))
                     continue;
                 // Cząsteczki i części przezroczyste są w grze w jednej kolejce, od najdalszych.
                 if (material.Alpha == MaterialAlpha.Transparent && _sprites.DrawFartherThan(DrawOrder.GetDepth(part.Center, transform.Forward)))
@@ -368,6 +391,50 @@ public sealed class ModelRenderer : IModelRenderer
             _sprites.DrawRest();
 
             void UseModelShader() => _device.SetVertexDeclaration(_declaration);
+        }
+
+        /// <summary>Czy podgląd pokazuje tę część bez tekstury. Świecące dodatki, woda i niebo są samą teksturą, więc zostają.</summary>
+        private static bool IsBare(ModelMaterial material, ModelView view) => view.Surface == SurfaceView.Plain
+            && material is { Texture: not null, IsAdditive: false, IsMark: false, Kind: MaterialKind.Generic or MaterialKind.Terrain };
+
+        /// <summary>Krawędzie trójkątów: na powierzchni tylko te od strony kamery, a bez niej wszystkie.</summary>
+        private void DrawEdges(PlacedPart[] parts, ViewTransform transform, ModelView view)
+        {
+            const int one = 2, inverseSourceAlpha = 6, lessOrEqual = 4, always = 8, wires = 2, solid = 3, noCull = 1, cullClockwise = 2;
+            const float bias = 3e-4f; // Część zakresu głębi.
+            var isAlone = view.Surface == SurfaceView.Wires;
+            var strength = isAlone ? 0.35f : 0.55f; // Bez powierzchni widać też krawędzie z tyłu, więc nakładają się na siebie.
+            _device.SetVertexDeclaration(_declaration);
+            _device.SetVertexShader(_outlineVertexShader);
+            _device.SetPixelShader(_outline);
+            _device.SetVertexConstants(55, new Vector4(0));
+            _device.SetPixelConstants(0, new Vector4(view.EdgeColor, 1) * strength);
+            // Krawędź leży dokładnie na powierzchni, więc bez przesunięcia w stronę kamery byłaby poszarpana. Jest ono w macierzy,
+            // bo ustawienie D3DRS_DEPTHBIAS nie na każdym sterowniku działa dla linii.
+            _device.SetVertexConstants(2, transform.Rows[2] - transform.Rows[3] * bias);
+            SetTexture(0, null, _white);
+            _device.Set(RenderState.Fill, wires);
+            _device.Set(RenderState.DepthCompare, isAlone ? always : lessOrEqual);
+            _device.Set(RenderState.DepthWrite, 0);
+            _device.Set(RenderState.AlphaTest, 0);
+            _device.Set(RenderState.ColorWrite, 15);
+            _device.Set(RenderState.Blend, 1);
+            _device.Set(RenderState.SourceBlend, one);
+            _device.Set(RenderState.TargetBlend, inverseSourceAlpha);
+            foreach (var part in parts)
+            {
+                var material = part.Content.Material;
+                if (part.Opacity <= 0 || material.IsMark && !isAlone || material.Kind is MaterialKind.Sky or MaterialKind.Clouds || !transform.Sees(part.Center, part.Half + new Vector3(Margin))
+                    || transform.FindSize(part.Center, part.Half.Length()) <= MinSize)
+                    continue;
+                _device.Set(RenderState.Cull, isAlone || material.IsTwoSided ? noCull : cullClockwise);
+                _device.SetVertexConstants(49, new Vector4(0, material.Zoom, 0, 0));
+                SetMotion(material, view.Seconds);
+                SetPlace(part, view.Seconds);
+                part.Buffers.Draw();
+            }
+            _device.Set(RenderState.Fill, solid);
+            _device.SetVertexConstants(2, transform.Rows[2]);
         }
 
         // Najpierw wszystkie obiekty zaznaczają w szablonie swój kształt, a potem powłoki kładą kolor tylko poza nim.
@@ -461,6 +528,8 @@ public sealed class ModelRenderer : IModelRenderer
                 { Bump: { } bump } => (_bump, bump),
                 _ => (_plain, null),
             };
+            if (pass != PartPass.Mirror && IsBare(material, view))
+                (shader, extra) = (material.Kind == MaterialKind.Terrain ? _bareTerrain : part.Lightmap is null ? _bare : _bareLightmapped, null);
             SetTexture(1, extra, _white);
             SetTexture(5, part.Lightmap, _white);
             _device.SetPixelShader(shader);

@@ -68,6 +68,9 @@ public sealed record ModelMaterial
     /// <summary>Światło nie zmienia koloru.</summary>
     public bool IsSelfLit { get; init; }
 
+    /// <summary>Znak programu, na przykład pole mapy, a nie część modelu. Kolor ma znaczenie, więc zostaje też w podglądzie bez tekstur.</summary>
+    public bool IsMark { get; init; }
+
     /// <summary>Część znika we mgle sceny.</summary>
     public bool IsInFog { get; init; } = true;
 
@@ -237,6 +240,14 @@ public sealed record ModelView(SceneLight Light, SceneCamera Camera, int Width, 
 {
     /// <summary>Tekstury widziane pod kątem, na przykład grunt w oddali, zostają ostre.</summary>
     public bool SharpTextures { get; init; }
+
+    public SurfaceView Surface { get; init; }
+
+    /// <summary>Na powierzchni widać krawędzie trójkątów.</summary>
+    public bool ShowsEdges { get; init; }
+
+    /// <summary>Kolor krawędzi, każda składowa od 0 do 1.</summary>
+    public Vector3 EdgeColor { get; init; } = Vector3.One;
 
     /// <summary>Obiekty, z którymi w grze da się coś zrobić, i bohaterowie mają obrys. Pojedynczy model ma go zawsze.</summary>
     public bool ShowsOutlines { get; init; }

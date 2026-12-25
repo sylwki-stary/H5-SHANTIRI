@@ -44,6 +44,7 @@ internal sealed class DesignerModel : INotifyPropertyChanged
     public IModelRenderer? Renderer => _session.Renderer;
 
     /// <summary>Ustawienie z widoku Obiekt.</summary>
+    public PreviewOptions Preview => _session.Preview;
     public bool SharpTextures => _session.SharpTextures;
     public ModelContent? Model { get; private set; }
 

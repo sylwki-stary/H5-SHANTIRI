@@ -6,18 +6,16 @@ namespace Shantiri.Assets.Kits;
 internal sealed class BodySurface
 {
     private readonly (Vector3 Position, Vector3 Normal)[] _corners;
-    private readonly (Vector3 Center, float Radius)[] _bounds;
+    private readonly int[] _order; // Numery trójkątów w kolejności pudełek.
+    private readonly List<Box> _boxes = [];
 
     /// <param name="corners">Po trzy wierzchołki na trójkąt.</param>
     public BodySurface((Vector3 Position, Vector3 Normal)[] corners)
     {
         _corners = corners;
-        _bounds = [.. Enumerable.Range(0, corners.Length / 3).Select(triangle =>
-        {
-            var (a, b, c) = (corners[triangle * 3].Position, corners[triangle * 3 + 1].Position, corners[triangle * 3 + 2].Position);
-            var center = (a + b + c) / 3;
-            return (center, MathF.Sqrt(Math.Max((a - center).LengthSquared(), Math.Max((b - center).LengthSquared(), (c - center).LengthSquared()))));
-        })];
+        _order = [.. Enumerable.Range(0, corners.Length / 3)];
+        if (_order.Length > 0)
+            AddBox(0, _order.Length);
         var (min, max) = (new Vector3(float.MaxValue), new Vector3(float.MinValue));
         foreach (var (position, _) in corners)
             (min, max) = (Vector3.Min(min, position), Vector3.Max(max, position));
@@ -34,19 +32,60 @@ internal sealed class BodySurface
     public (int Triangle, Vector3 Share) FindNearest(Vector3 place)
     {
         var (best, found) = (float.MaxValue, (Triangle: -1, Share: Vector3.UnitX));
-        for (var triangle = 0; triangle < _bounds.Length; triangle++)
-        {
-            // Koło opisane na trójkącie wystarczy, żeby odrzucić prawie wszystkie.
-            var limit = best + _bounds[triangle].Radius;
-            if (Vector3.DistanceSquared(place, _bounds[triangle].Center) >= limit * limit)
-                continue;
-            var (a, b, c) = (_corners[triangle * 3].Position, _corners[triangle * 3 + 1].Position, _corners[triangle * 3 + 2].Position);
-            var share = FindNearest(place, a, b, c);
-            var distance = Vector3.Distance(place, a * share.X + b * share.Y + c * share.Z);
-            if (distance < best)
-                (best, found) = (distance, (triangle, share));
-        }
+        if (_boxes.Count > 0)
+            Search(0);
         return found;
+
+        void Search(int number)
+        {
+            var box = _boxes[number];
+            if (box.Inner == 0)
+            {
+                foreach (var triangle in _order.AsSpan(box.Start, box.Count))
+                {
+                    var (a, b, c) = (_corners[triangle * 3].Position, _corners[triangle * 3 + 1].Position, _corners[triangle * 3 + 2].Position);
+                    var share = FindNearest(place, a, b, c);
+                    var distance = Vector3.Distance(place, a * share.X + b * share.Y + c * share.Z);
+                    // Na wspólnej krawędzi wygrywa trójkąt o mniejszym numerze, żeby wynik nie zależał od kolejności szukania.
+                    if (distance < best || distance == best && triangle < found.Triangle)
+                        (best, found) = (distance, (triangle, share));
+                }
+                return;
+            }
+            var (first, second) = (GetDistance(number + 1), GetDistance(box.Inner));
+            var (near, far) = first <= second ? (number + 1, box.Inner) : (box.Inner, number + 1);
+            if (Math.Min(first, second) <= best)
+                Search(near);
+            if (Math.Max(first, second) <= best)
+                Search(far);
+        }
+
+        // Odrobinę mniej niż naprawdę, żeby zaokrąglenie nie odrzuciło pudełka z najbliższym miejscem.
+        float GetDistance(int number) => Vector3.Distance(place, Vector3.Clamp(place, _boxes[number].Min, _boxes[number].Max)) * 0.9999f - 1e-5f * Size;
+    }
+
+    /// <summary>Układa trójkąty w coraz mniejsze pudełka. Pierwsza połowa pudełka ma następny numer, a druga <see cref="Box.Inner"/>.</summary>
+    private void AddBox(int start, int count)
+    {
+        const int smallest = 8;
+        var (min, max) = (new Vector3(float.MaxValue), new Vector3(float.MinValue));
+        var triangles = _order.AsSpan(start, count);
+        foreach (var triangle in triangles)
+            for (var corner = 0; corner < 3; corner++)
+                (min, max) = (Vector3.Min(min, GetCorner(triangle * 3 + corner)), Vector3.Max(max, GetCorner(triangle * 3 + corner)));
+        var number = _boxes.Count;
+        _boxes.Add(new(min, max, start, count, 0));
+        if (count <= smallest)
+            return;
+        var size = max - min;
+        var axis = size.X >= size.Y && size.X >= size.Z ? 0 : size.Y >= size.Z ? 1 : 2;
+        var places = new float[count];
+        for (var i = 0; i < count; i++)
+            places[i] = GetCorner(triangles[i] * 3)[axis] + GetCorner(triangles[i] * 3 + 1)[axis] + GetCorner(triangles[i] * 3 + 2)[axis];
+        places.AsSpan().Sort(triangles);
+        AddBox(start, count / 2);
+        _boxes[number] = _boxes[number] with { Inner = _boxes.Count };
+        AddBox(start + count / 2, count - count / 2);
     }
 
     /// <param name="direction">Od powierzchni do tego miejsca, długości jeden. Wewnątrz ciała wskazuje na zewnątrz.</param>
@@ -98,4 +137,7 @@ internal sealed class BodySurface
 
         static float Share(float part, float all) => all > 0 ? part / all : 0;
     }
+
+    /// <param name="Inner">Numer drugiej połowy albo 0, gdy pudełko nie jest już podzielone.</param>
+    private readonly record struct Box(Vector3 Min, Vector3 Max, int Start, int Count, int Inner);
 }

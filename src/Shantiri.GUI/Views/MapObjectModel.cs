@@ -95,6 +95,7 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
     public IModelRenderer? Renderer => _session.Renderer;
 
     /// <summary>Ustawienie z widoku Obiekt.</summary>
+    public PreviewOptions Preview => _session.Preview;
     public bool SharpTextures => _session.SharpTextures;
 
     public bool IsReady { get; private set; }
@@ -392,12 +393,11 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
         });
     }
 
-    private void Create(string name, string type, string? source)
-    {
-        var known = source is not null && source.StartsWith(MapObjectDesign.Folder + "/", StringComparison.OrdinalIgnoreCase)
-            ? _session.Projects.Items.FirstOrDefault(project => source.Equals(project.Source, StringComparison.OrdinalIgnoreCase)) : null;
-        Change(known is null ? _session.Projects.Add(name, type, source) : _session.Projects.Show(known.Id));
-    }
+    public void Create(string name, string type, string? source) =>
+        Change(_session.Projects.FindOwn(source) is { } known ? _session.Projects.Show(known.Id) : _session.Projects.Add(name, type, source));
+
+    /// <summary>Zaczyna projekt od czystego pliku z tym zasobem.</summary>
+    public void Create(string name, MapObjectType type, ResourceFile asset) => Change(_session.Projects.AddWith(name, type, asset));
 
     private void Change(MapObjectProjects projects)
     {
@@ -568,11 +568,11 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
     /// <summary>Odczytuje półkę jeszcze raz, bo pliki dokłada się w zasobach.</summary>
     public void ShowShelf()
     {
-        var slots = MapObjectType.Find(Project?.Type) is { } type ? MapObjectSlot.For(type) : [];
+        var type = MapObjectType.Find(Project?.Type);
         Shelf =
         [
             .. (Project?.Assets ?? []).Select(path => (Path: path, File: (_view ?? _library)?.GetFile(path)))
-                .Select(item => new ShelfRow(item.Path, item.File, slots.FirstOrDefault(slot => slot.Type == item.File?.ObjectType))),
+                .Select(item => new ShelfRow(item.Path, item.File, type is null ? null : MapObjectSlot.Find(type, item.File))),
         ];
         SelectedShelf = Shelf.FirstOrDefault(row => row.Path == SelectedShelf?.Path);
         Assets.Collect(Project?.Assets ?? []);

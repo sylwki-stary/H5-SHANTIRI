@@ -100,11 +100,14 @@ public sealed class ShellModel : INotifyPropertyChanged
     public void Navigate(string viewId) => Current = Items.First(item => item.View.Id == viewId);
 
     /// <summary>Otwiera widok i pokazuje w nim plik gry.</summary>
-    public void Show(string viewId, string path) => Move(() =>
+    public void Show(string viewId, string path) => Show<IResourceView>(viewId, view => view.Show(path));
+
+    /// <summary>Otwiera widok i od razu coś w nim robi. W historii to jeden krok.</summary>
+    internal void Show<T>(string viewId, Action<T> action) => Move(() =>
     {
         _current = Items.First(item => item.View.Id == viewId);
-        if (Content is IResourceView view)
-            view.Show(path);
+        if (Content is T view)
+            action(view);
     });
 
     /// <summary>Otwiera plik tam, gdzie jest co zobaczyć: w widoku Obiekt albo w jego folderze.</summary>

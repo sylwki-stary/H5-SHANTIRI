@@ -63,6 +63,38 @@ public sealed class MapObjectProjectTests : IDisposable
     }
 
     [Fact]
+    public void Project_can_start_with_a_file()
+    {
+        var type = MapObjectType.Find(Sign)!;
+        var projects = new MapObjectProjects().Add("Znak", Sign, null)
+            .AddWith("Znak", type, new("Look/Sign.xdb", ResourceKind.Model, []) { ObjectType = "Model" })
+            .AddWith("Muzyka", type, new("Look/Music.bin", ResourceKind.Other, []));
+        var (sign, music) = (projects.Items[1], projects.Items[2]);
+
+        // Pasujący plik jest od razu w obiekcie, a każdy na liście elementów.
+        Assert.Equal(("Znak 2", (string?)null, true), (sign.Name, sign.Source, sign.IsOpen));
+        Assert.Equal(["Look/Sign.xdb"], sign.Assets);
+        Assert.Equal("Znak 2", sign.Design!.Name);
+        var field = Assert.Single(sign.Design.Fields);
+        Assert.Equal((MapObjectSlot.Model.Field, "Look/Sign.xdb"), (field.Name, field.Link));
+
+        Assert.Equal(["Look/Music.bin"], music.Assets);
+        Assert.Null(music.Design);
+        Assert.Equal(music.Id, projects.CurrentId);
+    }
+
+    [Fact]
+    public void Own_object_belongs_to_one_project()
+    {
+        var own = $"{MapObjectDesign.Folder}/Znak.({Sign}).xdb";
+        var projects = new MapObjectProjects().Add("A", Sign, "MapObjects/Sign.xdb").Add("B", Sign, own);
+
+        Assert.Equal("B", projects.FindOwn(own.ToUpperInvariant())?.Name);
+        Assert.Null(projects.FindOwn("MapObjects/Sign.xdb")); // od obiektu z gry można zacząć wiele projektów
+        Assert.Null(projects.FindOwn(null));
+    }
+
+    [Fact]
     public void Projects_come_back_after_a_restart()
     {
         var session = CreateSession();

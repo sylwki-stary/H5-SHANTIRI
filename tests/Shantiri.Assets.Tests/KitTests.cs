@@ -630,10 +630,10 @@ public sealed class KitTests : IDisposable
     public void Models_with_the_same_bones_are_found_and_simplified_ones_are_not()
     {
         // Hero ma inne kości, a Captain_LOD te same, ale to uproszczony model z mapy przygody.
-        var relative = Assert.Single(_designer.FindRelatives(_library, Model, TestContext.Current.CancellationToken));
+        var relative = Assert.Single(_designer.FindRelatives(_library, _kit, TestContext.Current.CancellationToken));
 
         Assert.Equal((Captain, 5, 5, 1f), (relative.Model.Path, relative.Shared, relative.Bones, relative.Share));
-        var back = Assert.Single(_designer.FindRelatives(_library, Captain, TestContext.Current.CancellationToken));
+        var back = Assert.Single(_designer.FindRelatives(_library, _kit with { Model = Captain }, TestContext.Current.CancellationToken));
         Assert.Equal((Model, 5, 6), (back.Model.Path, back.Shared, back.Bones));
     }
 
@@ -738,6 +738,142 @@ public sealed class KitTests : IDisposable
         Assert.Null(_store.FindSame(_kit, part.Slot, [1]));
         _store.Remove(_kit);
         Assert.False(Directory.Exists(_store.GetFolder(_kit)));
+    }
+
+    [Fact]
+    public void Kit_from_the_mod_keeps_that_version_after_it_is_gone()
+    {
+        var original = _library.GetFile(Model)!;
+        Assert.Null(_designer.FindCopy(_library, original));
+        var game = SaveRedHead();
+        var model = Read(game, Model);
+        var copy = _designer.FindCopy(game, game.GetFile(Model)!)!;
+        Assert.Equal(copy.Name, _designer.FindCopy(game, original)!.Name);
+
+        var kit = _store.Add(_designer.CreateKit(game, original, "Nowy", copy), copy);
+        Assert.Equal((copy.Name, true), (kit.Copy, System.IO.File.Exists(Path.Combine(_store.GetFolder(kit), copy.Name))));
+        var workshop = _designer.Open(game, kit, _store.GetFolder(kit));
+        // Głowa jest w modzie osobną siatką, więc ma miejsce w całości.
+        Assert.Equal([("Tułów", false), ("Nogi", false), ("Broń", true), ("Glowa_z_gry", true)], kit.Slots.Select(slot => (slot.Name, slot.IsWhole)));
+        Assert.Equal(kit.Slots, workshop.Propose().Slots);
+        Assert.Equal(kit.Cut, workshop.Propose().Cut);
+        Assert.True(workshop.Compose(kit, new()).IsInGame);
+
+        // W grze bez moda ten sam wygląd trzeba zapisać od nowa, razem z teksturą.
+        workshop = _designer.Open(_library, _store.Load(out _).Single(known => known.Name == "Nowy"), _store.GetFolder(kit));
+        var import = workshop.Compose(kit, new());
+        Assert.Equal((true, false), (import.CanSave, import.IsInGame));
+        Assert.Single(import.Files.Keys, path => path.EndsWith(".dds", StringComparison.Ordinal));
+        var saved = Read(import.Library, Model);
+        Assert.Equal(GetTriangles(model), GetTriangles(saved));
+        AssertRed(saved.Parts[2].Material.Texture!.Levels[0]);
+
+        // Bez głowy czerwona tekstura jest już niepotrzebna.
+        import = workshop.Compose(kit, new KitLook().Choose(kit.Slots[3].Id, KitLook.None));
+        Assert.DoesNotContain(import.Files.Keys, path => path.EndsWith(".dds", StringComparison.Ordinal));
+
+        _store.Remove(kit);
+        Assert.False(Directory.Exists(_store.GetFolder(kit)));
+    }
+
+    [Fact]
+    public void Next_look_saved_over_the_mod_does_not_change_the_kit_that_came_from_it()
+    {
+        var game = SaveRedHead();
+        var copy = _designer.FindCopy(game, game.GetFile(Model)!)!;
+        var kit = _store.Add(_designer.CreateKit(game, game.GetFile(Model)!, "Nowy", copy), copy);
+        var before = GetTriangles(Read(game, Model));
+        _game.Exchange.Save(_designer.Open(game, kit, _store.GetFolder(kit)).Compose(kit, new KitLook().Choose(kit.Slots.Single(slot => slot.Name == "Broń").Id, KitLook.None)), _game.Mod, ImportTarget.Everywhere);
+
+        game = _game.Load();
+        Assert.True(GetTriangles(Read(game, Model)).Count < before.Count);
+        Assert.NotEqual(copy.Name, _designer.FindCopy(game, game.GetFile(Model)!)!.Name);
+        Assert.Equal(before, GetTriangles(_designer.Open(game, kit, _store.GetFolder(kit)).Show(kit, new()).Model));
+
+        _game.Exchange.Restore(game, game.GetFile(Model)!);
+        Assert.Null(_designer.FindCopy(_game.Load(), _library.GetFile(Model)!));
+    }
+
+    [Fact]
+    public void Parts_of_a_model_from_the_mod_bring_their_own_textures()
+    {
+        var game = SaveRedHead();
+        var token = TestContext.Current.CancellationToken;
+        // Zestaw od oryginału może brać z nowej wersji tej samej jednostki, a zestaw od nowej wersji z oryginału.
+        var rows = _designer.FindRelatives(game, _kit, token);
+        Assert.Equal([(Captain, false), (Model, true)], rows.Select(row => (row.Model.Path, row.Copy is not null)).Order());
+        var copy = rows.Single(row => row.Copy is not null).Copy!;
+        Assert.Equal([(Captain, false), (Model, false)], _designer.FindRelatives(game, _kit with { Copy = copy.Name }, token).Select(row => (row.Model.Path, row.Copy is not null)).Order());
+
+        var head = _designer.Open(game, _kit, _store.GetFolder(_kit)).FindParts(_kit, Model, copy).Single(part => part.Part.IsAddition);
+        Assert.Equal((0, "Glowa_z_gry, Guard z moda", copy.Name), (head.OpenPoints, head.Part.Name, head.Part.Origin!.Copy));
+        _store.WriteCopy(_kit, copy);
+        _kit = _kit with { Parts = [head.Part], Look = new KitLook().Choose(FindSlot("Głowa"), KitLook.None).Toggle(head.Part.Id) };
+        _store.Save(_kit);
+        _kit = Assert.Single(_store.Load(out _));
+        Assert.Equal([copy.Name], _kit.Files);
+        Assert.Empty(_kit.WithoutPart(head.Part.Id).Files);
+
+        // Mod może zniknąć, a część i tak ma swoją teksturę.
+        var import = _designer.Open(_library, _kit, _store.GetFolder(_kit)).Compose(_kit, _kit.Look);
+        Assert.Single(import.Files.Keys, path => path.EndsWith(".dds", StringComparison.Ordinal));
+        AssertRed(Read(import.Library, Model).Parts.Last().Material.Texture!.Levels[0]);
+
+        System.IO.File.Delete(Path.Combine(_store.GetFolder(_kit), copy.Name));
+        Assert.Contains(copy.Name, Assert.Throws<InvalidDataException>(() => _designer.Open(_library, _kit, _store.GetFolder(_kit)).ShowPart(_kit, head.Part.Slot, head.Part.Id)).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Details_on_the_weapon_belong_to_it_and_a_dense_mesh_does_not_make_scraps_of_the_body()
+    {
+        // Jedna siatka z detalami: gęsta osłona tułowia i owijki, które trzyma kość miecza.
+        Save(CreateColumn(0, [.. Enumerable.Range(0, 60).Select(ring => (1.6f + ring * 0.03f, 1.1f))], z => [new(z < 2.7f ? 2 : 4, 1)], 8));
+        AddPart(null, isPulled: false, out _);
+        _game.Exchange.Save(_workshop.Compose(_kit, _kit.Look), _game.Mod, ImportTarget.Everywhere);
+        var game = _game.Load();
+
+        var kit = _designer.CreateKit(game, _library.GetFile(Model)!, "Nowy", _designer.FindCopy(game, _library.GetFile(Model)!));
+
+        Assert.Equal(["Głowa", "Tułów", "Nogi", "Broń"], kit.Slots.Select(slot => slot.Name));
+        var counts = kit.Slots.Select(slot => kit.CountTriangles(slot.Id)).ToArray();
+        Assert.Equal((18, 8), (counts[0], counts[2]));
+        Assert.True(counts[1] > 16 + 160);
+        Assert.True(counts[3] > 12 + 160);
+        Assert.Equal(_kit.Cut.Length + 59 * 16 + 6, counts.Sum());
+    }
+
+    [Fact]
+    public void Nearest_place_of_a_dense_body_is_the_same_as_checked_one_by_one()
+    {
+        var random = new Random(5);
+        (Vector3 Position, Vector3 Normal)[] corners = [.. Enumerable.Range(0, 400).SelectMany(_ =>
+        {
+            var center = Pick() * 10;
+            return Enumerable.Range(0, 3).Select(_ => (center + Pick(), Vector3.UnitZ));
+        })];
+        // Bliźniaki: z dwóch trójkątów w tym samym miejscu wygrywa pierwszy.
+        corners = [.. corners, .. corners];
+        var body = new BodySurface(corners);
+        var single = corners.Chunk(3).Select(triangle => new BodySurface(triangle)).ToArray();
+
+        for (var i = 0; i < 200; i++)
+        {
+            var place = Pick() * 14;
+            var expected = Enumerable.Range(0, single.Length).MinBy(triangle => Math.Abs(single[triangle].Measure(place, out _)));
+            Assert.Equal((expected, single[expected].FindNearest(place).Share), body.FindNearest(place));
+        }
+
+        Vector3 Pick() => new Vector3(random.NextSingle(), random.NextSingle(), random.NextSingle()) - new Vector3(0.5f);
+    }
+
+    /// <summary>Gra z modem, w którym ta jednostka ma czerwoną głowę.</summary>
+    private IResourceLibrary SaveRedHead()
+    {
+        var kit = _kit.WithPainted(FindSlot("Głowa"), out var head);
+        kit = kit with { Look = kit.Look.Choose(head.Slot!, head.Id) };
+        kit = kit.WithPart(head with { Dyes = [new(Assert.Single(_workshop.FindColors(kit, head.Id)).Color, "#701f1a")] });
+        _game.Exchange.Save(_workshop.Compose(kit, kit.Look), _game.Mod, ImportTarget.Everywhere);
+        return _game.Load();
     }
 
     /// <summary>Ulepszenie strażnika: dwa razy większe, z wyższą głową, dodatkową kością w nodze i dwoma własnymi materiałami.</summary>

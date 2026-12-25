@@ -174,7 +174,22 @@ internal static class StartupSmoke
             viewport = Find<ModelViewport>(window).FirstOrDefault();
         }
         if (viewport is not { HasImage: true })
+        {
             errors.WriteLine($"Podgląd 3D nie pokazał modelu. {viewport?.Problem}");
+            return;
+        }
+        // Pasek podglądu: każda powierzchnia, siatka na modelu i powrót do tekstur.
+        var bar = Find<PreviewBar>(window).First();
+        foreach (var name in new[] { "PlainChoice", "EdgesToggle", "WiresChoice", "EdgesToggle", "TexturedChoice" })
+        {
+            var button = Find<ToggleButton>(bar).First(button => button.Name == name);
+            button.IsChecked = button is RadioButton || button.IsChecked != true;
+            await Task.Delay(250);
+            if (viewport is not { HasImage: true, Problem: "" })
+                errors.WriteLine($"Podgląd 3D nie działa po użyciu {name}. {viewport.Problem}");
+        }
+        if (viewport.Options is not { Surface: SurfaceView.Textured, ShowsEdges: false })
+            errors.WriteLine("Pasek podglądu nie wrócił do tekstur.");
     }
 
     private static async Task CheckAnimation(MainWindow window, StringWriter errors)
@@ -337,12 +352,24 @@ internal static class StartupSmoke
             return;
         }
         // Plik odłożony w zasobach czeka na półce projektu.
-        window.Shell.Show(ViewIds.Assets, TestSign);
+        var sign = session.Projects.CurrentId!;
+        window.Shell.Show(ViewIds.Assets, TestObject);
         await Task.Delay(300);
-        Find<Button>(window).First(button => button.Name == "ProjectButton").RaiseEvent(new(ButtonBase.ClickEvent));
-        window.Shell.Navigate(ViewIds.MapObject);
+        var assets = Find<AssetsView>(window).Single();
+        Find<ToggleButton>(assets).First(button => button.Name == "ProjectButton").IsChecked = true;
         await Task.Delay(300);
-        if (Find<ListBox>(view).First(list => list.Name == "ShelfItems").Items.Count != 1)
+        var panel = Find<ProjectPanel>(assets).Single();
+        Find<CheckBox>(panel).First().IsChecked = true; // Najnowszy projekt jest pierwszy.
+        await Task.Delay(100);
+        Find<Button>(panel).First(button => button.Name == "CreateProjectButton").RaiseEvent(new(ButtonBase.ClickEvent));
+        await Task.Delay(1500);
+        if (session.Projects.Current is not { Source: null, Assets: [TestObject] } started || started.Id == sign || Find<ModelViewport>(view).First() is not { HasImage: true })
+            errors.WriteLine("Nowy projekt z zasobów nie ma od razu wybranego modelu.");
+        window.Shell.Show(ViewIds.Assets, TestObject);
+        await Task.Delay(300);
+        Find<Button>(panel).Where(button => Equals(button.Content, "Otwórz")).ElementAt(1).RaiseEvent(new(ButtonBase.ClickEvent));
+        await Task.Delay(1000);
+        if (session.Projects.CurrentId != sign || Find<ListBox>(view).First(list => list.Name == "ShelfItems").Items.Count != 1)
             errors.WriteLine("Projekt nie pokazuje pliku dodanego w zasobach.");
         models.SelectedIndex = 0;
         await Task.Delay(1500);
@@ -458,6 +485,13 @@ internal static class StartupSmoke
         await WaitFor(() => IsEnabled("SaveButton"));
         Click("SaveButton");
         await WaitForMods(1);
+        // Nowy zestaw może zacząć od modelu, który jest już w modzie, i trzyma jego kopię.
+        Click("NewKitButton");
+        if (!await WaitFor(() => Find<RadioButton>(view).First(button => button.Name == "StartFromMod") is { IsVisible: true, IsChecked: true }))
+            errors.WriteLine("Projektant modeli nie zaproponował wersji z moda.");
+        Click("CreateKitButton");
+        if (!await WaitFor(() => session.Kits.Load(out _).Any(known => known.Copy is { } copy && File.Exists(Path.Combine(session.Kits.GetFolder(known), copy)))))
+            errors.WriteLine("Projektant modeli nie utworzył zestawu od wersji z moda.");
         await WaitFor(() => IsEnabled("RestoreButton"));
         Click("RestoreButton");
         await WaitForMods(0);

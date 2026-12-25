@@ -92,6 +92,9 @@ public sealed class CoreSession : INotifyPropertyChanged
     /// <summary>Trwający albo zakończony odczyt spisu i powiązań. Nie zgłasza wyjątków: problemy trafiają do <see cref="Messages"/>.</summary>
     public Task LibraryLoading { get; private set; } = Task.CompletedTask;
 
+    /// <summary>Szkielet, siatka i widok bez tekstur, wspólne dla wszystkich podglądów 3D.</summary>
+    public PreviewOptions Preview { get; } = new();
+
     /// <summary>Podgląd ma ostrzejsze tekstury niż gra ze zwykłymi ustawieniami.</summary>
     public bool SharpTextures
     {

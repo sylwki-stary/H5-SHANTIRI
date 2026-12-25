@@ -1,4 +1,6 @@
+using System.ComponentModel;
 using System.Diagnostics;
+using System.IO;
 using System.Numerics;
 using System.Windows;
 using System.Windows.Input;
@@ -52,6 +54,11 @@ public sealed class ModelViewport : FrameworkElement
         view.InvalidateVisual();
     });
     public static readonly DependencyProperty BonesProperty = Register<IReadOnlyList<BonePoint>>(nameof(Bones), view => view.InvalidateVisual());
+    public static readonly DependencyProperty OptionsProperty = DependencyProperty.Register(nameof(Options), typeof(PreviewOptions), typeof(ModelViewport),
+        new((sender, e) => ((ModelViewport)sender).UseOptions((PreviewOptions?)e.OldValue, (PreviewOptions?)e.NewValue)));
+    private static readonly DependencyPropertyKey HasModelKey = DependencyProperty.RegisterReadOnly(nameof(HasModel), typeof(bool), typeof(ModelViewport), new(false));
+    private static readonly DependencyPropertyKey HasSkeletonKey = DependencyProperty.RegisterReadOnly(nameof(HasSkeleton), typeof(bool), typeof(ModelViewport), new(false));
+    public static readonly DependencyProperty HasModelProperty = HasModelKey.DependencyProperty, HasSkeletonProperty = HasSkeletonKey.DependencyProperty;
     public static readonly DependencyProperty ChosenBoneProperty = DependencyProperty.Register(nameof(ChosenBone), typeof(int?), typeof(ModelViewport),
         new((sender, _) => ((ModelViewport)sender).InvalidateVisual()));
     private static readonly DependencyPropertyKey ProblemKey = DependencyProperty.RegisterReadOnly(
@@ -70,6 +77,8 @@ public sealed class ModelViewport : FrameworkElement
     private int? _hover;
     private BoneOverlay? _bones;
     private int? _hoverBone, _pressedBone;
+    private (ModelContent Model, IReadOnlyList<BonePoint> Bones)? _ownBones; // Szkielet, który podgląd odczytał sam.
+    private string? _ownBone; // Zaznaczona w nim kość.
     private WriteableBitmap? _image;
     private string? _shownSubject;
     private bool _isDrawing, _isOutdated, _isTicking;
@@ -110,7 +119,19 @@ public sealed class ModelViewport : FrameworkElement
     /// <summary>Część, przy której widać uchwyty do ustawiania, albo null. Poza uchwytami mysz działa tak jak zawsze.</summary>
     public PlaceTarget? Placed { get => (PlaceTarget?)GetValue(PlacedProperty); set => SetValue(PlacedProperty, value); }
 
-    /// <summary>Kości modelu do pokazania i zaznaczania albo null. Kolejność jest taka jak w szkielecie.</summary>
+    /// <summary>Powierzchnia, siatka i szkielet, wspólne dla wszystkich podglądów.</summary>
+    public PreviewOptions? Options { get => (PreviewOptions?)GetValue(OptionsProperty); set => SetValue(OptionsProperty, value); }
+
+    /// <summary>Czy podgląd ma co pokazać.</summary>
+    public bool HasModel => (bool)GetValue(HasModelProperty);
+
+    /// <summary>Czy to pojedynczy model, który ma kości.</summary>
+    public bool HasSkeleton => (bool)GetValue(HasSkeletonProperty);
+
+    /// <summary>
+    /// Kości, które opisał właściciel podglądu, albo null. Bez nich podgląd pokazuje na życzenie szkielet samego modelu.
+    /// Kolejność jest taka jak w szkielecie.
+    /// </summary>
     public IReadOnlyList<BonePoint>? Bones { get => (IReadOnlyList<BonePoint>?)GetValue(BonesProperty); set => SetValue(BonesProperty, value); }
 
     /// <summary>Numer zaznaczonej kości albo null.</summary>
@@ -157,8 +178,51 @@ public sealed class ModelViewport : FrameworkElement
     /// <summary>Czy widać narysowany model.</summary>
     public bool HasImage => _image is not null;
 
+    private void UseOptions(PreviewOptions? old, PreviewOptions? options)
+    {
+        // Opcje żyją tak długo jak program, a podgląd znika razem z kartą, więc nie mogą go trzymać.
+        if (old is not null)
+            PropertyChangedEventManager.RemoveHandler(old, ChangeOptions, "");
+        if (options is not null)
+            PropertyChangedEventManager.AddHandler(options, ChangeOptions, "");
+        Redraw();
+    }
+
+    private void ChangeOptions(object? sender, PropertyChangedEventArgs e)
+    {
+        if (Options is not { ShowsBones: true })
+            (_ownBone, _hoverBone) = (null, null);
+        Redraw();
+        InvalidateVisual();
+    }
+
+    /// <summary>Kości do pokazania teraz: opisane przez właściciela albo odczytane z modelu.</summary>
+    private IReadOnlyList<BonePoint>? FindBones(ModelContent model)
+    {
+        if (Bones is { } described)
+            return described;
+        if (Options is not { ShowsBones: true } || model.Skeleton is not { } skeleton)
+            return null;
+        if (_ownBones is { } known && known.Model == model)
+            return known.Bones;
+        IReadOnlyList<BonePoint> bones = [];
+        try
+        {
+            var found = ModelBones.Find(skeleton, model.Parts.Select(part => part.Mesh));
+            bones = [.. found.Select((bone, number) => new BonePoint(ModelBones.Describe(found, number), bone.Parent, bone.Place, bone.IsFree, IsUsed: false))];
+        }
+        catch (InvalidDataException)
+        {
+            // Model z kością o skali zero widać dalej, tylko bez szkieletu.
+        }
+        _ownBones = (model, bones);
+        return bones;
+    }
+
     private void ShowModel()
     {
+        SetValue(HasModelKey, Model is not null);
+        SetValue(HasSkeletonKey, Model is { Scene: null, Skeleton.Bones.Count: > 0 });
         UpdateTicking();
         // Bez modelu kamera czeka. Po zapisie ten sam obiekt znika na chwilę i wraca, a widok ma zostać.
         if (Model is null || Subject is not null && Subject == _shownSubject)
@@ -237,8 +301,9 @@ public sealed class ModelViewport : FrameworkElement
         context.DrawRectangle(Background, null, new(RenderSize));
         if (_image is not null)
             context.DrawImage(_image, new(RenderSize));
-        _bones = Bones is { } bones && Model is { Scene: null } shown && _image is not null ? new(bones, FindPose(shown), FindCamera(), RenderSize) : null;
-        _bones?.Draw(context, _hoverBone, ChosenBone, this);
+        var bones = Model is { Scene: null } shown && _image is not null ? FindBones(shown) : null;
+        _bones = bones is null ? null : new(bones, FindPose(Model!), FindCamera(), RenderSize);
+        _bones?.Draw(context, _hoverBone, Bones is not null ? ChosenBone : bones!.Index().Where(bone => bone.Item.Name == _ownBone).Select(bone => (int?)bone.Index).FirstOrDefault(), this);
         _gizmo = Placed is { } target && Model is { } model && _image is not null ? PlaceGizmo.Create(target, model, FindPose(model), FindCamera(), RenderSize) : null;
         _gizmo?.Draw(context, _handle?.Axis ?? _hover, key => (Brush)FindResource(key));
     }
@@ -293,12 +358,25 @@ public sealed class ModelViewport : FrameworkElement
         if (_isClick && e.ChangedButton == MouseButton.Left)
         {
             if (_pressedBone is { } bone)
-                BonePicked?.Invoke(bone);
+                PickBone(bone);
             else
                 Pick(_pressed);
         }
         _isClick = false;
         e.Handled = true;
+    }
+
+    private void PickBone(int number)
+    {
+        if (Bones is not null)
+        {
+            BonePicked?.Invoke(number);
+            return;
+        }
+        // Drugie kliknięcie tej samej kości ją odznacza.
+        if (_ownBones is { } own && number < own.Bones.Count)
+            _ownBone = own.Bones[number].Name == _ownBone ? null : own.Bones[number].Name;
+        InvalidateVisual();
     }
 
     private async void Pick(Point place)
@@ -541,6 +619,9 @@ public sealed class ModelViewport : FrameworkElement
             Pose?.Seconds ?? (_isTicking ? (float)Stopwatch.GetElapsedTime(_start).TotalSeconds : 0))
         {
             SharpTextures = SharpTextures,
+            Surface = Options?.Surface ?? SurfaceView.Textured,
+            ShowsEdges = Options is { ShowsEdges: true },
+            EdgeColor = FindResource("Accent") is SolidColorBrush { Color: var edge } ? new Vector3(edge.R, edge.G, edge.B) / 255 : Vector3.One,
             ShowsOutlines = ShowsOutlines,
             Chosen = Chosen,
             ChosenMesh = ChosenMesh,

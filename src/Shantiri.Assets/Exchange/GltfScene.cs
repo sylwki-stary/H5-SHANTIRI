@@ -68,7 +68,7 @@ internal sealed record GltfMaterial(string Name, Vector4 Color, int Image)
 }
 
 /// <param name="Number">Miejsce na liście materiałów tamtego modelu.</param>
-/// <param name="IsRepainted">Obraz jest już inny niż w grze, więc materiał potrzebuje własnej tekstury.</param>
+/// <param name="IsRepainted">Obrazu nie ma w plikach gry, bo zmieniono jego kolory albo jest z moda, więc materiał potrzebuje własnej tekstury.</param>
 internal sealed record GameMaterial(ExchangeSource Source, int Number, bool IsRepainted = false);
 
 internal sealed record GltfImage(string Name, byte[] File);

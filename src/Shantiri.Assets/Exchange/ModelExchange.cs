@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Shantiri.Assets.Content;
 using Shantiri.Assets.Files;
 using Shantiri.Assets.Mods;
@@ -44,16 +46,25 @@ public sealed class ModelExchange(IAnimator animator, Func<byte[], TextureImage>
 
     /// <summary>Zmiany z importera jako model, który da się obejrzeć i zapisać.</summary>
     /// <param name="clean">Spis z <see cref="FindOriginal"/>.</param>
-    /// <param name="original">Pliki modelu, z którymi importer porównywał scenę.</param>
-    internal static ModelImport CreateImport(ResourceLibrary game, ResourceLibrary clean, ResourceFile file, IReadOnlyDictionary<string, byte[]> original, ModelImporter importer)
+    /// <param name="original">Pliki modelu, z którymi importer porównywał scenę. Przy wersji z moda pliki oryginału z gry.</param>
+    /// <param name="copied">Pliki wersji z moda, z którą importer porównywał scenę, albo null. Te, których gra nie ma albo ma inne, trafią do moda razem ze zmianami.</param>
+    internal static ModelImport CreateImport(ResourceLibrary game, ResourceLibrary clean, ResourceFile file, IReadOnlyDictionary<string, byte[]> original, ModelImporter importer,
+        IReadOnlyDictionary<string, byte[]>? copied = null)
     {
-        // Mod może już mieć kopie z poprzedniego zapisu, a podgląd ma pokazać to, co jest w pliku teraz.
-        var ready = game.WithFiles(original).WithFiles(importer.Files);
-        return new(ready.GetFile(file.Path) ?? file, ready, importer.Changes, [.. importer.Notes, .. FindConflicts(game, file, original, importer.Files.Keys)],
-            importer.Questions, FindUsers(game, file, original, importer.Files.Keys))
+        var files = importer.Files;
+        if (copied is not null)
         {
-            Game = game, Files = importer.Files, OriginalFiles = original, Original = clean,
-            IsInGame = importer.Files.Count > 0 && importer.Files.All(changed => IsSame(game, changed.Key, changed.Value)),
+            var used = FindFiles(clean.WithFiles(copied).WithFiles(importer.Files), file);
+            files = copied.Where(known => used.Contains(known.Key) && !importer.Files.ContainsKey(known.Key) && !IsSame(clean, known.Key, known.Value)).Concat(importer.Files)
+                .ToDictionary(StringComparer.OrdinalIgnoreCase);
+        }
+        // Mod może już mieć kopie z poprzedniego zapisu, a podgląd ma pokazać to, co jest w pliku teraz.
+        var ready = game.WithFiles(original).WithFiles(files);
+        return new(ready.GetFile(file.Path) ?? file, ready, importer.Changes, [.. importer.Notes, .. FindConflicts(game, file, original, files.Keys)],
+            importer.Questions, FindUsers(game, file, original, files.Keys))
+        {
+            Game = game, Files = files, OriginalFiles = original, Original = clean,
+            IsInGame = files.Count > 0 && files.All(changed => IsSame(game, changed.Key, changed.Value)),
         };
     }
 
@@ -206,6 +217,27 @@ public sealed class ModelExchange(IAnimator animator, Func<byte[], TextureImage>
         var source = OpenGame(library, file, used, isWanted);
         files = used.ToDictionary(path => path, path => library.Read(library.GetFile(path)!, bytes => bytes), StringComparer.OrdinalIgnoreCase);
         return source;
+    }
+
+    /// <summary>Wersja modelu, którą zapisało w modzie SHANTIRI, albo null, gdy siatka, materiały i szkielet są takie jak w oryginale.</summary>
+    /// <param name="clean">Spis z <see cref="FindOriginal"/>.</param>
+    internal static ModelCopy? FindCopy(ResourceLibrary game, ResourceLibrary clean, ResourceFile model)
+    {
+        if (game == clean || game.GetFile(model.Path) is not { } file)
+            return null;
+        _ = ReadGame(game, file, out var used, _ => false);
+        // Zestaw animacji bywa wspólny dla kilku jednostek, więc ruch zostaje z gry.
+        var files = used.Where(known => game.GetFile(known.Key)?.ObjectType != "AnimSet").OrderBy(known => known.Key, StringComparer.OrdinalIgnoreCase).ToDictionary(StringComparer.OrdinalIgnoreCase);
+        if (files.All(known => IsSame(clean, known.Key, known.Value)))
+            return null;
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        foreach (var (path, content) in files)
+        {
+            hash.AppendData(Encoding.UTF8.GetBytes(path));
+            hash.AppendData(content);
+        }
+        var version = Convert.ToHexString(hash.GetHashAndReset())[..8];
+        return new($"{ModelKitStore.Clean(model.ShortName, "Model")} z moda {version}{ExchangeNotes.Extension}", ExchangeNotes.Write(file, [], files));
     }
 
     /// <param name="used">Dostaje ścieżki otwartych plików, także wtedy, gdy odczyt się nie uda.</param>

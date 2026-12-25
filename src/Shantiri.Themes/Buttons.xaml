@@ -127,6 +127,20 @@
     </Style.Triggers>
   </Style>
 
+  <!-- Przełącznik na pasku podglądu, także dla RadioButton. Wybrany ma tło, bo pasek leży na obrazie. -->
+  <Style x:Key="PreviewToggle" TargetType="ToggleButton" BasedOn="{StaticResource IconToggle}">
+    <Setter Property="Margin" Value="1" />
+    <Style.Triggers>
+      <Trigger Property="IsChecked" Value="True">
+        <Setter Property="Background" Value="{DynamicResource Selection}" />
+        <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+      </Trigger>
+      <Trigger Property="IsEnabled" Value="False">
+        <Setter Property="Opacity" Value="0.4" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+
   <!-- Przycisk z samą ikoną. Tag to ikona, nazwę podaj w ToolTip i AutomationProperties.Name. -->
   <Style x:Key="IconButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
     <Setter Property="Padding" Value="6,4" />

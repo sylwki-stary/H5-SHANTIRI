@@ -107,6 +107,12 @@
           <TextBox x:Name="UnitSearch" Text="{Binding Start.Text, UpdateSourceTrigger=PropertyChanged, Delay=200}" Tag="Szukaj" Margin="0,0,0,8" AutomationProperties.Name="Szukaj jednostki" />
         </StackPanel>
         <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+          <StackPanel Margin="0,0,0,12" Visibility="{Binding Start.HasCopy, Converter={StaticResource ShowWhen}}">
+            <TextBlock Text="Ta jednostka ma w modzie nowy model" Style="{DynamicResource Caption}" Margin="0,0,0,4" />
+            <RadioButton x:Name="StartFromMod" GroupName="KitBase" Content="Zacznij od wersji z moda" IsChecked="{Binding Start.IsFromMod}" Margin="0,0,0,4"
+                         ToolTip="Zestaw zapamięta u siebie kopię tego modelu. Następne zapisy w modzie jej nie zmienią." />
+            <RadioButton GroupName="KitBase" Content="Zacznij od oryginału z gry" IsChecked="{Binding Start.IsFromGame}" />
+          </StackPanel>
           <TextBlock Text="Nazwa zestawu" Style="{DynamicResource Caption}" Margin="0,0,0,2" />
           <TextBox x:Name="KitNameBox" Text="{Binding Start.Name, UpdateSourceTrigger=PropertyChanged}" KeyDown="CreateOnEnter" AutomationProperties.Name="Nazwa zestawu" />
           <TextBlock Text="{Binding Start.Problem}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource ErrorText}" Margin="0,4,0,0" />
@@ -136,9 +142,9 @@
     <Border Style="{DynamicResource Card}" Margin="24,20" MaxWidth="1040" HorizontalAlignment="Left" Visibility="{Binding IsBorrow, Converter={StaticResource ShowWhen}}">
       <DockPanel Width="980">
         <StackPanel DockPanel.Dock="Top">
-          <TextBlock Text="Weź z innej jednostki" Style="{DynamicResource SectionHeading}" />
+          <TextBlock Text="Weź z innego modelu" Style="{DynamicResource SectionHeading}" />
           <TextBlock Style="{DynamicResource Secondary}" Margin="0,0,0,12"
-                     Text="Program porównał szkielety modeli z gry i pokazuje te, które pasują do tej jednostki. Wybrane części przeliczy na jej wielkość i pozę. Części z gry nie kopiuje, zestaw pamięta tylko, skąd je wziąć." />
+                     Text="Program porównał szkielety modeli z gry i pokazuje te, które pasują do tej jednostki. Wybrane części przeliczy na jej wielkość i pozę. Części z gry nie kopiuje, zestaw pamięta tylko, skąd je wziąć. Nowe modele, które masz w modach, mają dopisek „z moda”, a zestaw dostaje kopię takiego modelu." />
         </StackPanel>
         <WrapPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
           <Button x:Name="AddBorrowedButton" Content="{Binding Borrow.AddText}" Style="{DynamicResource PrimaryButton}" Click="AddBorrowed" IsEnabled="{Binding Borrow.CanAdd}" Margin="0,0,8,0" />
@@ -208,7 +214,7 @@
           <TextBlock Text="Zestaw jednostki" Style="{DynamicResource Caption}" Margin="0,0,0,2" />
           <ComboBox x:Name="KitBox" ItemsSource="{Binding Kits}" SelectedItem="{Binding SelectedKit}" AutomationProperties.Name="Zestaw jednostki" />
           <WrapPanel Margin="0,8,0,0">
-            <Button Content="Nowy zestaw" Click="ShowStart" Margin="0,0,8,0" />
+            <Button x:Name="NewKitButton" Content="Nowy zestaw" Click="ShowStart" Margin="0,0,8,0" />
             <Button Content="Usuń" Click="RemoveKit" ToolTip="Usuwa zestaw z dodanymi częściami i wariantami. To, co jest już w modzie, zostaje." />
           </WrapPanel>
           <TextBlock Text="{Binding About}" Style="{StaticResource OptionalText}" Margin="0,8,0,0" />
@@ -251,7 +257,7 @@
             </StackPanel>
             <StackPanel Orientation="Horizontal" Visibility="{Binding IsCompose, Converter={StaticResource ShowWhen}}">
               <Button Content="Losuj" Click="Shuffle" Margin="8,0,0,0" ToolTip="Składa losowy wygląd z części tego zestawu. To, co ma zamkniętą kłódkę, zostaje." />
-              <Button Content="Oryginał" Click="ShowOriginal" Margin="8,0,0,0" ToolTip="Wszystkie części z gry, bez dodatków" />
+              <Button Content="Oryginał" Click="ShowOriginal" Margin="8,0,0,0" ToolTip="Wszystkie części modelu, od którego zaczyna zestaw, bez dodatków" />
             </StackPanel>
           </StackPanel>
           <TextBlock x:Name="ModelTitle" Text="{Binding Title}" Style="{DynamicResource Strong}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
@@ -262,7 +268,7 @@
             <Button DockPanel.Dock="Right" Content="Otwórz folder" Click="OpenPartsFolder" Margin="8,0,0,0" ToolTip="{Binding PartsFolder, StringFormat=Tu leżą części tego zestawu: {0}}" />
             <Button DockPanel.Dock="Right" x:Name="AddFilesButton" Content="Dodaj części…" Click="AddFiles" IsEnabled="{Binding CanAddFiles}" Margin="8,0,0,0"
                     ToolTip="Wskaż jeden albo kilka plików .glb. Program rozpozna miejsce każdej części i zapisze ją w swoim folderze. Pliki możesz też przeciągnąć na okno." />
-            <Button DockPanel.Dock="Right" x:Name="BorrowButton" Content="Weź z innej jednostki…" Click="ShowBorrow" IsEnabled="{Binding CanAddFiles}" Margin="8,0,0,0"
+            <Button DockPanel.Dock="Right" x:Name="BorrowButton" Content="Weź z innego modelu…" Click="ShowBorrow" IsEnabled="{Binding CanAddFiles}" Margin="8,0,0,0"
                     ToolTip="Pokazuje modele z pasującym szkieletem, na przykład ulepszenia tej jednostki, i ich części." />
             <TextBlock Text="{Binding TilesTitle}" Style="{DynamicResource Strong}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
           </DockPanel>
@@ -283,8 +289,6 @@
 
         <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
           <Button DockPanel.Dock="Right" Content="Pokaż cały model" Click="ResetCamera" Margin="16,0,0,0" />
-          <ToggleButton DockPanel.Dock="Right" x:Name="BonesToggle" Content="Szkielet" IsChecked="{Binding ShowsBones}" MinHeight="30" Margin="16,0,-8,0" Visibility="{Binding CanShowBones, Converter={StaticResource ShowWhen}}"
-                        ToolTip="Pokazuje na modelu kości. Kliknij jedną, żeby podpiąć do niej dodatek." />
           <TextBlock Text="Rozsuń części" Style="{DynamicResource Secondary}" VerticalAlignment="Center" Margin="0,0,8,0" />
           <Slider x:Name="SpreadSlider" Maximum="1" Value="{Binding Spread}" SmallChange="0.05" LargeChange="0.2" IsMoveToPointEnabled="True" MaxWidth="260" HorizontalAlignment="Stretch"
                   VerticalAlignment="Center" AutomationProperties.Name="Rozsuń części" />
@@ -302,10 +306,11 @@
         <Border Background="{DynamicResource FrameBackground}" MinHeight="120">
           <Grid>
             <views:ModelViewport x:Name="Viewport" Subject="{Binding Subject}" Model="{Binding Model}" Pose="{Binding Pose}" IsPainting="{Binding IsPainting, Mode=OneWay}"
-                                 Light="{Binding Lighting.Light}" SharpTextures="{Binding SharpTextures, Mode=OneWay}"
+                                 Light="{Binding Lighting.Light}" Options="{Binding Preview, Mode=OneWay}" SharpTextures="{Binding SharpTextures, Mode=OneWay}"
                                  Renderer="{Binding Renderer}" Background="{DynamicResource FrameBackground}" PartPicked="Pick" Painted="EndStroke"
                                  Placed="{Binding PlaceTarget}" PlaceDragged="DragPart" Bones="{Binding BonePoints, Mode=OneWay}" ChosenBone="{Binding ChosenBone, Mode=OneWay}" BonePicked="PickBone"
                                  AutomationProperties.Name="Składany model" FocusVisualStyle="{DynamicResource FocusFrameInside}" />
+            <views:PreviewBar Viewport="{Binding ElementName=Viewport}" />
             <TextBlock Text="{Binding Problem}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="12" />
             <TextBlock Text="{Binding Problem, ElementName=Viewport}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="12" />
           </Grid>

@@ -50,7 +50,7 @@ internal static class TileGround
         var pixel = new TextureImage(1, 1, [Channel(color.Z), Channel(color.Y), Channel(color.X), Opacity]);
         return new(new([.. vertices], [.. indices], []), new()
         {
-            Texture = new([pixel], false, false), Alpha = MaterialAlpha.Overlay, IsSelfLit = true, IsTwoSided = true, CastsShadow = false,
+            Texture = new([pixel], false, false), Alpha = MaterialAlpha.Overlay, IsSelfLit = true, IsTwoSided = true, CastsShadow = false, IsMark = true,
         });
 
         static byte Channel(float value) => (byte)Math.Clamp(value * 255, 0, 255);

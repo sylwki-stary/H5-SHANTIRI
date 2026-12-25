@@ -1,0 +1,36 @@
+<UserControl x:Class="Shantiri.GUI.Views.PreviewBar"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Name="Bar" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8">
+  <UserControl.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="Shared.xaml" />
+      </ResourceDictionary.MergedDictionaries>
+      <Style TargetType="ToggleButton" BasedOn="{StaticResource PreviewToggle}" />
+      <Style TargetType="RadioButton" BasedOn="{StaticResource PreviewToggle}" />
+    </ResourceDictionary>
+  </UserControl.Resources>
+  <Border Style="{DynamicResource Card}" Padding="2" Visibility="{Binding Viewport.HasModel, ElementName=Bar, Converter={StaticResource ShowWhen}}">
+    <StackPanel Orientation="Horizontal" DataContext="{Binding Viewport.Options, ElementName=Bar}">
+      <!-- Przyciski w jednym panelu wykluczają się same. Nazwa grupy połączyłaby je z paskami w innych kartach. -->
+      <StackPanel Orientation="Horizontal">
+        <RadioButton x:Name="TexturedChoice" Tag="{DynamicResource IconTextured}" IsChecked="{Binding IsTextured}" AutomationProperties.Name="Z teksturami"
+                     ToolTip="Z teksturami, tak jak w grze" />
+        <RadioButton x:Name="PlainChoice" Tag="{DynamicResource IconPlain}" IsChecked="{Binding IsPlain}" AutomationProperties.Name="Bez tekstur"
+                     ToolTip="Bez tekstur: szara powierzchnia, na której widać sam kształt" />
+        <RadioButton x:Name="WiresChoice" Tag="{DynamicResource IconWires}" IsChecked="{Binding IsWires}" AutomationProperties.Name="Sama siatka"
+                     ToolTip="Sama siatka (wireframe): krawędzie wszystkich trójkątów, także z tyłu" />
+      </StackPanel>
+      <Border Width="1" Background="{DynamicResource Line}" Margin="4,4" />
+      <ToggleButton x:Name="EdgesToggle" Tag="{DynamicResource IconEdges}" IsChecked="{Binding ShowsEdges}" IsEnabled="{Binding HasSurface}" AutomationProperties.Name="Siatka na modelu"
+                    ToolTip="Siatka na modelu: krawędzie trójkątów widać na powierzchni" />
+      <ToggleButton x:Name="BonesToggle" Tag="{DynamicResource IconBones}" IsChecked="{Binding ShowsBones}" IsEnabled="{Binding Viewport.HasSkeleton, ElementName=Bar}"
+                    AutomationProperties.Name="Szkielet" ToolTipService.ShowOnDisabled="True">
+        <ToggleButton.ToolTip>
+          <TextBlock MaxWidth="320" TextWrapping="Wrap" Text="Szkielet: kości i zaczepy. Po najechaniu widać nazwę kości, a kliknięcie ją zaznacza. Ma go pojedynczy model, który się rusza, a nie scena ani mapa." />
+        </ToggleButton.ToolTip>
+      </ToggleButton>
+    </StackPanel>
+  </Border>
+</UserControl>

@@ -25,7 +25,7 @@ internal sealed partial class ModelKitModel
     public string ColorsHint => HasPartTabs && PartTab == 0 && _partColors.Count == 0 && _colored is not null && !_isFindingColors
         ? "Ta część nie ma tekstury, więc nie ma koloru do zmiany." : "";
     public bool HasOriginalColors => IsOriginalShown && HasColors;
-    public string ColorsNote => IsOriginalShown ? "Pierwsza zmiana doda na listę kopię tej części w nowym kolorze. Część z gry zostaje na liście bez zmian."
+    public string ColorsNote => IsOriginalShown ? "Pierwsza zmiana doda na listę kopię tej części w nowym kolorze. Dotychczasowa część zostaje na liście bez zmian."
         : "Kolor jest wspólny dla wszystkich wariantów. Drugi kolor tej samej części zrobisz na kopii.";
 
     public IReadOnlyList<ColorRow> Colors => ShownPart is null && !IsOriginalShown ? []

@@ -42,7 +42,9 @@ internal static class ExchangeNotes
     /// <exception cref="InvalidDataException">Plik jest uszkodzony albo powstał w nowszej wersji programu.</exception>
     public static ExchangeSource Read(string path, out IReadOnlyDictionary<string, byte[]> files)
     {
-        (var info, files) = ReadFiles(path);
+        using var archive = ZipFile.OpenRead(path);
+        var info = ReadInfo(archive);
+        files = ReadFiles(archive);
         var library = ResourceLibrary.Empty.WithFiles(files);
         return new(library, library.GetFile(info.Object) ?? throw Broken(), info.Clips);
     }
@@ -61,14 +63,21 @@ internal static class ExchangeNotes
         }
     }
 
-    private static (Info Info, Dictionary<string, byte[]> Files) ReadFiles(string path)
+    /// <summary>Same pliki modelu.</summary>
+    /// <exception cref="InvalidDataException">Plik jest uszkodzony.</exception>
+    public static IReadOnlyDictionary<string, byte[]> ReadFiles(byte[] content)
     {
-        using var archive = ZipFile.OpenRead(path);
+        using var archive = new ZipArchive(new MemoryStream(content));
+        return ReadFiles(archive);
+    }
+
+    private static Dictionary<string, byte[]> ReadFiles(ZipArchive archive)
+    {
         var files = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
         foreach (var entry in archive.Entries)
             if (entry.FullName.StartsWith(FilesFolder, StringComparison.Ordinal))
                 files[entry.FullName[FilesFolder.Length..]] = ReadEntry(entry);
-        return (ReadInfo(archive), files);
+        return files;
     }
 
     private static Info ReadInfo(ZipArchive archive)

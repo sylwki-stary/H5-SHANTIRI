@@ -12,13 +12,18 @@ public interface IModelDesigner
     ResourceFile? FindModel(IResourceLibrary library, ResourceFile file);
 
     /// <summary>Zestaw z cięciem zaproponowanym według kości.</summary>
-    ModelKit CreateKit(IResourceLibrary library, ResourceFile model, string name);
+    /// <param name="copy">Wersja z <see cref="FindCopy"/>, od której zaczyna zestaw, albo null, gdy od oryginału z gry.</param>
+    ModelKit CreateKit(IResourceLibrary library, ResourceFile model, string name, ModelCopy? copy = null);
+
+    /// <summary>Wersja tego modelu, którą zapisało w modzie SHANTIRI, albo null, gdy gra pokazuje oryginał. Cudzy mod liczy się jak gra.</summary>
+    ModelCopy? FindCopy(IResourceLibrary library, ResourceFile model);
 
     /// <summary>
-    /// Modele z gry, których szkielet pasuje do szkieletu tego, od najbardziej podobnego. Czyta szkielety wszystkich modeli, więc trwa dłużej.
-    /// Spis musi znać powiązania.
+    /// Modele, których szkielet pasuje do szkieletu jednostki z zestawu, od najbardziej podobnego. Model zmieniony w modzie jest na liście dwa razy:
+    /// jako oryginał i jako wersja z moda. Z samej jednostki jest tylko ta wersja, od której zestaw nie zaczyna. Czyta szkielety wszystkich modeli,
+    /// więc trwa dłużej. Spis musi znać powiązania.
     /// </summary>
-    IReadOnlyList<ModelRelative> FindRelatives(IResourceLibrary library, string model, CancellationToken cancellation = default);
+    IReadOnlyList<ModelRelative> FindRelatives(IResourceLibrary library, ModelKit kit, CancellationToken cancellation = default);
 
     /// <summary>Otwiera zestaw do pracy.</summary>
     /// <param name="folder">Folder z plikami części.</param>
@@ -41,7 +46,10 @@ public interface IModelWorkshop
     IReadOnlyList<string> Bones { get; }
 
     /// <summary>Te same kości z miejscami w pozie z siatki.</summary>
-    IReadOnlyList<KitBone> Skeleton { get; }
+    IReadOnlyList<ModelBone> Skeleton { get; }
+
+    /// <summary>Podział na miejsca, który program proponuje według kości.</summary>
+    (IReadOnlyList<KitSlot> Slots, byte[] Cut) Propose();
 
     /// <summary>Kości, które ruszają wskazanymi częściami.</summary>
     IReadOnlySet<string> FindBones(KitView view, Func<KitPiece, bool> isChosen);
@@ -107,7 +115,8 @@ public interface IModelWorkshop
 
     /// <summary>Części, na które dzieli się model innej jednostki przy tym samym cięciu, już przeliczone na ten szkielet. Niczego nie zapisuje.</summary>
     /// <param name="model">Ścieżka modelu w grze.</param>
-    IReadOnlyList<RelativePart> FindParts(ModelKit kit, string model);
+    /// <param name="copy">Wersja z moda, którą trzeba dopisać do zestawu razem z częścią, albo null, gdy to oryginał z gry.</param>
+    IReadOnlyList<RelativePart> FindParts(ModelKit kit, string model, ModelCopy? copy = null);
 
     /// <summary>Przelicza na ten szkielet własną część z zestawu innej jednostki, razem z jej położeniem i ruchem. Niczego nie zapisuje.</summary>
     /// <param name="workshop">Otwarty zestaw tamtej jednostki.</param>
@@ -125,11 +134,6 @@ public interface IModelWorkshop
     ModelImport Compose(ModelKit kit, KitLook look);
 }
 
-/// <summary>Kość jednostki.</summary>
-/// <param name="Parent">Numer kości nadrzędnej albo -1.</param>
-/// <param name="Place">Początek kości w pozie z siatki.</param>
-/// <param name="IsFree">Siatka z gry jej nie używa, więc jest tylko zaczepem, na przykład dla smugi broni.</param>
-public sealed record KitBone(string Name, int Parent, Vector3 Place, bool IsFree);
 
 /// <param name="Pieces">Skąd jest każda część modelu, w tej samej kolejności co <see cref="ModelContent.Parts"/>.</param>
 public sealed record KitView(ModelContent Model, IReadOnlyList<KitPiece> Pieces)

@@ -40,7 +40,7 @@ internal sealed record PartTile(string? Id, string Name, bool IsChosen, PartPict
 /// <summary>Model, z którego można wziąć części.</summary>
 internal sealed record RelativeRow(ModelRelative Relative)
 {
-    public string Name => Relative.Model.ShortName;
+    public string Name => Relative.Copy is null ? Relative.Model.ShortName : $"{Relative.Model.ShortName} z moda";
     public string Fit => $"{(Relative.Share > 0.98f ? "Pasuje w całości" : Relative.Share > 0.8f ? "Pasuje prawie w całości" : "Pasuje częściowo")}: {Relative.Shared} z {Relative.Bones} kości";
     public string Folder => Relative.Model.Folder;
     public override string ToString() => $"{Name}, {Fit}";
@@ -60,6 +60,9 @@ internal sealed class BorrowTile(string section, string name, string info, KitPa
     public int OpenPoints => openPoints;
     public PartPicture Picture => picture;
     public Func<ModelKit, PartCheck>? Take => take;
+
+    /// <summary>Wersja modelu z moda, z której jest ta część. Zestaw musi ją dostać razem z częścią.</summary>
+    public ModelCopy? Copy { get; init; }
 
     public bool IsChosen
     {

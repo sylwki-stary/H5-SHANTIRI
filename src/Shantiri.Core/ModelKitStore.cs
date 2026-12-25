@@ -36,15 +36,25 @@ public sealed class ModelKitStore(string folder)
     }
 
     /// <summary>Daje nowemu zestawowi folder i zapisuje go.</summary>
-    public ModelKit Add(ModelKit kit)
+    /// <param name="copy">Wersja modelu, od której zaczyna, albo null, gdy to oryginał z gry.</param>
+    public ModelKit Add(ModelKit kit, ModelCopy? copy = null)
     {
         var name = Clean(kit.Name, "Zestaw");
         var free = name;
         for (var number = 2; Directory.Exists(Path.Combine(folder, free)); number++)
             free = $"{name} {number}";
         kit = kit with { Folder = free };
+        if (copy is not null)
+            WriteCopy(kit, copy);
         Save(kit);
         return kit;
+    }
+
+    /// <summary>Zapisuje w zestawie wersję modelu z moda. Taką, która już tam jest, zostawia.</summary>
+    public void WriteCopy(ModelKit kit, ModelCopy copy)
+    {
+        if (!File.Exists(Path.Combine(GetFolder(kit), copy.Name)))
+            WriteFile(kit, copy.Name, copy.Content);
     }
 
     /// <summary>Nazwa pliku dla nowej części, której nie ma jeszcze w folderze zestawu.</summary>
@@ -90,18 +100,13 @@ public sealed class ModelKitStore(string folder)
         File.Move(temporary, path, overwrite: true);
     }
 
-    public void DeleteFile(ModelKit kit, string name)
-    {
-        // Część z gry nie ma pliku.
-        if (name.Length > 0)
-            File.Delete(Path.Combine(GetFolder(kit), name));
-    }
+    public void DeleteFile(ModelKit kit, string name) => File.Delete(Path.Combine(GetFolder(kit), name));
 
     /// <summary>Usuwa zestaw razem z jego częściami. Modele zapisane w modach zostają.</summary>
     public void Remove(ModelKit kit)
     {
         // Folder mógł zawierać też pliki użytkownika, więc znikają tylko te, które zna zestaw.
-        foreach (var name in kit.Parts.Select(part => part.File).Append(FileName))
+        foreach (var name in kit.Files.Append(FileName))
             DeleteFile(kit, name);
         if (Directory.Exists(GetFolder(kit)) && !Directory.EnumerateFileSystemEntries(GetFolder(kit)).Any())
             Directory.Delete(GetFolder(kit));

@@ -165,6 +165,7 @@ internal sealed class AssetsModel : INotifyPropertyChanged
     {
         _session = session;
         Sound = new(session);
+        Projects = new(session);
         Kind = new("Rodzaj: wszystkie", Refresh);
         ObjectType = new("Typ XDB: wszystkie", Refresh);
         Extension = new("Typ pliku: wszystkie", Refresh);
@@ -254,7 +255,7 @@ internal sealed class AssetsModel : INotifyPropertyChanged
             Notify(nameof(CanRevealSelected));
             Notify(nameof(IsFavorite));
             Notify(nameof(CanBeFavorite));
-            RefreshProject();
+            Projects.Show(_library, value?.File);
         }
     }
 
@@ -267,6 +268,9 @@ internal sealed class AssetsModel : INotifyPropertyChanged
     public BitmapSource? PreviewImage { get; private set; }
 
     public SoundPreview Sound { get; }
+
+    /// <summary>Projekty, do których można dodać zaznaczony plik.</summary>
+    public ProjectChoice Projects { get; }
 
     /// <summary>Co stało się z ostatnim zapisem kopii.</summary>
     public string CopyText { get; private set; } = "";
@@ -347,23 +351,6 @@ internal sealed class AssetsModel : INotifyPropertyChanged
         if (Selected?.File is { } file)
             _session.Workspace = _session.Workspace.ToggleFavorite(file.Path);
         Notify(nameof(IsFavorite));
-    }
-
-    /// <summary>Co zrobi przycisk projektu z zaznaczonym plikiem.</summary>
-    public string ProjectText => _session.Projects.Current is not { } project ? "Utwórz projekt, żeby odkładać pliki"
-        : Selected?.File is { } file && project.HasAsset(file.Path) ? $"Usuń z projektu „{project.Name}”" : $"Dodaj do projektu „{project.Name}”";
-
-    public void RefreshProject() => Notify(nameof(ProjectText));
-
-    /// <summary>Odkłada zaznaczony plik do projektu albo go z niego zdejmuje. False, gdy nie ma otwartego projektu.</summary>
-    public bool ToggleProject()
-    {
-        if (_session.Projects.Current is not { } project)
-            return false;
-        if (Selected?.File is { } file)
-            _session.Projects = _session.Projects.ToggleAsset(project.Id, file.Path);
-        RefreshProject();
-        return true;
     }
 
     public void GoTo(ResourceLocation location)
@@ -712,8 +699,6 @@ internal sealed class ResourceDetails(ResourceRow? row, ResourceLocation locatio
     public bool IsObject => row is { IsObject: true };
     public bool IsBlock => row?.File is { } file && BlockPalette.IsBlock(file);
 
-    /// <summary>Obiekt mapy, z którego można zrobić własny.</summary>
-    public bool IsTemplate => MapObjectType.Find(row?.File?.ObjectType) is not null;
     public string Name => row?.Name ?? location.Name;
     public string Kind => row?.Kind ?? (location.Folder.Length > 0 ? "Folder" : location.Source is null ? "Wszystkie źródła razem" : "Źródło");
     public string? ObjectType => row?.File?.ObjectType is { } type ? $"Typ XDB: {type}" : null;

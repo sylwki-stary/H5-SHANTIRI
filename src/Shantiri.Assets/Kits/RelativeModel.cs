@@ -27,13 +27,15 @@ internal sealed class RelativeModel
     private readonly ExchangeSource _source;
     private readonly ImportedVertex[][] _vertices;
     private readonly BoneMatch _bones;
+    private readonly bool _isCopy;
 
     /// <param name="target">Model jednostki, z której jest zestaw.</param>
-    public RelativeModel(ExchangeSource source, ExchangeSource target)
+    /// <param name="isCopy">To wersja modelu z moda, a nie oryginał z gry.</param>
+    public RelativeModel(ExchangeSource source, ExchangeSource target, bool isCopy)
     {
         if (source.Skeleton is not { } from || target.Skeleton is not { } to)
             throw new InvalidDataException("Części można przenosić tylko między modelami, które mają szkielet.");
-        (_source, _bones, Mesh) = (source, new(from, to), new(source.Parts));
+        (_source, _bones, _isCopy, Mesh) = (source, new(from, to), isCopy, new(source.Parts));
         _vertices = [.. source.Parts.Select(part => GamePiece.ReadVertices(part).Select(_bones.Move).ToArray())];
     }
 
@@ -123,6 +125,6 @@ internal sealed class RelativeModel
         if (part.Meshes.Count == 0)
             throw new InvalidDataException($"Model {_source.File.Name} nie ma już trójkątów tej części.");
         open = 0;
-        return GamePiece.Embed(edge is null ? part : part with { Meshes = edge.Fit(part.Meshes, isPulled: true, out open, out _), Triangles = [] }, _source);
+        return GamePiece.Embed(edge is null ? part : part with { Meshes = edge.Fit(part.Meshes, isPulled: true, out open, out _), Triangles = [] }, _source, _isCopy);
     }
 }

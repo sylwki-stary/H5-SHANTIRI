@@ -319,6 +319,28 @@ float4 FindLightmapped(Pixel p)
     return float4(Shine(p, t).rgb, t.a);
 }
 
+// Podgląd bez tekstur: jednolity kolor, a z tekstury zostaje samo krycie, więc dziury są tam, gdzie w grze. To nie jest wzór z gry.
+// Odcień jest taki, żeby w świetle gry powierzchnia była jasnoszara, a nie biała.
+static const float3 BarePaint = 0.55;
+
+float4 FindBare(Pixel p)
+{
+    return Shine(p, float4(BarePaint, tex2D(Texture, Move(p.uv)).a));
+}
+
+float4 FindBareLightmapped(Pixel p)
+{
+    p = AddLightmap(p);
+    p.shade.rgb = p.lit;
+    return float4(Shine(p, float4(BarePaint, 1)).rgb, tex2D(Texture, Move(p.uv)).a);
+}
+
+float4 FindBareTerrain(Pixel p)
+{
+    float4 t = tex2D(Texture, Move(p.uv));
+    return float4(Shine(p, float4(BarePaint, 1)).rgb, saturate(4 * (t.a + 2 * p.shade.a - 1.375)) * Opacity);
+}
+
 // Mgła zmienia sam kolor. H5-Render: docs/pseudocode/materials.md (mieszanie i mgła), VA 009ADE70
 float4 AddFog(Pixel p, float4 color)
 {
@@ -338,6 +360,9 @@ float4 Terrain(Pixel p) : COLOR0 { return AddFog(p, FindTerrain(p)); }
 float4 Lightmapped(Pixel p) : COLOR0 { return AddFog(p, FindLightmapped(p)); }
 float4 LightmappedDetail(Pixel p) : COLOR0 { return AddFog(p, FindDetail(AddLightmap(p))); }
 float4 LightmappedGloss(Pixel p) : COLOR0 { return AddFog(p, FindGloss(AddLightmap(p))); }
+float4 Bare(Pixel p) : COLOR0 { return AddFog(p, FindBare(p)); }
+float4 BareLightmapped(Pixel p) : COLOR0 { return AddFog(p, FindBareLightmapped(p)); }
+float4 BareTerrain(Pixel p) : COLOR0 { return AddFog(p, FindBareTerrain(p)); }
 
 // Mgły tu nie ma. H5-Render: docs/pseudocode/water-sky.md §7
 float4 Sky(Pixel p) : COLOR0 { return FindSky(p); }
