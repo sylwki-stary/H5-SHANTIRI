@@ -308,7 +308,7 @@
             <views:ModelViewport x:Name="Viewport" Subject="{Binding Subject}" Model="{Binding Model}" Pose="{Binding Pose}" IsPainting="{Binding IsBrushing, Mode=OneWay}"
                                  Light="{Binding Lighting.Light}" Options="{Binding Preview, Mode=OneWay}" SharpTextures="{Binding SharpTextures, Mode=OneWay}"
                                  Renderer="{Binding Renderer}" Background="{DynamicResource FrameBackground}" PartPicked="Pick" Painted="EndStroke"
-                                 Placed="{Binding PlaceTarget}" PlaceDragged="DragPart" Bones="{Binding BonePoints, Mode=OneWay}" ChosenBone="{Binding ChosenBone, Mode=OneWay}" BonePicked="PickBone"
+                                 Placed="{Binding PlaceTarget}" Framed="{Binding IconCamera}" PlaceDragged="DragPart" Bones="{Binding BonePoints, Mode=OneWay}" ChosenBone="{Binding ChosenBone, Mode=OneWay}" BonePicked="PickBone"
                                  AutomationProperties.Name="Składany model" FocusVisualStyle="{DynamicResource FocusFrameInside}" />
             <views:PreviewBar Viewport="{Binding ElementName=Viewport}" />
             <TextBlock Text="{Binding Problem}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="12" />
@@ -566,9 +566,34 @@
                 <Button x:Name="ResetShapeButton" Content="Wróć do proporcji z gry" Click="ResetProportions" IsEnabled="{Binding CanResetProportions}" HorizontalAlignment="Left" Margin="0,8,0,0" />
               </StackPanel>
             </StackPanel>
+            <StackPanel Visibility="{Binding HasIcon, Converter={StaticResource ShowWhen}}" Margin="0,0,0,12">
+              <ToggleButton x:Name="IconToggle" Content="Zrób ikonę" IsChecked="{Binding IsIconing}" HorizontalAlignment="Left" MinHeight="30"
+                            ToolTip="Ikona jednostki powstaje z podglądu. Każdy wariant ma własną i zawsze pokazuje jego obecny wygląd." />
+              <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                <StackPanel Margin="0,0,12,0">
+                  <Border Background="{DynamicResource FrameBackground}" Width="96" Height="96"><Image Source="{Binding GameIcon}" AutomationProperties.Name="Ikona z gry" /></Border>
+                  <TextBlock Text="z gry" Style="{DynamicResource Caption}" HorizontalAlignment="Center" />
+                </StackPanel>
+                <StackPanel Visibility="{Binding HasNewIcon, Converter={StaticResource ShowWhen}}">
+                  <Border Background="{DynamicResource FrameBackground}" Width="96" Height="96"><Image x:Name="NewIconImage" Source="{Binding NewIcon}" AutomationProperties.Name="Nowa ikona" /></Border>
+                  <TextBlock Text="nowa" Style="{DynamicResource Caption}" HorizontalAlignment="Center" />
+                </StackPanel>
+              </StackPanel>
+              <TextBlock Text="{Binding IconProblem}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" />
+              <StackPanel Visibility="{Binding IsIconing, Converter={StaticResource ShowWhen}}" Margin="0,8,0,0">
+                <TextBlock Text="Ustaw model w ramce. Pozę wybierzesz, gdy włączysz animację i zatrzymasz ją w dobrej chwili. Tło będzie przezroczyste, a czarny obrys dochodzi sam." Style="{DynamicResource Caption}" TextWrapping="Wrap" />
+                <Button x:Name="HeadButton" Content="Pokaż głowę" Click="ShowHead" HorizontalAlignment="Left" Margin="0,8,0,0" />
+              </StackPanel>
+              <Button x:Name="ResetIconButton" Content="Wróć do ikony z gry" Click="ResetIcon" Visibility="{Binding HasNewIcon, Converter={StaticResource ShowWhen}}" HorizontalAlignment="Left" Margin="0,8,0,0" />
+            </StackPanel>
             <StackPanel Visibility="{Binding HasEmpty, Converter={StaticResource ShowWhen}}" Margin="0,0,0,12">
               <TextBlock Text="{Binding EmptyText}" Foreground="{DynamicResource WarningText}" TextWrapping="Wrap" Margin="0,0,0,6" />
               <Button Content="Wstaw części z gry" Click="FillEmpty" HorizontalAlignment="Left" />
+            </StackPanel>
+            <StackPanel Visibility="{Binding IsReady, Converter={StaticResource ShowWhen}}" Margin="0,0,0,12">
+              <CheckBox x:Name="MapBox" Content="Także na mapie przygody" IsChecked="{Binding IsOnMap}" IsEnabled="{Binding HasMap}" />
+              <TextBlock Text="{Binding MapNote}" Style="{DynamicResource Caption}" TextWrapping="Wrap" Margin="0,4,0,0" />
+              <TextBlock Text="{Binding MapWarning}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="0,4,0,0" />
             </StackPanel>
             <TextBlock Text="Nazwa moda" Style="{DynamicResource Caption}" Margin="0,0,0,2" />
             <TextBox Text="{Binding ModName, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Nazwa moda" />

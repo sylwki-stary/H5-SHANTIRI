@@ -53,6 +53,27 @@ internal static class DdsWriter
         return file.ToArray();
     }
 
+    /// <summary>Ten sam plik z innym obrazem tej samej wielkości. Nagłówek, format i liczba poziomów zostają, więc opis tekstury nadal pasuje.</summary>
+    public static byte[] Replace(byte[] old, TextureImage image)
+    {
+        if (image.Height != U32(old, 12) || image.Width != U32(old, 16))
+            throw new ArgumentException("Nowy obraz ma inną wielkość niż zastępowany.", nameof(image));
+        var format = FindFormat(old);
+        using var file = new MemoryStream();
+        var header = old[..HeaderSize];
+        if (format is DdsFormat.Dxt3 or DdsFormat.Dxt5) // DXT2 i DXT4 zmieniają nazwę.
+            CreateHeader(image, format, 1).AsSpan(84, 4).CopyTo(header.AsSpan(84));
+        file.Write(header);
+        for (var left = Math.Max(1, U32(old, 28)); left > 0; left--)
+        {
+            file.Write(Encode(image, format));
+            if (image is { Width: 1, Height: 1 })
+                break;
+            image = Halve(image);
+        }
+        return file.ToArray();
+    }
+
     private static byte[] CreateHeader(TextureImage image, DdsFormat format, int levels)
     {
         var header = new byte[HeaderSize];

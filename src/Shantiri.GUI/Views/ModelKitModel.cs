@@ -71,6 +71,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
         {
             if (e.PropertyName is null or nameof(AnimationPlayer.Pose))
                 PropertyChanged?.Invoke(this, new(nameof(Pose)));
+            FollowPlayer();
         };
         Lighting.PropertyChanged += (_, e) =>
         {
@@ -145,6 +146,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
             if (value == field)
                 return;
             field = value;
+            _isIconing = false;
             EndStroke();
             if (value is KitPage.Cut && _slot is null)
                 _slot = _kit?.Slots.FirstOrDefault()?.Id;
@@ -184,7 +186,8 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
     public string? Subject => _kit?.Folder;
     public ModelContent? Model => _view?.Model;
     /// <summary>Rozsunięte części stoją, bo kości ruszałyby nimi tak, jakby leżały na swoim miejscu, i rozciągały je.</summary>
-    public ModelPose? Pose => Spread > 0 ? null : Player.Pose;
+    // Ramka pokazuje pozę z ikony, dopóki ktoś nie włączy animacji, żeby wybrać inną chwilę.
+    public ModelPose? Pose => Spread > 0 ? null : IsIconing && !Player.IsPlaying ? _iconPose : Player.Pose;
     public string Title => !IsReady ? "" : Page switch
     {
         KitPage.Compose => _kit!.Variants.FirstOrDefault(variant => variant.Look.IsSame(_kit.Look))?.Name is { } name ? $"{_kit.Name}: {name}"
@@ -202,6 +205,8 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
             field = value;
             ShowView();
             PropertyChanged?.Invoke(this, new(nameof(Spread)));
+            PropertyChanged?.Invoke(this, new(nameof(IsIconing)));
+            PropertyChanged?.Invoke(this, new(nameof(IconCamera)));
             PropertyChanged?.Invoke(this, new(nameof(Pose)));
             PropertyChanged?.Invoke(this, new(nameof(PlaceTarget)));
             PropertyChanged?.Invoke(this, new(nameof(MouseHint)));
@@ -210,8 +215,8 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
 
     public bool IsPainting => IsReady && IsCut && Slot is { IsWhole: false } && !_kit!.IsCutLocked;
     /// <summary>Przeciąganie lewym przyciskiem maluje, zamiast obracać widok.</summary>
-    public bool IsBrushing => IsPainting || IsMarking && Reach == PieceReach.Brush;
-    public string MouseHint => IsMarking ? MarkHint : IsPickingBone ? "Kliknij kość albo miejsce na ciele, z którym ma się ruszać część. Przeciąganie nadal obraca widok." : PlaceTarget is not null ? "Ciągnij kolorowe uchwyty przy części. Poza nimi mysz działa jak zawsze: lewy przycisk obraca widok, prawy przesuwa, kółko zbliża." : IsPainting ? "Lewy przycisk maluje, prawy obraca, środkowy przesuwa, kółko zbliża." : BonePoints is not null ? "Kliknij kość, żeby coś do niej podpiąć. Romb to wolny zaczep, a zielone kości ruszają zaznaczoną częścią." : Spread > 0 ? "Kliknij część na modelu, żeby ją wybrać. Rozsunięte części stoją bez ruchu." : "Kliknij część na modelu, żeby ją wybrać.";
+    public bool IsBrushing => IsPainting || IsMarking && Reach == PieceReach.Brush && !IsIconing;
+    public string MouseHint => IsIconing ? "Na ikonę trafi to, co jest w ramce. Lewy przycisk obraca, prawy przesuwa, kółko zbliża." : IsMarking ? MarkHint : IsPickingBone ? "Kliknij kość albo miejsce na ciele, z którym ma się ruszać część. Przeciąganie nadal obraca widok." : PlaceTarget is not null ? "Ciągnij kolorowe uchwyty przy części. Poza nimi mysz działa jak zawsze: lewy przycisk obraca widok, prawy przesuwa, kółko zbliża." : IsPainting ? "Lewy przycisk maluje, prawy obraca, środkowy przesuwa, kółko zbliża." : BonePoints is not null ? "Kliknij kość, żeby coś do niej podpiąć. Romb to wolny zaczep, a zielone kości ruszają zaznaczoną częścią." : Spread > 0 ? "Kliknij część na modelu, żeby ją wybrać. Rozsunięte części stoją bez ruchu." : "Kliknij część na modelu, żeby ją wybrać.";
 
     // Miejsca i części
 
@@ -383,7 +388,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
     {
         get
         {
-            if (!IsPlacing || Spread > 0 || _view is not { } view)
+            if (!IsPlacing || IsIconing || Spread > 0 || _view is not { } view)
                 return null;
             int[] parts = [.. view.Pieces.Index().Where(piece => piece.Item.Part == ShownPart!.Id).Select(piece => piece.Index)];
             return parts.Length == 0 ? null : new(Tool, view.Pieces[parts[0]].Center, Tool == PlaceTool.Size ? ShownPart!.Place.Rotation : Matrix4x4.Identity, parts);
@@ -694,7 +699,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
     public string SaveHint => !IsReady ? "" : _isSaving ? "Trwa zapis." : _isAdding ? "Trwa dodawanie części." : _session.GameFolder is not { IsReady: true } game ? "Najpierw wskaż folder gry."
         : game.FindModPath(ModName) is null ? "Wpisz nazwę moda, która może być nazwą pliku."
         : _library is not { HasLinks: true } ? "Trwa odczyt powiązań między plikami. Zapis będzie możliwy za chwilę."
-        : _kit is { Copy: null, Look.IsOriginal: true } ? "To jest wygląd z gry, więc nie ma czego zapisywać. Wybierz inną część." : "";
+        : _kit is { Copy: null, Look: { IsOriginal: true, Icon: null } } ? "To jest wygląd z gry, więc nie ma czego zapisywać. Wybierz inną część albo zrób ikonę." : "";
     public bool CanSave => IsReady && SaveHint.Length == 0;
     public bool CanRestore => IsReady && _mods.Count > 0 && !_isSaving && !_isAdding;
     public string RestoreHint => _mods.Count == 0 ? "Żaden mod zapisany w SHANTIRI nie zmienia tego modelu."
@@ -1017,6 +1022,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
         var wasStart = IsStart && isSame;
         if (!isSame)
         {
+            (_isIconing, _units, GameIcon, NewIcon, _drawnIcon) = (false, KitUnits.None, null, null, null);
             _looks.Clear();
             _cuts.Clear();
             (_bone, _palette) = (null, null);
@@ -1065,6 +1071,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
         ShowView();
         Refresh();
         FindSaved();
+        FindUnits();
     }
 
     /// <summary>Zestaw sprzed podziału dodatków na grupy dostaje je według kości.</summary>
@@ -1123,6 +1130,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
     /// <summary>Składa model w tle. Gdy w tym czasie coś się zmieni, robi to jeszcze raz, więc na końcu widać najnowszy.</summary>
     private async void ShowView()
     {
+        ShowIcon();
         _isOutdated = true;
         if (_isShowing)
             return;
@@ -1323,7 +1331,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
     {
         string[] names = [.. look.Choices.Values.Concat(look.Additions).Select(id => kit.FindPart(id)?.Name).OfType<string>()];
         var empty = look.Choices.Count(choice => choice.Value == KitLook.None);
-        names = [.. names, .. empty == 0 ? [] : (string[])[ResourceText.Count(empty, "miejsce puste", "miejsca puste", "miejsc pustych")], .. look.Proportions.IsOriginal ? [] : (string[])["inne proporcje"]];
+        names = [.. names, .. empty == 0 ? [] : (string[])[ResourceText.Count(empty, "miejsce puste", "miejsca puste", "miejsc pustych")], .. look.Proportions.IsOriginal ? [] : (string[])["inne proporcje"], .. look.Icon is null ? [] : (string[])["nowa ikona"]];
         return names.Length == 0 ? $"wygląd {DescribeBase(kit)}" : string.Join(", ", names);
     }
 
@@ -1414,16 +1422,17 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
         {
             var (import, summary) = await Task.Run(() =>
             {
-                var composed = workshop.Compose(kit, kit.Look);
+                var composed = workshop.Compose(kit, kit.Look, CreateIconPainter(workshop, kit));
                 if (composed.Open > 0)
                     throw new InvalidDataException(string.Join(' ', composed.Notes.Where(note => note.IsProblem).Select(note => note.Text)));
                 return (composed, exchange.Save(composed, mod, ImportTarget.Everywhere));
             });
             Result = $"Zapisano w UserMODs/{Path.GetFileName(mod)}: {ResourceText.Files(summary.Files.Count)}. Program odczytał je z powrotem i są takie, jak w podglądzie."
+                + DescribeSaved(import)
                 + (import.Users.Count == 0 ? "" : $"\nTen wygląd dostaną też inne obiekty, które używają tych plików: {string.Join(", ", import.Users.Take(5).Select(Path.GetFileNameWithoutExtension))}{(import.Users.Count > 5 ? " i inne" : "")}.");
             _session.RefreshGameFolder();
         }
-        catch (Exception e) when (IsDiskProblem(e))
+        catch (Exception e) when (IsDiskProblem(e) || e is RenderException)
         {
             Fail($"Nie zapisano moda. {e.Message}");
         }

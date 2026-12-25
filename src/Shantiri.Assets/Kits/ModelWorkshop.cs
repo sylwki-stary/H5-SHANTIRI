@@ -41,6 +41,7 @@ internal sealed class ModelWorkshop : IModelWorkshop
     private readonly Dictionary<string, (byte[] Cut, ReadyPart Part)> _painted = [];
     private readonly Lazy<ImportedVertex[][]> _vertices;
     private readonly Lazy<BodyShape> _shape;
+    private readonly Lazy<UnitFiles> _units;
     private (ReadyPart? Source, ReadyPart Part, Dictionary<int, TextureMap> Maps) _textures = (null, null!, []);
     private (ReadyPart? Part, byte[]? Removed, PieceFinder? Finder) _pieces;
 
@@ -59,6 +60,7 @@ internal sealed class ModelWorkshop : IModelWorkshop
         _size = Math.Max(1e-3f, Vector3.Distance(_source.Content.Min, _source.Content.Max));
         _tools = new(CreateTools);
         _shape = new(() => new(_source.Skeleton, _size));
+        _units = new(() => new(game, _clean, Model));
         _vertices = new(() => [.. _source.Parts.Select(part => GamePiece.ReadVertices(part).ToArray())]);
         _scene = new(() => new ModelExporter(_source, animator).Export().Scene);
     }
@@ -343,7 +345,7 @@ internal sealed class ModelWorkshop : IModelWorkshop
         return ready;
     }
 
-    public ModelImport Compose(ModelKit kit, KitLook look)
+    public ModelImport Compose(ModelKit kit, KitLook look, Func<int, TextureImage>? drawIcon = null)
     {
         CheckShape(kit);
         var scene = _scene.Value;
@@ -395,7 +397,32 @@ internal sealed class ModelWorkshop : IModelWorkshop
         // Siatka, z której nic nie zostało, znika z modelu. Animacje zostają z gry.
         var answers = _source.Parts.ToDictionary(part => $"part:{part.Name}/{_source.Materials[part.Material].Name}", _ => 0);
         var importer = new ModelImporter(_source, scene with { Nodes = nodes, Meshes = meshes, Materials = materials, Images = images, Animations = [] }, _animator, _decode, answers, isExact: true);
-        return ModelExchange.CreateImport(_game, _clean, Model, _original, importer, _copied);
+        return _units.Value.AddTo(ModelExchange.CreateImport(_game, _clean, Model, _original, importer, _copied), kit.IsOnMap, drawIcon);
+    }
+
+    public KitUnits FindUnits() => _units.Value.Found;
+
+    public KitPortrait? FindPortrait(KitView view, ModelPose? pose)
+    {
+        var slots = CutPlanner.FindBoneSlots(_source.Skeleton);
+        var (min, max) = (new Vector3(float.MaxValue), new Vector3(float.MinValue));
+        foreach (var part in view.Model.Parts.Where(part => part.Mesh.Skin.Length > 0))
+            foreach (var (number, skin) in part.Mesh.Skin.Index())
+                if (ModelExporter.ReadInfluences(skin).MaxBy(influence => influence.Weight) is { Weight: > 0 } main && slots[main.Joint] == CutPlanner.Head)
+                {
+                    var place = part.Mesh.Vertices[number].Position;
+                    if (pose is not null && main.Joint < pose.Bones.Length)
+                        place = Vector3.Transform(place, pose.Bones[main.Joint]);
+                    (min, max) = (Vector3.Min(min, place), Vector3.Max(max, place));
+                }
+        if (min.X > max.X)
+            return null;
+        // Proporcje jak na ikonach z gry: czubek głowy przy górnym brzegu, a pod nią ramiona. To, co z głowy zwisa, na przykład troki kaptura, nie
+        // zmniejsza jej na obrazku.
+        const float space = 1.4f, tallest = 1.3f, top = 0.46f;
+        var width = Math.Max(max.X - min.X, max.Y - min.Y);
+        var size = Math.Max(Math.Max(width, Math.Min(max.Z - min.Z, width * tallest)) * space, 1e-3f);
+        return new(((min + max) / 2) with { Z = max.Z - size * top }, size);
     }
 
     private void CheckShape(ModelKit kit)

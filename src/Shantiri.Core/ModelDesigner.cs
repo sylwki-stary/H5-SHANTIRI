@@ -169,8 +169,21 @@ public interface IModelWorkshop
     /// <returns>Nowa wartość <see cref="KitPart.Place"/>.</returns>
     KitPlace MoveToBone(ModelKit kit, string part);
 
-    /// <summary>Składa pliki gry z wybranych części. Zapisuje je <see cref="IModelExchange.Save"/>.</summary>
-    ModelImport Compose(ModelKit kit, KitLook look);
+    /// <summary>
+    /// Opisy z mapy przygody i ikony wszystkich jednostek, które pokazują ten model w bitwie. Spis musi znać powiązania, a bez nich wynik jest pusty.
+    /// </summary>
+    KitUnits FindUnits();
+
+    /// <summary>Głowa z ramionami albo null, gdy szkielet nie ma kości głowy.</summary>
+    /// <param name="pose">Poza, w której stoi model, albo null.</param>
+    KitPortrait? FindPortrait(KitView view, ModelPose? pose);
+
+    /// <summary>
+    /// Składa pliki gry z wybranych części. Gdy zestaw tego chce, ten sam model dostaje też jednostka na mapie przygody. Zapisuje je
+    /// <see cref="IModelExchange.Save"/>.
+    /// </summary>
+    /// <param name="drawIcon">Rysuje nową ikonę o podanym boku albo null, gdy zostaje ikona z gry.</param>
+    ModelImport Compose(ModelKit kit, KitLook look, Func<int, TextureImage>? drawIcon = null);
 }
 
 
