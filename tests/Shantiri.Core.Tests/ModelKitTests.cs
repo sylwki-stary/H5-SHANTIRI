@@ -1,0 +1,105 @@
+using Shantiri.Core;
+using Xunit;
+
+namespace Shantiri.Core.Tests;
+
+public sealed class ModelKitTests : IDisposable
+{
+    private readonly TemporaryFolder _folder = new();
+
+    private static readonly ModelKit Kit = new("Chłop", "_(Model)/Peasant.xdb")
+    {
+        Shape = "abc",
+        Slots = [new("head", "Głowa"), new("torso", "Tułów"), new("mesh-1", "Broń", IsWhole: true)],
+        Cut = [0, 0, 1, 1, 1, 2],
+        Parts = [new("a", "Kaptur", "head", "a.glb", 100), new("b", "Kapelusz", null, "b.glb", 20), new("c", "Kosa", "mesh-1", "c.glb", 30)],
+    };
+
+    public void Dispose() => _folder.Dispose();
+
+    [Fact]
+    public void Look_remembers_only_what_differs_from_the_game()
+    {
+        var look = new KitLook().Choose("head", "a").Toggle("b");
+
+        Assert.False(look.IsOriginal);
+        Assert.True(look.Choose("head", null).Toggle("b").IsOriginal);
+        Assert.True(look.IsSame(new KitLook().Toggle("b").Choose("head", "a")));
+        Assert.False(look.IsSame(look.Choose("torso", KitLook.None)));
+        Assert.True(look.Without("a").IsSame(new KitLook().Toggle("b")));
+    }
+
+    [Fact]
+    public void Removed_part_disappears_from_every_variant()
+    {
+        var kit = (Kit with { Look = new KitLook().Choose("head", "a").Toggle("b") }).WithVariant(" Żniwiarz ");
+        Assert.Equal("Żniwiarz", Assert.Single(kit.Variants).Name);
+        Assert.Single((kit with { Look = new() }).WithVariant("żniwiarz").Variants);
+
+        kit = kit.WithoutPart("a");
+        Assert.Equal(2, kit.Parts.Count);
+        Assert.True(kit.Look.IsSame(new KitLook().Toggle("b")));
+        Assert.True(kit.Variants[0].Look.IsSame(kit.Look));
+    }
+
+    [Fact]
+    public void Lines_lock_only_for_parts_that_end_on_them()
+    {
+        Assert.True(Kit.IsCutLocked);
+        Assert.False(Kit.WithoutPart("a").IsCutLocked); // Kosa i kapelusz nie mają krawędzi cięcia.
+        Assert.Equal(8, Kit.Combinations);
+        Assert.Equal("kaptur 2", Kit.FindFreeName("kaptur"));
+    }
+
+    [Fact]
+    public void Only_an_empty_place_can_be_removed()
+    {
+        var kit = Kit.WithSlot("Kaptur", out var id);
+        Assert.Equal(0, kit.CountTriangles(id));
+        Assert.Equal(3, kit.CountTriangles("torso"));
+        Assert.Same(kit, kit.WithoutSlot("head"));
+
+        kit = (kit with { Cut = [1, 1, 1, 1, 1, 2] }).WithoutSlot("head");
+        Assert.Equal(["torso", "mesh-1", id], kit.Slots.Select(slot => slot.Id));
+        Assert.Equal([0, 0, 0, 0, 0, 1], kit.Cut);
+    }
+
+    [Fact]
+    public void Random_look_uses_only_parts_of_the_place()
+    {
+        for (var seed = 0; seed < 20; seed++)
+            Assert.All(Kit.Shuffle(new(seed)).Choices, choice => Assert.Equal(choice.Key, Kit.FindPart(choice.Value)?.Slot));
+    }
+
+    [Fact]
+    public void Every_kit_has_its_own_folder()
+    {
+        var store = new ModelKitStore(_folder.Path);
+        var (first, second) = (store.Add(Kit), store.Add(Kit with { Name = "Chłop" }));
+        store.WriteFile(second, "a.glb", [1, 2, 3]);
+        File.WriteAllText(Path.Combine(store.GetFolder(second), "szkic.blend"), "moje");
+
+        Assert.Equal(("Chłop", "Chłop 2"), (first.Folder, second.Folder));
+        Assert.Equal(2, store.Load(out _).Count);
+        store.Remove(first);
+        store.Remove(second);
+        Assert.False(Directory.Exists(store.GetFolder(first)));
+        // Obcy plik zostaje.
+        Assert.Equal(["szkic.blend"], Directory.GetFiles(store.GetFolder(second)).Select(Path.GetFileName));
+        Assert.Empty(store.Load(out _));
+    }
+
+    [Fact]
+    public void Damaged_kit_is_reported_and_left_alone()
+    {
+        var store = new ModelKitStore(_folder.Path);
+        var kit = store.Add(Kit);
+        var path = Path.Combine(store.GetFolder(kit), "zestaw.json");
+        File.WriteAllText(path, "{");
+        store.Add(Kit with { Name = "Dobry" });
+
+        Assert.Equal("Dobry", Assert.Single(store.Load(out var problems)).Name);
+        Assert.Contains("Chłop", Assert.Single(problems), StringComparison.Ordinal);
+        Assert.Equal("{", File.ReadAllText(path));
+    }
+}

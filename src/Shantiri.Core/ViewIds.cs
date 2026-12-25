@@ -8,5 +8,6 @@ public static class ViewIds
     public const string GameObject = "object";
     public const string Designer = "designer";
     public const string MapObject = "mapobject";
+    public const string ModelKit = "modelkit";
     public const string Settings = "settings";
 }

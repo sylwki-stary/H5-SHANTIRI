@@ -27,6 +27,7 @@ internal static class StartupSmoke
     private const string TestWave = "bin/Sounds/00000000-0000-0000-0000-000000000004";
     private const string TestScene = "Scenes/Test.(ArenaDesc).xdb";
     private const string TestSign = "MapObjects/Test.(AdvMapSignShared).xdb";
+    private const string TestUnit = "Characters/Test.(Character).xdb";
     private const string TestParticles = "bin/Effects/00000000-0000-0000-0000-000000000003";
 
     public static void Run(Application app, Func<string, CoreSession> createSession, string marker)
@@ -81,6 +82,7 @@ internal static class StartupSmoke
                   <activeTiles><Item><x>0</x><y>0</y></Item></activeTiles>
                 </AdvMapSignShared>
                 """);
+            Add(TestUnit, "<Character><Model href=\"/Units/Test.(Model).xdb#xpointer(/Model)\"/></Character>");
             AddBytes(TestWave, CreateSound());
             AddBytes(TestTexture, CreateTexture());
             AddBytes(TestGeometry, CreateGeometry());
@@ -115,7 +117,7 @@ internal static class StartupSmoke
                 await VisitAllViews(window);
                 session.SetGameFolder(game);
                 await session.LibraryLoading;
-                if (session.Library is not { Files.Count: 12, HasLinks: true } library || library.GetMissing(library.GetFile(TestObject)!).Count != 1)
+                if (session.Library is not { Files.Count: 13, HasLinks: true } library || library.GetMissing(library.GetFile(TestObject)!).Count != 1)
                     errors.WriteLine("Nie odczytano archiwum utworzonego na próbę.");
                 await VisitAllViews(window);
                 foreach (var (view, path) in new[]
@@ -136,6 +138,7 @@ internal static class StartupSmoke
                 await CheckNavigation(window, session, errors);
                 await CheckDesigner(window, errors);
                 await CheckMapObject(window, session, errors);
+                await CheckModelKit(window, session, Path.Combine(work, "Czesc.glb"), errors);
                 window.Shell.Show(ViewIds.Assets, TestTexture);
                 await Task.Delay(200);
                 var tiles = Find<ToggleButton>(window).First(button => button.Name == "TilesToggle");
@@ -367,6 +370,65 @@ internal static class StartupSmoke
         await Task.Delay(1000);
         if (Find<ModelViewport>(view).First() is not { HasImage: true })
             errors.WriteLine("Projektant obiektów nie otworzył zapisanego obiektu.");
+    }
+
+    /// <summary>Tnie jednostkę na części, dodaje do zestawu część z pliku dla Blendera, zapisuje wariant i mod, a potem przywraca oryginał.</summary>
+    private static async Task CheckModelKit(MainWindow window, CoreSession session, string path, StringWriter errors)
+    {
+        window.Shell.Show(ViewIds.ModelKit, TestUnit);
+        await Task.Delay(1000);
+        var view = Find<ModelKitView>(window).Single();
+        Click("CreateKitButton");
+        await Task.Delay(1500);
+        if (session.Kits.Load(out _) is not [{ Slots.Count: 1 } kit] || Find<ModelViewport>(view).First() is not { HasImage: true })
+        {
+            errors.WriteLine("Projektant modeli nie utworzył zestawu z jednostki.");
+            return;
+        }
+        var library = session.Library!;
+        await Task.Run(() => session.ModelDesigner!.Open(library, kit, session.Kits.GetFolder(kit)).Export(kit, kit.Slots[0].Id, path));
+        view.Use(path);
+        await Task.Delay(1000);
+        var places = Find<ComboBox>(view).First(box => box.Name == "ImportSlotBox");
+        if (places is not { SelectedIndex: 0, Items.Count: 2 })
+            errors.WriteLine("Projektant modeli nie rozpoznał miejsca części z pliku.");
+        places.SelectedIndex = 1; // Ta sama część jako dodatek leży na modelu i zmienia jego siatkę.
+        await Task.Delay(1000);
+        Click("AddButton");
+        await Task.Delay(500);
+        Find<TextBox>(view).First(box => box.Name == "VariantBox").Text = "Próba";
+        Click("VariantButton");
+        await Task.Delay(500);
+        if (session.Kits.Load(out _) is not [{ Parts.Count: 1, Variants: [{ Look.Additions.Count: 1 }] }])
+            errors.WriteLine("Projektant modeli nie zapamiętał części albo wariantu.");
+        Click("SaveButton");
+        await WaitForMods(1);
+        Click("RestoreButton");
+        await WaitForMods(0);
+
+        void Click(string name)
+        {
+            var button = Find<Button>(view).First(button => button.Name == name);
+            if (button.IsEnabled)
+                button.RaiseEvent(new(ButtonBase.ClickEvent));
+            else
+                errors.WriteLine($"Projektant modeli ma nieczynny przycisk {name}.");
+        }
+
+        async Task WaitForMods(int count)
+        {
+            var file = library.GetFile(TestObject)!;
+            for (var i = 0; i < 20; i++)
+            {
+                await Task.Delay(250);
+                await session.LibraryLoading;
+                if (session.Exchange!.FindSaved(session.Library!, file).Count == count)
+                    break;
+            }
+            await Task.Delay(500);
+            if (session.Exchange!.FindSaved(session.Library!, file).Count != count)
+                errors.WriteLine(count > 0 ? "Projektant modeli nie zapisał moda." : "Projektant modeli nie przywrócił oryginału.");
+        }
     }
 
     /// <summary>Pięć sekund ciszy w pliku WAV.</summary>

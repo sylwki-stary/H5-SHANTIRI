@@ -5,6 +5,7 @@ using Shantiri.Animation.Clips;
 using Shantiri.Assets;
 using Shantiri.Assets.Exchange;
 using Shantiri.Assets.Files;
+using Shantiri.Assets.Kits;
 using Shantiri.Core;
 using Shantiri.GUI;
 using Shantiri.Render;
@@ -51,7 +52,8 @@ public partial class App : Application
         new AssetsModule(),
         new AnimationModule(),
         new RenderModule(),
-    ], new SettingsStore(dataDirectory), new GameFileReader(), Renderer, new ClipAnimator(), Sounds, CreateExchange());
+    ], new SettingsStore(dataDirectory), new GameFileReader(), Renderer, new ClipAnimator(), Sounds, CreateExchange(),
+        new ModelDesigner(new ClipAnimator(), PictureReader.Read));
 
     private static ModelExchange CreateExchange() => new(new ClipAnimator(), PictureReader.Read);
 }

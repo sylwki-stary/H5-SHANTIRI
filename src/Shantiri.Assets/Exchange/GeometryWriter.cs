@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using Shantiri.Assets.Content;
+using Shantiri.Core;
 
 namespace Shantiri.Assets.Exchange;
 
@@ -13,6 +14,13 @@ internal readonly record struct GameVertex(Vector3 Position, PackedVertex Packed
 internal sealed record GamePart(IReadOnlyList<GameVertex> Vertices, IReadOnlyList<int> Triangles)
 {
     public static GamePart Empty { get; } = new([], []);
+
+    /// <summary>Ta sama część tak, jak przeczyta ją gra.</summary>
+    /// <param name="move">Przesunięcie całej części.</param>
+    public MeshPart ToMeshPart(Vector3 move) => Vertices.Count > GeometryWriter.MaxVertices ? throw new InvalidDataException($"Część ma {Vertices.Count:N0} wierzchołków, a gra przyjmuje {GeometryWriter.MaxVertices:N0}.")
+        : new([.. Vertices.Select(vertex => new MeshVertex(vertex.Position + move, GeometryReader.UnpackDirection(vertex.Packed.Normal),
+            new Vector2(vertex.Packed.U1, vertex.Packed.V1) * GeometryReader.TextureScale, new Vector2(vertex.Packed.U2, vertex.Packed.V2) * GeometryReader.TextureScale, uint.MaxValue))],
+            [.. Triangles.Select(index => (ushort)index)], Vertices.All(vertex => vertex.Skin is null) ? [] : [.. Vertices.Select(vertex => new SkinWeights(vertex.Skin!.Value.Position, vertex.Skin.Value.Normal, vertex.Skin.Value.Bones))]);
 }
 
 /// <summary>Zapisuje siatki do pliku z bin/Geometries. Części, które się nie zmieniły, przepisuje bajt po bajcie.</summary>

@@ -1,0 +1,238 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Numerics;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using Microsoft.Win32;
+using Shantiri.Core;
+
+namespace Shantiri.GUI.Views;
+
+/// <summary>Składa modele jednostek z części na ich oryginalnym szkielecie. Stan jest w <see cref="ModelKitModel"/>.</summary>
+public partial class ModelKitView : UserControl, IResourceView, IStateView
+{
+    private const int SlotColors = 8;
+
+    private Window? _window;
+
+    public ModelKitView()
+    {
+        InitializeComponent();
+        DataContextChanged += (_, _) =>
+        {
+            var session = (CoreSession)DataContext;
+            PanelSizes.Restore(session, ("modelkit.slots", SlotColumn), ("modelkit.details", DetailColumn));
+            Designer.DataContext = new ModelKitModel(session, [.. Enumerable.Range(1, SlotColors).Select(number => FindColor($"PartColor{number}"))], FindColor("FrameBackground"));
+            Model.Player.IsVisible = IsVisible;
+        };
+        IsVisibleChanged += (_, _) =>
+        {
+            if (Designer.DataContext is ModelKitModel model)
+                model.Player.IsVisible = IsVisible;
+        };
+        Loaded += (_, _) =>
+        {
+            _window?.Activated -= FollowFile;
+            _window = Window.GetWindow(this);
+            _window!.Activated += FollowFile;
+        };
+        Unloaded += (_, _) => _window?.Activated -= FollowFile;
+    }
+
+    private ModelKitModel Model => (ModelKitModel)Designer.DataContext;
+
+    void IResourceView.Show(string path) => Model.Show(path);
+
+    /// <summary>Czyta plik z nową częścią otwartego zestawu.</summary>
+    public void Use(string path) => Model.Use(path);
+
+    void IStateView.Save()
+    {
+        Model.EndStroke();
+        PanelSizes.Save((CoreSession)DataContext, ("modelkit.slots", SlotColumn.ActualWidth), ("modelkit.details", DetailColumn.ActualWidth));
+    }
+
+    private Vector3 FindColor(string key)
+    {
+        var color = ((SolidColorBrush)FindResource(key)).Color;
+        return new Vector3(color.R, color.G, color.B) / 255;
+    }
+
+    // Zestaw
+
+    private void ShowStart(object sender, RoutedEventArgs e) => Model.ShowStart();
+
+    private void CloseStart(object sender, RoutedEventArgs e) => Model.CloseStart();
+
+    private void CreateKit(object sender, RoutedEventArgs e) => Model.Start.Create();
+
+    private void CreateOnEnter(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter)
+            return;
+        Model.Start.Create();
+        e.Handled = true;
+    }
+
+    private void CreateClickedKit(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton == MouseButton.Left && ItemsControl.ContainerFromElement(UnitItems, (DependencyObject)e.OriginalSource) is not null)
+            Model.Start.Create();
+    }
+
+    /// <summary>Przewija listę do pozycji, którą zaznaczył program.</summary>
+    private void ShowSelected(object sender, SelectionChangedEventArgs e)
+    {
+        if (UnitItems.SelectedItem is { } item)
+            UnitItems.ScrollIntoView(item);
+    }
+
+    private void RemoveKit(object sender, RoutedEventArgs e)
+    {
+        if (Model.SelectedKit is { } kit
+            && Ask($"Usunąć zestaw „{kit.Name}” razem z dodanymi do niego częściami i wariantami? Tego nie da się cofnąć. Wygląd zapisany już w modzie zostanie."))
+            Model.Remove();
+    }
+
+    private void RemovePart(object sender, RoutedEventArgs e)
+    {
+        if (Ask($"Usunąć z zestawu część „{Model.PartName}”? Zniknie też z zapisanych wariantów. Tego nie da się cofnąć."))
+            Model.RemovePart();
+    }
+
+    private bool Ask(string question) =>
+        MessageBox.Show(Window.GetWindow(this)!, question, ProductInfo.Name, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
+
+    // Składanie
+
+    private void Undo(object sender, RoutedEventArgs e) => Model.Undo();
+
+    private void Redo(object sender, RoutedEventArgs e) => Model.Redo();
+
+    private void Shuffle(object sender, RoutedEventArgs e) => Model.Shuffle();
+
+    private void ShowOriginal(object sender, RoutedEventArgs e) => Model.ShowOriginal();
+
+    private void ToggleClicked(object sender, MouseButtonEventArgs e)
+    {
+        if (ItemsControl.ContainerFromElement(TileItems, (DependencyObject)e.OriginalSource) is ListBoxItem { DataContext: PartTile tile })
+            Model.Toggle(tile);
+    }
+
+    private void ToggleWithKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key is not (Key.Space or Key.Enter) || e.OriginalSource is not ListBoxItem { DataContext: PartTile tile })
+            return;
+        Model.Toggle(tile);
+        e.Handled = true;
+    }
+
+    private void Save(object sender, RoutedEventArgs e) => Model.Save();
+
+    private void Restore(object sender, RoutedEventArgs e) => Model.Restore();
+
+    private void SaveVariant(object sender, RoutedEventArgs e) => Model.SaveVariant();
+
+    private void SaveVariantOnEnter(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter)
+            return;
+        Model.SaveVariant();
+        e.Handled = true;
+    }
+
+    private void ShowVariant(object sender, RoutedEventArgs e) => Model.ShowVariant((VariantRow)((FrameworkElement)sender).DataContext);
+
+    private void RemoveVariant(object sender, RoutedEventArgs e) => Model.RemoveVariant((VariantRow)((FrameworkElement)sender).DataContext);
+
+    // Podgląd
+
+    private void Pick(ModelContent model, int part, int triangle) => Model.Pick(model, part, triangle);
+
+    private void EndStroke() => Model.EndStroke();
+
+    private void ResetCamera(object sender, RoutedEventArgs e) => Viewport.ResetCamera();
+
+    private void TogglePlaying(object sender, RoutedEventArgs e) => Model.Player.TogglePlaying();
+
+    private void HoldTimeline(object sender, DragStartedEventArgs e) => Model.Player.IsHeld = true;
+
+    private void ReleaseTimeline(object sender, DragCompletedEventArgs e) => Model.Player.IsHeld = false;
+
+    // Przygotowanie części
+
+    private void AddSlot(object sender, RoutedEventArgs e) => Model.AddSlot();
+
+    private void RemoveSlot(object sender, RoutedEventArgs e) => Model.RemoveSlot();
+
+    private void ProposeCut(object sender, RoutedEventArgs e) => Model.ProposeCut();
+
+    private void GoToExport(object sender, RoutedEventArgs e) => Model.Page = KitPage.Export;
+
+    private async void Export(object sender, RoutedEventArgs e) => await Model.Export();
+
+    private void OpenExportFolder(object sender, RoutedEventArgs e)
+    {
+        if (Model.ExportPath is not { } path)
+            return;
+        try
+        {
+            using var process = Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
+        }
+        catch (Exception problem) when (problem is Win32Exception or IOException)
+        {
+            MessageBox.Show(_window!, $"Nie otwarto folderu. Plik jest tutaj: {path}", ProductInfo.Name, MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void ChooseFile(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Title = "Wskaż nową część", Filter = "Model z Blendera|*.glb" };
+        if (dialog.ShowDialog(_window) == true)
+            Use(dialog.FileName);
+    }
+
+    private void CheckDrop(object sender, DragEventArgs e)
+    {
+        e.Effects = Model.IsReady && e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void UseDropped(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetData(DataFormats.FileDrop) is string[] { Length: > 0 } files)
+            Use(files[0]);
+        e.Handled = true;
+    }
+
+    private void Add(object sender, RoutedEventArgs e) => Model.Add();
+
+    /// <summary>Po powrocie z Blendera widać już zmieniony plik.</summary>
+    private void FollowFile(object? sender, EventArgs e)
+    {
+        if (IsVisible)
+            Model.FollowFile();
+    }
+}
+
+/// <summary>Kolor tła z motywu, którego klucz podaje powiązanie.</summary>
+public static class ThemeColor
+{
+    public static readonly DependencyProperty KeyProperty = DependencyProperty.RegisterAttached("Key", typeof(string), typeof(ThemeColor), new(OnChanged));
+
+    public static string? GetKey(Border border) => (string?)border.GetValue(KeyProperty);
+
+    public static void SetKey(Border border, string? value) => border.SetValue(KeyProperty, value);
+
+    private static void OnChanged(DependencyObject sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (e.NewValue is string key)
+            ((Border)sender).SetResourceReference(Border.BackgroundProperty, key);
+        else
+            ((Border)sender).ClearValue(Border.BackgroundProperty);
+    }
+}

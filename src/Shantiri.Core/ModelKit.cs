@@ -1,0 +1,153 @@
+using System.Text.Json.Serialization;
+
+namespace Shantiri.Core;
+
+/// <summary>Miejsce na część, na przykład głowa.</summary>
+/// <param name="Id">Stały znacznik. Nazwę można zmienić.</param>
+/// <param name="IsWhole">Miejsce zajmuje całą osobną siatkę, na przykład broń, więc nie ma krawędzi cięcia.</param>
+public sealed record KitSlot(string Id, string Name, bool IsWhole = false);
+
+/// <summary>Własna część z edytora grafiki.</summary>
+/// <param name="Slot">Miejsce, w którym zastępuje część z gry, albo null, gdy to dodatek nakładany na model.</param>
+/// <param name="File">Nazwa pliku .glb w folderze zestawu.</param>
+public sealed record KitPart(string Id, string Name, string? Slot, string File, int Triangles)
+{
+    [JsonIgnore]
+    public bool IsAddition => Slot is null;
+}
+
+/// <summary>Wybrane części. Miejsce, którego tu nie ma, zajmuje część z gry.</summary>
+public sealed record KitLook
+{
+    /// <summary>Wybór, który zostawia miejsce puste.</summary>
+    public const string None = "";
+
+    /// <summary>Według miejsca: znacznik własnej części albo <see cref="None"/>.</summary>
+    public IReadOnlyDictionary<string, string> Choices { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>Znaczniki dodatków.</summary>
+    public IReadOnlyList<string> Additions { get; init; } = [];
+
+    [JsonIgnore]
+    public bool IsOriginal => Choices.Count == 0 && Additions.Count == 0;
+
+    /// <param name="part">Znacznik części, <see cref="None"/> albo null, gdy ma wrócić część z gry.</param>
+    public KitLook Choose(string slot, string? part)
+    {
+        var choices = Choices.Where(choice => choice.Key != slot).ToDictionary();
+        if (part is not null)
+            choices[slot] = part;
+        return this with { Choices = choices };
+    }
+
+    public KitLook Toggle(string addition) =>
+        this with { Additions = Additions.Contains(addition) ? [.. Additions.Where(id => id != addition)] : [.. Additions, addition] };
+
+    /// <summary>Wygląd bez części, której już nie ma w zestawie.</summary>
+    public KitLook Without(string part) => new()
+    {
+        Choices = Choices.Where(choice => choice.Value != part).ToDictionary(),
+        Additions = [.. Additions.Where(id => id != part)],
+    };
+
+    public bool IsSame(KitLook other) => Choices.Count == other.Choices.Count && Choices.All(choice => other.Choices.GetValueOrDefault(choice.Key) == choice.Value)
+        && Additions.ToHashSet().SetEquals(other.Additions);
+}
+
+/// <summary>Zapisany wygląd jednostki.</summary>
+public sealed record KitVariant(string Name, KitLook Look);
+
+/// <summary>
+/// Zestaw części jednej jednostki: przepis na pocięcie jej modelu, własne części i zapisane wyglądy. Siatki z gry tu nie ma,
+/// bo program czyta ją za każdym razem z gry.
+/// </summary>
+/// <param name="Model">Ścieżka modelu w grze.</param>
+public sealed record ModelKit(string Name, string Model)
+{
+    /// <summary>Nazwa folderu zestawu.</summary>
+    public string Folder { get; init; } = "";
+
+    /// <summary>Skrót kształtu siatki, dla której powstało cięcie. Po nim widać, że mod podmienił model.</summary>
+    public string Shape { get; init; } = "";
+    public IReadOnlyList<KitSlot> Slots { get; init; } = [];
+
+    /// <summary>Dla każdego trójkąta modelu numer miejsca na liście <see cref="Slots"/>.</summary>
+    public byte[] Cut { get; init; } = [];
+    public IReadOnlyList<KitPart> Parts { get; init; } = [];
+    public IReadOnlyList<KitVariant> Variants { get; init; } = [];
+
+    /// <summary>Wygląd, nad którym trwa praca.</summary>
+    public KitLook Look { get; init; } = new();
+
+    /// <summary>Własna część pasuje tylko do linii, dla których powstała, więc przy niej linie się nie zmieniają.</summary>
+    [JsonIgnore]
+    public bool IsCutLocked => Parts.Any(part => Slots.Any(slot => slot.Id == part.Slot && !slot.IsWhole));
+
+    /// <summary>Ile różnych wyglądów da się złożyć, bez licznia pustych miejsc.</summary>
+    [JsonIgnore]
+    public double Combinations => Slots.Aggregate(Math.Pow(2, Parts.Count(part => part.IsAddition)), (count, slot) => count * (1 + Parts.Count(part => part.Slot == slot.Id)));
+
+    public KitPart? FindPart(string? id) => Parts.FirstOrDefault(part => part.Id == id);
+
+    /// <summary>Ile trójkątów modelu z gry jest w tym miejscu.</summary>
+    public int CountTriangles(string slot)
+    {
+        var number = Slots.ToList().FindIndex(known => known.Id == slot);
+        return Cut.Count(value => value == number);
+    }
+
+    public ModelKit WithoutPart(string id) => this with
+    {
+        Parts = [.. Parts.Where(part => part.Id != id)],
+        Look = Look.Without(id),
+        Variants = [.. Variants.Select(variant => variant with { Look = variant.Look.Without(id) })],
+    };
+
+    /// <summary>Zapisuje wygląd pod nazwą. Istniejący wariant o tej nazwie zastępuje.</summary>
+    public ModelKit WithVariant(string name)
+    {
+        var variant = new KitVariant(name.Trim(), Look);
+        var index = Variants.ToList().FindIndex(known => known.Name.Equals(variant.Name, StringComparison.CurrentCultureIgnoreCase));
+        return this with { Variants = index < 0 ? [.. Variants, variant] : [.. Variants.Select((known, i) => i == index ? variant : known)] };
+    }
+
+    /// <summary>Dokłada puste miejsce. Trójkąty dostaje od pędzla.</summary>
+    public ModelKit WithSlot(string name, out string id)
+    {
+        var number = 1;
+        while (Slots.Any(slot => slot.Id == $"slot-{number}"))
+            number++;
+        id = $"slot-{number}";
+        return this with { Slots = [.. Slots, new(id, name.Trim())] };
+    }
+
+    /// <summary>Usuwa miejsce, w którym nie ma już trójkątów.</summary>
+    public ModelKit WithoutSlot(string id)
+    {
+        var number = Slots.ToList().FindIndex(slot => slot.Id == id);
+        return number < 0 || Cut.Contains((byte)number) ? this
+            : this with { Slots = [.. Slots.Where(slot => slot.Id != id)], Cut = [.. Cut.Select(slot => slot > number ? (byte)(slot - 1) : slot)] };
+    }
+
+    /// <summary>Losowy wygląd z części zestawu.</summary>
+    public KitLook Shuffle(Random random)
+    {
+        var look = new KitLook();
+        foreach (var slot in Slots)
+        {
+            string?[] parts = [null, .. Parts.Where(part => part.Slot == slot.Id).Select(part => part.Id)];
+            look = look.Choose(slot.Id, parts[random.Next(parts.Length)]);
+        }
+        return look with { Additions = [.. Parts.Where(part => part.IsAddition && random.Next(2) == 0).Select(part => part.Id)] };
+    }
+
+    /// <summary>Nazwa, której nie ma jeszcze żadna część.</summary>
+    public string FindFreeName(string name)
+    {
+        name = name.Trim() is { Length: > 0 } given ? given : "Część";
+        var free = name;
+        for (var number = 2; Parts.Any(part => part.Name.Equals(free, StringComparison.CurrentCultureIgnoreCase)); number++)
+            free = $"{name} {number}";
+        return free;
+    }
+}

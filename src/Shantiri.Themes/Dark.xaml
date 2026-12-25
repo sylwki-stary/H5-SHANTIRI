@@ -25,6 +25,15 @@
   <SolidColorBrush x:Key="TileBlocked" Color="#D9705F" />
   <SolidColorBrush x:Key="TileEntry" Color="#6CBF7F" />
   <SolidColorBrush x:Key="TileHole" Color="#7A7F88" />
+  <!-- Miejsca na części modelu. Sąsiednie mają się wyraźnie różnić także na cieniowanym modelu. -->
+  <SolidColorBrush x:Key="PartColor1" Color="#E0705E" />
+  <SolidColorBrush x:Key="PartColor2" Color="#6FA3D4" />
+  <SolidColorBrush x:Key="PartColor3" Color="#6CBF7F" />
+  <SolidColorBrush x:Key="PartColor4" Color="#E8BC6E" />
+  <SolidColorBrush x:Key="PartColor5" Color="#B58AD9" />
+  <SolidColorBrush x:Key="PartColor6" Color="#5FC4C0" />
+  <SolidColorBrush x:Key="PartColor7" Color="#DB8AB4" />
+  <SolidColorBrush x:Key="PartColor8" Color="#A9A27A" />
 
   <!-- Kolor systemowy, którego WPF używa w rogu między paskami przewijania. -->
   <SolidColorBrush x:Key="{x:Static SystemColors.ControlBrushKey}" Color="#1E1F22" />
