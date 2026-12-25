@@ -183,7 +183,8 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
     /// <summary>Kamera zostaje, dopóki to ten sam zestaw.</summary>
     public string? Subject => _kit?.Folder;
     public ModelContent? Model => _view?.Model;
-    public ModelPose? Pose => Player.Pose;
+    /// <summary>Rozsunięte części stoją, bo kości ruszałyby nimi tak, jakby leżały na swoim miejscu, i rozciągały je.</summary>
+    public ModelPose? Pose => Spread > 0 ? null : Player.Pose;
     public string Title => !IsReady ? "" : Page switch
     {
         KitPage.Compose => _kit!.Variants.FirstOrDefault(variant => variant.Look.IsSame(_kit.Look))?.Name is { } name ? $"{_kit.Name}: {name}"
@@ -201,6 +202,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
             field = value;
             ShowView();
             PropertyChanged?.Invoke(this, new(nameof(Spread)));
+            PropertyChanged?.Invoke(this, new(nameof(Pose)));
             PropertyChanged?.Invoke(this, new(nameof(PlaceTarget)));
             PropertyChanged?.Invoke(this, new(nameof(MouseHint)));
         }
@@ -209,7 +211,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
     public bool IsPainting => IsReady && IsCut && Slot is { IsWhole: false } && !_kit!.IsCutLocked;
     /// <summary>Przeciąganie lewym przyciskiem maluje, zamiast obracać widok.</summary>
     public bool IsBrushing => IsPainting || IsMarking && Reach == PieceReach.Brush;
-    public string MouseHint => IsMarking ? MarkHint : IsPickingBone ? "Kliknij kość albo miejsce na ciele, z którym ma się ruszać część. Przeciąganie nadal obraca widok." : PlaceTarget is not null ? "Ciągnij kolorowe uchwyty przy części. Poza nimi mysz działa jak zawsze: lewy przycisk obraca widok, prawy przesuwa, kółko zbliża." : IsPainting ? "Lewy przycisk maluje, prawy obraca, środkowy przesuwa, kółko zbliża." : BonePoints is not null ? "Kliknij kość, żeby coś do niej podpiąć. Romb to wolny zaczep, a zielone kości ruszają zaznaczoną częścią." : "Kliknij część na modelu, żeby ją wybrać.";
+    public string MouseHint => IsMarking ? MarkHint : IsPickingBone ? "Kliknij kość albo miejsce na ciele, z którym ma się ruszać część. Przeciąganie nadal obraca widok." : PlaceTarget is not null ? "Ciągnij kolorowe uchwyty przy części. Poza nimi mysz działa jak zawsze: lewy przycisk obraca widok, prawy przesuwa, kółko zbliża." : IsPainting ? "Lewy przycisk maluje, prawy obraca, środkowy przesuwa, kółko zbliża." : BonePoints is not null ? "Kliknij kość, żeby coś do niej podpiąć. Romb to wolny zaczep, a zielone kości ruszają zaznaczoną częścią." : Spread > 0 ? "Kliknij część na modelu, żeby ją wybrać. Rozsunięte części stoją bez ruchu." : "Kliknij część na modelu, żeby ją wybrać.";
 
     // Miejsca i części
 

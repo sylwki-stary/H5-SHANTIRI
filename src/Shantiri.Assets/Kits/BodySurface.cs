@@ -28,6 +28,14 @@ internal sealed class BodySurface
 
     public Vector3 GetCorner(int corner) => _corners[corner].Position;
 
+    /// <summary>Odległość od powierzchni, zawsze dodatnia. Bez trójkątów to największa liczba.</summary>
+    public float GetDistance(Vector3 place)
+    {
+        var (triangle, share) = FindNearest(place);
+        return triangle < 0 ? float.MaxValue
+            : Vector3.Distance(GetCorner(triangle * 3) * share.X + GetCorner(triangle * 3 + 1) * share.Y + GetCorner(triangle * 3 + 2) * share.Z, place);
+    }
+
     /// <summary>Trójkąt najbliższego miejsca i udziały jego wierzchołków.</summary>
     public (int Triangle, Vector3 Share) FindNearest(Vector3 place)
     {
