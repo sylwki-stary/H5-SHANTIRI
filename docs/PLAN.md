@@ -44,6 +44,16 @@ Kolejność ustalił właściciel 23 grudnia 2026. Każdy etap zaczyna się na j
 | 13j. Projekt prosto z zasobów | plik zaznaczony w Zasobach trafia do wybranego projektu albo zaczyna nowy | nowy projekt otwiera się z wybranym modelem |
 | 13k. Modele z moda w projektancie modeli | zestaw zaczyna od nowego modelu jednostki z moda albo od oryginału, a części nowych modeli można brać do innych zestawów | zestaw od wersji z moda wygląda tak samo po usunięciu moda |
 
+## Na później
+
+Etapy odłożone przez właściciela. Żaden nie zaczyna się bez jego polecenia.
+
+| Etap | Co powstaje | Kiedy gotowe |
+|---|---|---|
+| Podział wszystkich jednostek | sprawdzenie, które tnie na części wszystkie jednostki z gry właściciela i wypisuje podejrzane podziały, na przykład nieznane nazwy kości albo jednostki bez głowy, a potem poprawki reguł w `CutPlanner`, także dla nietypowej budowy: smoków, ogarów i jeźdźców | raport z pełnej gry nie ma podejrzanych podziałów, a wyjątki są opisane |
+
+## Historia ustaleń
+
 24 grudnia 2026 właściciel zlecił dostosowanie GUI do wygodnego moddingu, zaczynając od największych bolączek (etap 10a).
 
 24 grudnia 2026 właściciel przesunął etapy 6a i 6b przed 5b.
