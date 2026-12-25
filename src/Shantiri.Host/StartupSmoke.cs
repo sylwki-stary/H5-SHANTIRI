@@ -174,7 +174,22 @@ internal static class StartupSmoke
             viewport = Find<ModelViewport>(window).FirstOrDefault();
         }
         if (viewport is not { HasImage: true })
+        {
             errors.WriteLine($"Podgląd 3D nie pokazał modelu. {viewport?.Problem}");
+            return;
+        }
+        // Pasek podglądu: każda powierzchnia, siatka na modelu i powrót do tekstur.
+        var bar = Find<PreviewBar>(window).First();
+        foreach (var name in new[] { "PlainChoice", "EdgesToggle", "WiresChoice", "EdgesToggle", "TexturedChoice" })
+        {
+            var button = Find<ToggleButton>(bar).First(button => button.Name == name);
+            button.IsChecked = button is RadioButton || button.IsChecked != true;
+            await Task.Delay(250);
+            if (viewport is not { HasImage: true, Problem: "" })
+                errors.WriteLine($"Podgląd 3D nie działa po użyciu {name}. {viewport.Problem}");
+        }
+        if (viewport.Options is not { Surface: SurfaceView.Textured, ShowsEdges: false })
+            errors.WriteLine("Pasek podglądu nie wrócił do tekstur.");
     }
 
     private static async Task CheckAnimation(MainWindow window, StringWriter errors)

@@ -304,9 +304,10 @@
               <Border Background="{DynamicResource FrameBackground}" MinHeight="120">
                 <Grid>
                   <views:ModelViewport x:Name="Viewport" Subject="{Binding Subject}" Reach="{Binding GroundReach, Mode=OneWay}" Model="{Binding Model}" Pose="{Binding Pose}" Light="{Binding Lighting.Light}"
-                                       SharpTextures="{Binding SharpTextures, Mode=OneWay}" Renderer="{Binding Renderer}" Background="{DynamicResource FrameBackground}"
+                                       Options="{Binding Preview, Mode=OneWay}" SharpTextures="{Binding SharpTextures, Mode=OneWay}" Renderer="{Binding Renderer}" Background="{DynamicResource FrameBackground}"
                                        Visibility="{Binding HasModel, Converter={StaticResource ShowWhen}}" AutomationProperties.Name="Składany obiekt"
                                        FocusVisualStyle="{DynamicResource FocusFrameInside}" />
+                  <views:PreviewBar Viewport="{Binding ElementName=Viewport}" />
                   <TextBlock Text="{Binding LookText}" Style="{StaticResource OptionalText}" Margin="12" />
                   <TextBlock Text="{Binding Problem, ElementName=Viewport}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="12" />
                 </Grid>

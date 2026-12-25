@@ -152,10 +152,11 @@
             </ScrollViewer>
             <Grid>
               <views:ModelViewport x:Name="Viewport" Subject="{Binding Subject, Mode=OneWay}" Model="{Binding Model}" Pose="{Binding Player.Pose}" Light="{Binding Lighting.Light}" Renderer="{Binding Renderer}"
-                                   SharpTextures="{Binding SharpTextures, Mode=OneWay}" ShowsOutlines="{Binding ShowsOutlines, Mode=OneWay}" IsGhostTurn="{Binding IsGhostTurn, Mode=OneWay}"
+                                   Options="{Binding Preview, Mode=OneWay}" SharpTextures="{Binding SharpTextures, Mode=OneWay}" ShowsOutlines="{Binding ShowsOutlines, Mode=OneWay}" IsGhostTurn="{Binding IsGhostTurn, Mode=OneWay}"
                                    Chosen="{Binding Chosen.Source, Mode=OneWay}" ChosenMesh="{Binding ChosenMesh, Mode=OneWay}"
                                    Background="{DynamicResource FrameBackground}" AutomationProperties.Name="Model"
                                    FocusVisualStyle="{DynamicResource FocusFrameInside}" />
+              <views:PreviewBar Viewport="{Binding ElementName=Viewport}" />
               <TextBlock Text="{Binding Problem, ElementName=Viewport}" Style="{StaticResource OptionalText}"
                          Foreground="{DynamicResource WarningText}" />
               <!-- Leży na podglądzie, więc obraz nie zmienia wielkości przy każdym wskazaniu i widać go także w dużym podglądzie. -->

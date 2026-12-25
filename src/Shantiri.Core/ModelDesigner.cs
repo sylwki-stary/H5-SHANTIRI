@@ -41,7 +41,7 @@ public interface IModelWorkshop
     IReadOnlyList<string> Bones { get; }
 
     /// <summary>Te same kości z miejscami w pozie z siatki.</summary>
-    IReadOnlyList<KitBone> Skeleton { get; }
+    IReadOnlyList<ModelBone> Skeleton { get; }
 
     /// <summary>Kości, które ruszają wskazanymi częściami.</summary>
     IReadOnlySet<string> FindBones(KitView view, Func<KitPiece, bool> isChosen);
@@ -125,11 +125,6 @@ public interface IModelWorkshop
     ModelImport Compose(ModelKit kit, KitLook look);
 }
 
-/// <summary>Kość jednostki.</summary>
-/// <param name="Parent">Numer kości nadrzędnej albo -1.</param>
-/// <param name="Place">Początek kości w pozie z siatki.</param>
-/// <param name="IsFree">Siatka z gry jej nie używa, więc jest tylko zaczepem, na przykład dla smugi broni.</param>
-public sealed record KitBone(string Name, int Parent, Vector3 Place, bool IsFree);
 
 /// <param name="Pieces">Skąd jest każda część modelu, w tej samej kolejności co <see cref="ModelContent.Parts"/>.</param>
 public sealed record KitView(ModelContent Model, IReadOnlyList<KitPiece> Pieces)

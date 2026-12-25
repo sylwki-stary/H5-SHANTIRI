@@ -94,16 +94,7 @@ internal sealed class ModelWorkshop : IModelWorkshop
     /// <summary>Kość ma w części co najmniej taki udział. Mniejszy to ślad po wygładzaniu wag.</summary>
     private const float SmallestPull = 0.02f;
 
-    public IReadOnlyList<KitBone> Skeleton
-    {
-        get
-        {
-            if (field is not null || _source.Skeleton is not { } skeleton)
-                return field ?? [];
-            var used = _source.Parts.SelectMany(part => part.Content.Skin).SelectMany(ModelExporter.ReadInfluences).Select(influence => influence.Joint).ToHashSet();
-            return field = [.. skeleton.Bones.Select((bone, number) => new KitBone(bone.Name, bone.Parent, ExchangeAxes.Invert(bone.InverseBind).Translation, !used.Contains(number)))];
-        }
-    }
+    public IReadOnlyList<ModelBone> Skeleton => field ??= _source.Skeleton is { } skeleton ? ModelBones.Find(skeleton, _source.Parts.Select(part => part.Content)) : [];
 
     public IReadOnlySet<string> FindBones(KitView view, Func<KitPiece, bool> isChosen) =>
         NameBones(view.Pieces.Index().Where(piece => isChosen(piece.Item)).SelectMany(piece => view.Model.Parts[piece.Index].Mesh.Skin).SelectMany(ModelExporter.ReadInfluences)).ToHashSet();

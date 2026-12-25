@@ -512,6 +512,57 @@ public sealed class ModelRendererTests
         }
     }
 
+    [Fact]
+    public void Picture_can_lose_its_textures_or_show_only_the_edges()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Direct3D 9 jest tylko w Windows.");
+        // Kwadrat z dwóch trójkątów: krawędź między nimi biegnie przez środek, a tekstura jest niebieska.
+        var texture = new ModelTexture([new(1, 1, [200, 0, 0, 255])], false, false);
+        var hole = new ModelTexture([new(1, 1, [200, 0, 0, 0])], false, false);
+        var light = SceneLight.Default with { Light = new(0.125f), Pitch = 90, Yaw = 90 };
+        using var renderer = new ModelRenderer();
+
+        var (middle, side) = Draw(new() { Texture = texture }, SurfaceView.Plain);
+        Assert.Equal(middle, side);
+        Assert.Equal((side.Blue, side.Blue), (side.Green, side.Red));
+        Assert.InRange(side.Blue, 60, 80); // Połowa odcienia bez tekstury, bo tyle jest światła.
+        // Dziury zostają, a materiał bez tekstury, świecący dodatek i znak programu się nie zmieniają.
+        Assert.Equal((51, 51, 51), Draw(new() { Texture = hole, Alpha = MaterialAlpha.Test }, SurfaceView.Plain).Side);
+        foreach (var same in new ModelMaterial[] { new() { Color = new(0, 1, 0) }, new() { Texture = texture, Alpha = MaterialAlpha.Transparent, IsAdditive = true }, new() { Texture = texture, IsMark = true } })
+            Assert.Equal(Draw(same, SurfaceView.Textured), Draw(same, SurfaceView.Plain));
+        // Gotowe światło sceny działa też bez tekstury.
+        var white = new ModelTexture([new(1, 1, [255, 255, 255, 255])], false, false);
+        Assert.True(Draw(new() { Texture = texture }, SurfaceView.Plain, lightmap: white).Side.Red > side.Red);
+
+        // Krawędzie na powierzchni zmieniają środek, a reszta zostaje taka sama.
+        var plain = Draw(new() { Texture = texture }, SurfaceView.Textured);
+        var edged = Draw(new() { Texture = texture }, SurfaceView.Textured, edges: true);
+        Assert.Equal(plain.Side, edged.Side);
+        Assert.True(edged.Middle.Red > plain.Middle.Red + 40, $"bez krawędzi: {plain.Middle}, z nimi: {edged.Middle}");
+
+        // Sama siatka: między krawędziami widać tło, także w scenie z mgłą.
+        foreach (var isScene in new[] { false, true })
+        {
+            var wires = Draw(new() { Texture = texture }, SurfaceView.Wires, isScene: isScene);
+            Assert.Equal((51, 51, 51), wires.Side);
+            Assert.True(wires.Middle.Red > 80, $"krawędź: {wires.Middle}");
+        }
+        // Następny zwykły obraz nie ma po siatce żadnego śladu.
+        Assert.Equal(plain, Draw(new() { Texture = texture }, SurfaceView.Textured));
+
+        ((int Blue, int Green, int Red) Middle, (int Blue, int Green, int Red) Side) Draw(ModelMaterial material, SurfaceView surface, bool edges = false, ModelTexture? lightmap = null, bool isScene = false)
+        {
+            MeshVertex[] corners = [.. new Vector2[] { new(-1, -1), new(1, -1), new(1, 1), new(-1, 1) }.Select(corner => new MeshVertex(new(corner.X, 0, corner.Y), -Vector3.UnitY, default, default, uint.MaxValue))];
+            var wall = new ModelContent("wall", [new(new(corners, [0, 1, 2, 0, 2, 3], []), material) { Lightmap = lightmap }], new(-1, 0, -1), new(1, 0, 1), []);
+            if (isScene)
+                wall = wall with { Parts = [], Scene = new([], [], Camera, null) { Props = [new(wall, Matrix4x4.Identity)] } };
+            var image = renderer.Draw(wall, new(light with { Fog = isScene ? new(Vector3.UnitX, 1, 2, 0, 1) : null }, Camera, 128, 128, new(0.2f)) { Surface = surface, ShowsEdges = edges });
+            return (Read(64, 64), Read(70, 50));
+
+            (int, int, int) Read(int x, int y) => (image.Pixels[(y * 128 + x) * 4], image.Pixels[(y * 128 + x) * 4 + 1], image.Pixels[(y * 128 + x) * 4 + 2]);
+        }
+    }
+
     // Rysowanie wymaga Windows. Poza nim test jest pominięty, a nie zaliczony.
     [Fact]
     public void Picture_shows_light_texture_and_background()

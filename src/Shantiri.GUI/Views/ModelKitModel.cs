@@ -78,6 +78,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
             _pictures.Clear();
             ShowRows();
         };
+        Preview.PropertyChanged += (_, _) => ShowBones();
         Start.Created += Create;
         Borrow = new(session, _pictures);
         _kits = [.. session.Kits.Load(out var problems)];
@@ -98,6 +99,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
     public AnimationPlayer Player { get; }
     public SceneLighting Lighting { get; } = new();
     public IModelRenderer? Renderer => _session.Renderer;
+    public PreviewOptions Preview => _session.Preview;
     public bool SharpTextures => _session.SharpTextures;
 
     // Zestaw
@@ -965,7 +967,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
             if (opening != _opening)
                 return;
             (_workshop, _animations) = (workshop, animations);
-            Bones = [.. workshop.Bones.Select((bone, number) => new MotionBone(bone, DescribeBone(workshop, number)))];
+            Bones = [.. workshop.Bones.Select((bone, number) => new MotionBone(bone, ModelBones.Describe(workshop.Skeleton, number)))];
         }
         catch (Exception e) when (IsDiskProblem(e))
         {

@@ -10,29 +10,22 @@ internal sealed partial class ModelKitModel
     private (IModelWorkshop? Workshop, KitView? View, string? Part) _pointed;
     private IReadOnlyList<BonePoint>? _points;
 
-    /// <summary>Widać szkielet. Wskazywanie kości dla dodatku pokazuje go samo.</summary>
-    public bool ShowsBones
+    /// <summary>Szkielet na pasku podglądu włączono albo wyłączono. Bez niego nie ma zaznaczonej kości.</summary>
+    private void ShowBones()
     {
-        get;
-        set
-        {
-            if (value == field)
-                return;
-            field = value;
-            if (!value)
-                _bone = null;
-            Refresh();
-        }
+        if (!Preview.ShowsBones)
+            _bone = null;
+        Refresh();
     }
 
-    /// <summary>Model bez szkieletu, na przykład kamień, nie ma czego pokazać.</summary>
-    public bool CanShowBones => IsReady && IsCompose && Bones.Count > 0;
+    /// <summary>Kości można zaznaczać i podpinać do nich dodatki. Przy przygotowaniu zestawu podgląd pokazuje sam szkielet.</summary>
+    private bool CanUseBones => IsReady && IsCompose && Bones.Count > 0;
 
     public IReadOnlyList<BonePoint>? BonePoints
     {
         get
         {
-            if (!CanShowBones || !ShowsBones && !IsPickingBone || _workshop is not { } workshop)
+            if (!CanUseBones || !Preview.ShowsBones && !IsPickingBone || _workshop is not { } workshop)
                 return null;
             var key = (workshop, _view, ShownPart?.Id ?? _slot);
             if (_points is null || _pointed != key)
@@ -76,17 +69,6 @@ internal sealed partial class ModelKitModel
     public bool CanBring => HasBone && HasAddition;
     public string AttachText => !HasBone ? "" : !HasAddition ? "Zaznacz dodatek na modelu albo na liście, żeby go tu podpiąć. Część główna rusza się zawsze z kośćmi ciała."
         : IsAttached ? $"Dodatek „{ShownPart!.Name}” jest już podpięty do tej kości." : $"Zaznaczony dodatek: „{ShownPart!.Name}”.";
-
-    /// <summary>Kość o nazwie, która nic nie mówi, na przykład r1, dostaje nazwę najbliższej znanej, za którą idzie.</summary>
-    private static string DescribeBone(IModelWorkshop workshop, int number)
-    {
-        var bone = workshop.Skeleton[number];
-        var name = BoneNames.Describe(bone.Name, workshop.Bones);
-        for (var parent = bone.Parent; name == bone.Name && parent >= 0; parent = workshop.Skeleton[parent].Parent)
-            if (BoneNames.Describe(workshop.Bones[parent], workshop.Bones) is var known && known != workshop.Bones[parent])
-                return $"{name}, idzie za: {known}";
-        return name;
-    }
 
     /// <summary>Kliknięto kość na podglądzie.</summary>
     public void PickBone(int number)

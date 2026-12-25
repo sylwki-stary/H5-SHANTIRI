@@ -74,6 +74,7 @@ internal static unsafe partial class Direct3D9
     public enum RenderState
     {
         DepthTest = 7,
+        Fill = 8,
         DepthWrite = 14,
         AlphaTest = 15,
         SourceBlend = 19,

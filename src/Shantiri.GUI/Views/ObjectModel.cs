@@ -452,6 +452,8 @@ internal sealed class ObjectModel : INotifyPropertyChanged
         }
     }
 
+    public PreviewOptions Preview => _session.Preview;
+
     public bool SharpTextures
     {
         get => _session.SharpTextures;

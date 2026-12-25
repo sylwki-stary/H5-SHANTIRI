@@ -283,8 +283,6 @@
 
         <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
           <Button DockPanel.Dock="Right" Content="Pokaż cały model" Click="ResetCamera" Margin="16,0,0,0" />
-          <ToggleButton DockPanel.Dock="Right" x:Name="BonesToggle" Content="Szkielet" IsChecked="{Binding ShowsBones}" MinHeight="30" Margin="16,0,-8,0" Visibility="{Binding CanShowBones, Converter={StaticResource ShowWhen}}"
-                        ToolTip="Pokazuje na modelu kości. Kliknij jedną, żeby podpiąć do niej dodatek." />
           <TextBlock Text="Rozsuń części" Style="{DynamicResource Secondary}" VerticalAlignment="Center" Margin="0,0,8,0" />
           <Slider x:Name="SpreadSlider" Maximum="1" Value="{Binding Spread}" SmallChange="0.05" LargeChange="0.2" IsMoveToPointEnabled="True" MaxWidth="260" HorizontalAlignment="Stretch"
                   VerticalAlignment="Center" AutomationProperties.Name="Rozsuń części" />
@@ -302,10 +300,11 @@
         <Border Background="{DynamicResource FrameBackground}" MinHeight="120">
           <Grid>
             <views:ModelViewport x:Name="Viewport" Subject="{Binding Subject}" Model="{Binding Model}" Pose="{Binding Pose}" IsPainting="{Binding IsPainting, Mode=OneWay}"
-                                 Light="{Binding Lighting.Light}" SharpTextures="{Binding SharpTextures, Mode=OneWay}"
+                                 Light="{Binding Lighting.Light}" Options="{Binding Preview, Mode=OneWay}" SharpTextures="{Binding SharpTextures, Mode=OneWay}"
                                  Renderer="{Binding Renderer}" Background="{DynamicResource FrameBackground}" PartPicked="Pick" Painted="EndStroke"
                                  Placed="{Binding PlaceTarget}" PlaceDragged="DragPart" Bones="{Binding BonePoints, Mode=OneWay}" ChosenBone="{Binding ChosenBone, Mode=OneWay}" BonePicked="PickBone"
                                  AutomationProperties.Name="Składany model" FocusVisualStyle="{DynamicResource FocusFrameInside}" />
+            <views:PreviewBar Viewport="{Binding ElementName=Viewport}" />
             <TextBlock Text="{Binding Problem}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="12" />
             <TextBlock Text="{Binding Problem, ElementName=Viewport}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="12" />
           </Grid>
