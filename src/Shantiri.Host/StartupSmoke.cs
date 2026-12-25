@@ -376,10 +376,11 @@ internal static class StartupSmoke
     private static async Task CheckModelKit(MainWindow window, CoreSession session, string path, StringWriter errors)
     {
         window.Shell.Show(ViewIds.ModelKit, TestUnit);
-        await Task.Delay(1000);
+        await Task.Delay(100);
         var view = Find<ModelKitView>(window).Single();
+        await WaitFor(() => IsEnabled("CreateKitButton"));
         Click("CreateKitButton");
-        await Task.Delay(1500);
+        await WaitFor(() => Find<ModelViewport>(view).First() is { HasImage: true });
         if (session.Kits.Load(out _) is not [{ Slots.Count: 1 } kit] || Find<ModelViewport>(view).First() is not { HasImage: true })
         {
             errors.WriteLine("Projektant modeli nie utworzył zestawu z jednostki.");
@@ -388,21 +389,24 @@ internal static class StartupSmoke
         var library = session.Library!;
         await Task.Run(() => session.ModelDesigner!.Open(library, kit, session.Kits.GetFolder(kit)).Export(kit, kit.Slots[0].Id, path));
         view.Use(path);
-        await Task.Delay(1000);
         var places = Find<ComboBox>(view).First(box => box.Name == "ImportSlotBox");
+        await WaitFor(() => IsEnabled("AddButton"));
         if (places is not { SelectedIndex: 0, Items.Count: 2 })
             errors.WriteLine("Projektant modeli nie rozpoznał miejsca części z pliku.");
         places.SelectedIndex = 1; // Ta sama część jako dodatek leży na modelu i zmienia jego siatkę.
-        await Task.Delay(1000);
+        await Task.Delay(100);
+        await WaitFor(() => IsEnabled("AddButton"));
         Click("AddButton");
-        await Task.Delay(500);
+        await Task.Delay(100);
         Find<TextBox>(view).First(box => box.Name == "VariantBox").Text = "Próba";
         Click("VariantButton");
-        await Task.Delay(500);
+        await Task.Delay(100);
         if (session.Kits.Load(out _) is not [{ Parts.Count: 1, Variants: [{ Look.Additions.Count: 1 }] }])
             errors.WriteLine("Projektant modeli nie zapamiętał części albo wariantu.");
+        await WaitFor(() => IsEnabled("SaveButton"));
         Click("SaveButton");
         await WaitForMods(1);
+        await WaitFor(() => IsEnabled("RestoreButton"));
         Click("RestoreButton");
         await WaitForMods(0);
 
@@ -415,19 +419,21 @@ internal static class StartupSmoke
                 errors.WriteLine($"Projektant modeli ma nieczynny przycisk {name}.");
         }
 
+        bool IsEnabled(string name) => Find<Button>(view).First(button => button.Name == name).IsEnabled;
+
         async Task WaitForMods(int count)
         {
             var file = library.GetFile(TestObject)!;
-            for (var i = 0; i < 20; i++)
-            {
-                await Task.Delay(250);
-                await session.LibraryLoading;
-                if (session.Exchange!.FindSaved(session.Library!, file).Count == count)
-                    break;
-            }
-            await Task.Delay(500);
-            if (session.Exchange!.FindSaved(session.Library!, file).Count != count)
+            if (!await WaitFor(() => session.Exchange!.FindSaved(session.Library!, file).Count == count))
                 errors.WriteLine(count > 0 ? "Projektant modeli nie zapisał moda." : "Projektant modeli nie przywrócił oryginału.");
+            await session.LibraryLoading;
+        }
+
+        static async Task<bool> WaitFor(Func<bool> isDone)
+        {
+            for (var i = 0; i < 50 && !isDone(); i++)
+                await Task.Delay(100);
+            return isDone();
         }
     }
 

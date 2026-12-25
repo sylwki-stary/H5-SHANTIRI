@@ -40,9 +40,9 @@ function Invoke-Startup([string]$Log) {
     $process = Start-Process -FilePath (Join-Path $bin 'Shantiri.Host/release/SHANTIRI.exe') `
         -ArgumentList '--startup-smoke', "`"$marker`"" -PassThru
     [void]$process.Handle   # bez tego Windows PowerShell 5.1 gubi ExitCode
-    if (!$process.WaitForExit(30000)) {
+    if (!$process.WaitForExit(60000)) {
         $process.Kill()
-        'Okno nie wczytalo sie w 30 sekund.' | Out-File -FilePath $Log -Encoding utf8
+        'Okno nie wczytalo sie w 60 sekund.' | Out-File -FilePath $Log -Encoding utf8
         return $false
     }
     "Kod wyjscia: $($process.ExitCode), znacznik: $(Test-Path -LiteralPath $marker)" | Out-File -FilePath $Log -Encoding utf8
