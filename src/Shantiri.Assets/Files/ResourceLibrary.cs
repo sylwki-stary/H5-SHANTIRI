@@ -225,6 +225,15 @@ internal sealed class ResourceLibrary : IResourceLibrary
                 .Select(source => source.Name).Distinct()]);
     }
 
+    public MapObjectFiles CreateMapObject(MapObjectDesign design) => new MapObjectWriter(this, design).Write();
+
+    public MapObjectFiles SaveMapObject(string path, MapObjectDesign design)
+    {
+        var result = CreateMapObject(design);
+        ModArchive.Save(path, result.Files, this);
+        return result with { NeededMods = [.. result.NeededMods.Where(name => !name.Equals(Path.GetFileName(path), StringComparison.OrdinalIgnoreCase))] };
+    }
+
     public void SaveCopy(ResourceFile file, ResourceVersion version, string path) => ResourceExporter.SaveFile(this, file, version, path, FileMode.Create);
 
     public CopySummary SaveCopies(ResourceSource? source, string folder, string target, IProgress<int>? progress, CancellationToken cancellation) =>

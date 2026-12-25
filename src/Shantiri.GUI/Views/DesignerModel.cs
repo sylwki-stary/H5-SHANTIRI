@@ -4,7 +4,7 @@ using Shantiri.Core;
 
 namespace Shantiri.GUI.Views;
 
-/// <summary>Stan widoku Projektant: klocki z gry, składany obiekt, jego podgląd i zapis do moda. Pliki gry pozostają bez zmian.</summary>
+/// <summary>Stan widoku Projektant efektów: klocki z gry, składany obiekt, jego podgląd i zapis do moda. Pliki gry pozostają bez zmian.</summary>
 internal sealed class DesignerModel : INotifyPropertyChanged
 {
     private readonly CoreSession _session;
@@ -122,7 +122,7 @@ internal sealed class DesignerModel : INotifyPropertyChanged
         (_selection, AddProblem) = (null, "");
         Player.Show(_library, null, [], null);
         var file = path is null ? null : _library?.GetFile(path);
-        EmptyText = path is null ? "Otwórz postać albo model w widoku Obiekt i wybierz „Składaj w projektancie”."
+        EmptyText = path is null ? "Otwórz postać albo model w widoku Obiekt i wybierz „Składaj w projektancie efektów”."
             : file is not null ? "Wczytywanie…"
             : _session.IsLibraryLoading ? "Wczytywanie spisu plików…"
             : $"Gra nie ma już pliku {path}.";
@@ -346,7 +346,7 @@ internal sealed class DesignerModel : INotifyPropertyChanged
         Problems = [.. problems.Select(problem => new ProblemRow(problem.Text, problem.IsConflict ? problem.Effect : null, problem.IsBlocking)), .. _loadProblems.Select(text => new ProblemRow(text, null, false))];
         _isBlocked = problems.Any(problem => problem.IsBlocking);
         _session.Messages.Report("designer", [.. problems.Select(problem =>
-            new Message(problem.IsBlocking ? MessageSeverity.Error : MessageSeverity.Warning, $"Projektant, {Title}: {problem.Text}", ViewIds.Designer))]);
+            new Message(problem.IsBlocking ? MessageSeverity.Error : MessageSeverity.Warning, $"Projektant efektów, {Title}: {problem.Text}", ViewIds.Designer))]);
         ShowEditor();
         PropertyChanged?.Invoke(this, new(null));
     }

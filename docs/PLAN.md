@@ -31,12 +31,18 @@ Kolejność ustalił właściciel 23 grudnia 2026. Każdy etap zaczyna się na j
 | 11b. Import modeli | odczyt `.glb`, lista zmian, pytania tylko tam, gdzie program nie może zdecydować sam, podgląd „Po zmianach” i „Przed”, zapis w modzie i przywracanie oryginału | eksport i import bez poprawek daje zero zmian na każdym modelu z gry właściciela, a poprawiony model wczytuje gra |
 | 11c. Import animacji | zmieniony i nowy ruch jako pliki Granny | poprawioną animację odtwarza gra |
 | 11d. Całkiem nowe modele | własny szkielet z pliku i nowy obiekt obok tego z gry | nowy obiekt widać w grze, gdy wskaże go stworzenie albo obiekt mapy |
+| 12. Projektant obiektów | szablon typu Shared, klocki podpinane przez `href`, pola na mapie, nazwa i opis, podgląd 3D i zapis nowego obiektu w modzie | własny drogowskaz stoi na mapie w grze i działa jak drogowskaz |
+| 13a. Zestaw części jednostki | cięcie modelu z gry na części: głowa, ramiona, tułów, nogi i dodatki | pocięty i złożony z powrotem model wygląda tak samo jak w grze |
+| 13b. Części z Blendera | eksport części razem ze szkieletem, import nowych i sprawdzenie, czy ich brzegi pasują do reszty | nowa głowa pasuje do tułowia i rusza się z animacjami jednostki |
+| 13c. Projektant modeli | wybór części w oknie, podgląd 3D z animacją i zapis dowolnej liczby wariantów | złożony wariant wczytuje gra |
 
 24 grudnia 2026 właściciel zlecił dostosowanie GUI do wygodnego moddingu, zaczynając od największych bolączek (etap 10a).
 
 24 grudnia 2026 właściciel przesunął etapy 6a i 6b przed 5b.
 
 24 grudnia 2026 właściciel zlecił wymianę modeli z edytorami, wszystkie etapy od 11a do 11d naraz.
+
+25 grudnia 2026 właściciel rozdzielił projektanta na dwa: obiektów (etap 12) i modeli (etapy od 13a do 13c). Zatwierdził ich [makietę](https://claude.ai/artifact/Uuqb6z9LWrZZbGF2SBb1AZ) i zlecił najpierw etap 12. Etapy 13a do 13c czekają na polecenie. Dotychczasowy Projektant z etapu 5 nazywa się teraz Projektant efektów.
 
 Podgląd nie pokazuje jeszcze: mgły wojny, śladów za bohaterem i przezroczystości obiektów, które zasłaniają widok. To części rozgrywki, a nie wyglądu plików. Pola `ColorTexture` mgły badania nie opisują.
 

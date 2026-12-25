@@ -241,6 +241,8 @@ public sealed class CoreSessionTests : IDisposable
         public SceneObjectFacts ReadSceneObject(SceneObject source) => throw new NotSupportedException();
         public ResourceFile? FindTexture(ResourceObject source) => null;
         public ModSummary SaveMod(string path, ResourceFile file, IReadOnlyList<ClipEffect> effects) => throw new NotSupportedException();
+        public MapObjectFiles CreateMapObject(MapObjectDesign design) => throw new NotSupportedException();
+        public MapObjectFiles SaveMapObject(string path, MapObjectDesign design) => throw new NotSupportedException();
         public Func<IResourceLibrary>? CreateLinks { get; init; }
         public IResourceLibrary WithLinks(CancellationToken cancellation) => CreateLinks?.Invoke() ?? this;
         public bool HasLinks => false;

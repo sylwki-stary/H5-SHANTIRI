@@ -125,6 +125,12 @@ public partial class AssetsView : UserControl, IResourceView, IPlaceView, IState
             ((MainWindow)Window.GetWindow(this)!).Shell.Show(ViewIds.Designer, file.Path);
     }
 
+    private void UseAsTemplate(object sender, RoutedEventArgs e)
+    {
+        if (Model.Selected is { File: { } file })
+            ((MainWindow)Window.GetWindow(this)!).Shell.Show(ViewIds.MapObject, file.Path);
+    }
+
     private void OpenTreeFolder(object sender, RoutedPropertyChangedEventArgs<object> e)
     {
         if (e.NewValue is FolderNode node)

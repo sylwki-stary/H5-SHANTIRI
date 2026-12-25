@@ -106,6 +106,18 @@ public interface IResourceLibrary
     /// <exception cref="InvalidDataException">Nie da się złożyć działającego moda. Powód jest w treści, a plik moda się nie zmienia.</exception>
     ModSummary SaveMod(string path, ResourceFile file, IReadOnlyList<ClipEffect> effects);
 
+    /// <summary>Składa pliki własnego obiektu mapy, bez zapisu na dysku.</summary>
+    /// <exception cref="InvalidDataException">Nowy obiekt ma nazwę, którą zajmuje już inny, albo szablonu nie da się odczytać.</exception>
+    MapObjectFiles CreateMapObject(MapObjectDesign design);
+
+    /// <summary>
+    /// Zapisuje własny obiekt mapy w modzie. Obiekt i pliki szablonu zostają bez zmian. Gdy mod już istnieje, dokłada do niego pliki.
+    /// Ten spis zapisanych plików nie zna, więc potem trzeba wczytać nowy.
+    /// </summary>
+    /// <param name="path">Plik moda na dysku.</param>
+    /// <exception cref="InvalidDataException">Nie da się złożyć działającego moda. Powód jest w treści, a plik moda się nie zmienia.</exception>
+    MapObjectFiles SaveMapObject(string path, MapObjectDesign design);
+
     /// <summary>Zapisuje na dysku kopię jednej wersji pliku, z jej datą. Istniejący plik zastępuje.</summary>
     /// <exception cref="InvalidDataException">Gra także nie odczytałaby tego pliku.</exception>
     void SaveCopy(ResourceFile file, ResourceVersion version, string path);

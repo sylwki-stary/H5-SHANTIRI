@@ -41,12 +41,14 @@ public sealed class ModelViewport : FrameworkElement
     public static readonly DependencyProperty ChosenProperty = Register<SceneObject>(nameof(Chosen), view => view.Redraw());
     public static readonly DependencyProperty ChosenMeshProperty = Register<string>(nameof(ChosenMesh), view => view.Redraw());
     public static readonly DependencyProperty SubjectProperty = Register<string>(nameof(Subject), _ => { });
+    public static readonly DependencyProperty ReachProperty = DependencyProperty.Register(nameof(Reach), typeof(float), typeof(ModelViewport));
     private static readonly DependencyPropertyKey ProblemKey = DependencyProperty.RegisterReadOnly(
         nameof(Problem), typeof(string), typeof(ModelViewport), new(""));
     public static readonly DependencyProperty ProblemProperty = ProblemKey.DependencyProperty;
 
     private float _yaw = StartYaw, _pitch = StartPitch, _zoom = 1;
     private Vector3 _target;
+    private float _reach;
     private float _floor; // Obrót i zbliżanie nie schodzą kamerą sceny niżej, bo pod gruntem nic nie widać.
     private Point _mouse, _pressed;
     private bool _isClick;
@@ -89,6 +91,11 @@ public sealed class ModelViewport : FrameworkElement
     /// Bez tej wartości każdy nowy model ustawia kamerę od nowa. W XAML musi być przed modelem.
     /// </summary>
     public string? Subject { get => (string?)GetValue(SubjectProperty); set => SetValue(SubjectProperty, value); }
+
+    /// <summary>
+    /// Najmniejszy promień wokół środka modelu, który obejmuje początkowa kamera. Późniejsza zmiana nie rusza kamery. W XAML musi być przed modelem.
+    /// </summary>
+    public float Reach { get => (float)GetValue(ReachProperty); set => SetValue(ReachProperty, value); }
 
     /// <summary>Kliknięto scenę. Obiekt jest pusty, gdy w tym miejscu żadnego nie ma.</summary>
     public event Action<SceneObject?>? Picked;
@@ -135,7 +142,7 @@ public sealed class ModelViewport : FrameworkElement
     // Odległość wynika z modelu albo ze sceny, a tu wraca do początkowej.
     private void Place(SceneCamera camera)
     {
-        (_target, _yaw, _pitch, _zoom) = (camera.Target, camera.Yaw, camera.Pitch, 1);
+        (_target, _yaw, _pitch, _zoom, _reach) = (camera.Target, camera.Yaw, camera.Pitch, 1, Reach);
         if (Model?.Scene is { IsMap: true })
         {
             _floor = camera.Target.Z + 1; // Na mapie można zejść kamerą prawie do gruntu.
@@ -309,7 +316,7 @@ public sealed class ModelViewport : FrameworkElement
     {
         if (Model?.Scene is { } scene)
             return scene.Camera.Distance / _zoom;
-        var radius = Model is { } model ? Math.Max(Vector3.Distance(model.Min, model.Max) / 2, 0.001f) : 1;
+        var radius = Model is { } model ? Math.Max(Vector3.Distance(model.Min, model.Max) / 2, Math.Max(_reach, 0.001f)) : 1;
         var half = MathF.Tan(FieldOfView * MathF.PI / 360) * (float)Math.Min(1, ActualWidth / Math.Max(1, ActualHeight));
         return radius / MathF.Sin(MathF.Atan(half)) / _zoom;
     }

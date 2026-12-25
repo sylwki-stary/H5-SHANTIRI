@@ -27,6 +27,8 @@
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="Padding" Value="12,5" />
     <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <!-- Styl WPF szuka tej wartości w liście, a pozycja właśnie z niej wyjęta już jej nie znajduje i zgłasza błąd. -->
+    <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="FocusVisualStyle" Value="{DynamicResource FocusFrameInside}" />
     <Setter Property="Template">
       <Setter.Value>

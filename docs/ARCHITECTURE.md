@@ -49,7 +49,7 @@ Mniejsze tematy są folderami w module, na przykład `Render/Lighting`, a nie os
 
 - **Kontrakt** jest w `Core/ResourceLibrary.cs`, a odczyt w `Assets/Files`. `CoreSession` wczytuje spis w tle po wskazaniu folderu i udostępnia go jako `Library`.
 - **Spis jest niezmienny.** Zawiera wszystkie wersje każdego pliku, od wygrywającej. Odświeżenie tworzy nowy spis. Archiwa otwiera się tylko na czas czytania, więc program ich nie blokuje.
-- **Wersja do podglądu.** Użytkownik może obejrzeć przegraną wersję pliku. `WithVersions` tworzy wtedy spis, który czyta ją zamiast wygrywającej, także w modelach i scenach, które używają pliku. `CoreSession` udostępnia go jako `PreviewLibrary`, a biorą go tylko widoki Zasoby i Obiekt. Projektant, zapis moda, wyszukiwanie i powiązania zostają przy tym, co wczyta gra. Wybór trwa do zamknięcia programu albo zmiany folderu gry.
+- **Wersja do podglądu.** Użytkownik może obejrzeć przegraną wersję pliku. `WithVersions` tworzy wtedy spis, który czyta ją zamiast wygrywającej, także w modelach i scenach, które używają pliku. `CoreSession` udostępnia go jako `PreviewLibrary`, a biorą go tylko widoki Zasoby i Obiekt. Projektanci, zapis moda, wyszukiwanie i powiązania zostają przy tym, co wczyta gra. Wybór trwa do zamknięcia programu albo zmiany folderu gry.
 - **Własny czytnik ZIP.** `ZipArchive` z .NET odrzuca `data.pak`, bo plików jest więcej, niż mieści licznik w ZIP.
 - **Rodzaj zasobu** pochodzi najpierw z nazwy pliku, a po odczytaniu bazy XDB z typu obiektu w pliku.
 - **Bez podpiętego moda.** Program pokazuje stan gry uruchomionej zwyczajnie. Mod podpięty przez edytor wygrywa zawsze, ale tego trybu jeszcze nie ma.
@@ -144,20 +144,32 @@ Mniejsze tematy są folderami w module, na przykład `Render/Lighting`, a nie os
 - **Podziemia** to osobne odczytanie tej samej mapy. Piętro wybiera przełącznik nad podglądem.
 - **Kamera z gry** przychodzi w `ModelPose.Camera`. `ModelViewport` idzie za nią, dopóki użytkownik nie ruszy obrazu.
 
-## Projektant i edycja
+## Projektanci i edycja
 
-[Projektant](PURPOSE.md) nie ma osobnego projektu. Opis składanego obiektu jest w `Core`, okna w `GUI`, podgląd w `Render`, a zapis kopii i moda w `Assets`.
+[Projektanci](PURPOSE.md) nie mają osobnego projektu. Opis składanego obiektu jest w `Core`, okna w `GUI`, podgląd w `Render`, a zapis kopii i moda w `Assets`.
+
+### Projektant obiektów
+
+- **Szablon.** `MapObjectType` wymienia typy Shared, z których można zrobić obiekt, a `MapObjectSlot` miejsca na klocki i typ pliku, który do nich pasuje.
+- **Opis.** `MapObjectDesign` jest niezmienny. Trzyma szablon i jego zmienione pola, więc cofanie to powrót do poprzedniego opisu, a nieznane pola zostają nietknięte. Tu są też ostrzeżenia, na przykład o braku wejścia albo o animacjach innego modelu.
+- **Dopasowanie.** Animacje, dziury w gruncie i pola podpowiada obiekt z gry, który ma ten sam model. Program niczego nie zmienia sam, tylko daje przycisk.
+- **Podgląd.** Obiekt rysuje ten sam `ModelViewport`, co wszędzie. Pola mapy dokłada `TileGround` jako drugi model.
+- **Zapis.** `MapObjectWriter` tworzy `MapObjects/Shantiri/<nazwa>/` z plikiem Shared i tekstami, a obok wpis `AdvMapObjectLink` dla edytora map. Obiekt z gry się nie zmienia. Ścieżka powstaje z pierwszej nazwy i potem jest stała, bo mapy znają obiekt po ścieżce.
+
+### Projektant efektów
 
 Składany obiekt opisuje niezmienny `ObjectDesign`. Każda zmiana tworzy nowy opis, dlatego cofanie to powrót do poprzedniego. Efekty rozkłada na klocki `Assets`, a podgląd dostaje klocki zamiast efektu z gry. Zmiana klocka nie przerywa animacji.
 
-Mod zapisuje `SaveMod` ze spisu plików, a składa go `Assets/Mods`:
+### Zapis moda
+
+Mod z projektanta efektów zapisuje `SaveMod` ze spisu plików, a składa go `Assets/Mods`:
 
 - **Które pliki.** `ObjectCopier` idzie od obiektu do zmienionej animacji. Obiekt zostaje pod swoją ścieżką, a zestaw, animacja i efekt dostają kopie w `Shantiri/<ścieżka obiektu>/`. Dzięki temu inne obiekty, które używają tych samych animacji, się nie zmieniają. Model bez własnych animacji zmienia postacie, które go używają.
 - **Kopia co do bajtu.** `XdbText` zmienia w pliku tylko odwołania. Pola, których program nie zna, zostają.
 - **Efekt od nowa.** `EffectWriter` zapisuje klocki w jednym pliku, razem z obiektami, które były w ich środku.
 - **Archiwum.** `ModArchive` dokłada pliki tylko do modów z własnym znacznikiem `shantiri.txt`. Daty dobiera tak, żeby mod wygrał z wersją, która wygrywa teraz. Najpierw powstaje cały nowy plik, a dopiero potem zastępuje stary.
 
-Po zapisie program wczytuje spis od nowa, więc Projektant pokazuje obiekt już z moda.
+Po zapisie program wczytuje spis od nowa, więc projektant pokazuje obiekt już z moda.
 
 Kolejność prac jest w [PLAN.md](PLAN.md).
 

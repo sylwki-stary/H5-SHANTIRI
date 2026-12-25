@@ -241,9 +241,12 @@
           <WrapPanel Margin="0,12,0,0">
             <Button Content="Otwórz" Style="{DynamicResource PrimaryButton}" Margin="0,0,8,8" Click="OpenSelected"
                     Visibility="{Binding IsObject, Converter={StaticResource ShowWhen}}" />
-            <Button Content="Dodaj do projektanta" Margin="0,0,8,8" Click="AddToDesigner"
+            <Button Content="Dodaj do projektanta efektów" Margin="0,0,8,8" Click="AddToDesigner"
                     ToolTip="Dodaje ten klocek do obiektu otwartego w projektancie"
                     Visibility="{Binding IsBlock, Converter={StaticResource ShowWhen}}" />
+            <Button Content="Zrób własny obiekt" Margin="0,0,8,8" Click="UseAsTemplate"
+                    ToolTip="Otwiera ten obiekt mapy jako szablon w projektancie obiektów"
+                    Visibility="{Binding IsTemplate, Converter={StaticResource ShowWhen}}" />
             <Button Content="Kopiuj ścieżkę" Margin="0,0,8,8" Click="CopyPath" />
             <Button Content="Zapisz kopię…" Margin="0,0,0,8" Click="SaveCopy"
                     ToolTip="Zapisuje na dysku ten plik albo cały folder z podfolderami. Pliki gry zostają bez zmian." />

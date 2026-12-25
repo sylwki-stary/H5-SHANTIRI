@@ -693,6 +693,9 @@ internal sealed class ResourceDetails(ResourceRow? row, ResourceLocation locatio
     public bool IsFile => row?.File is not null;
     public bool IsObject => row is { IsObject: true };
     public bool IsBlock => row?.File is { } file && BlockPalette.IsBlock(file);
+
+    /// <summary>Obiekt mapy, z którego można zrobić własny.</summary>
+    public bool IsTemplate => MapObjectType.Find(row?.File?.ObjectType) is not null;
     public string Name => row?.Name ?? location.Name;
     public string Kind => row?.Kind ?? (location.Folder.Length > 0 ? "Folder" : location.Source is null ? "Wszystkie źródła razem" : "Źródło");
     public string? ObjectType => row?.File?.ObjectType is { } type ? $"Typ XDB: {type}" : null;

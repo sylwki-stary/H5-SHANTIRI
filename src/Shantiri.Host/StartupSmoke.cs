@@ -26,6 +26,7 @@ internal static class StartupSmoke
     private const string TestSound = "Sounds/Test.(Sound).xdb";
     private const string TestWave = "bin/Sounds/00000000-0000-0000-0000-000000000004";
     private const string TestScene = "Scenes/Test.(ArenaDesc).xdb";
+    private const string TestSign = "MapObjects/Test.(AdvMapSignShared).xdb";
     private const string TestParticles = "bin/Effects/00000000-0000-0000-0000-000000000003";
 
     public static void Run(Application app, Func<string, CoreSession> createSession, string marker)
@@ -74,6 +75,12 @@ internal static class StartupSmoke
                   <AmbientSound href="#n:inline(AmbientSoundSet)" id="s"><AmbientSoundSet><Loop href="/Sounds/Test.(Sound).xdb#xpointer(/Sound)"/></AmbientSoundSet></AmbientSound>
                 </ArenaDesc>
                 """);
+            Add(TestSign, """
+                <AdvMapSignShared>
+                  <blockedTiles><Item><x>1</x><y>0</y></Item></blockedTiles>
+                  <activeTiles><Item><x>0</x><y>0</y></Item></activeTiles>
+                </AdvMapSignShared>
+                """);
             AddBytes(TestWave, CreateSound());
             AddBytes(TestTexture, CreateTexture());
             AddBytes(TestGeometry, CreateGeometry());
@@ -108,7 +115,7 @@ internal static class StartupSmoke
                 await VisitAllViews(window);
                 session.SetGameFolder(game);
                 await session.LibraryLoading;
-                if (session.Library is not { Files.Count: 11, HasLinks: true } library || library.GetMissing(library.GetFile(TestObject)!).Count != 1)
+                if (session.Library is not { Files.Count: 12, HasLinks: true } library || library.GetMissing(library.GetFile(TestObject)!).Count != 1)
                     errors.WriteLine("Nie odczytano archiwum utworzonego na próbę.");
                 await VisitAllViews(window);
                 foreach (var (view, path) in new[]
@@ -128,6 +135,7 @@ internal static class StartupSmoke
                 await CheckScene(window, errors);
                 await CheckNavigation(window, session, errors);
                 await CheckDesigner(window, errors);
+                await CheckMapObject(window, session, errors);
                 window.Shell.Navigate(ViewIds.Assets);
                 await Task.Delay(200);
                 var tiles = Find<ToggleButton>(window).First(button => button.Name == "TilesToggle");
@@ -298,6 +306,39 @@ internal static class StartupSmoke
         await Task.Delay(1000);
         if (tree.Items.Count != 1 || Find<ModelViewport>(window).FirstOrDefault() is not { Pose.Sprites.Count: 2, HasImage: true })
             errors.WriteLine("Podgląd projektanta nie pokazuje połączonych efektów.");
+    }
+
+    /// <summary>Robi z szablonu własny obiekt: wstawia model, nadaje nazwę, zapisuje mod i czeka, aż gra zobaczy nowy obiekt.</summary>
+    private static async Task CheckMapObject(MainWindow window, CoreSession session, StringWriter errors)
+    {
+        window.Shell.Show(ViewIds.MapObject, TestSign);
+        await Task.Delay(1000);
+        var view = Find<MapObjectView>(window).Single();
+        var models = Find<ListBox>(view).First(list => list.Name == "AssetItems");
+        if (models.Items.Count != 1)
+        {
+            errors.WriteLine("Projektant obiektów nie pokazuje modeli do wstawienia.");
+            return;
+        }
+        models.SelectedIndex = 0;
+        await Task.Delay(1500);
+        if (Find<ModelViewport>(view).First() is not { HasImage: true, Pose.Models.Count: 1 })
+            errors.WriteLine("Projektant obiektów nie pokazuje modelu na polach mapy.");
+        Find<TextBox>(view).First(box => box.Name == "NameBox").Text = "Próba";
+        var save = Find<Button>(view).First(button => button.Name == "SaveButton");
+        if (!save.IsEnabled)
+        {
+            errors.WriteLine("Nie da się zapisać własnego obiektu.");
+            return;
+        }
+        save.RaiseEvent(new(ButtonBase.ClickEvent));
+        await Task.Delay(500);
+        await session.LibraryLoading;
+        if (session.Library?.Files.Any(MapObjectDesign.IsOwnFile) != true)
+            errors.WriteLine("W modzie nie ma zapisanego obiektu.");
+        await Task.Delay(1000);
+        if (Find<ModelViewport>(view).First() is not { HasImage: true })
+            errors.WriteLine("Projektant obiektów nie otworzył zapisanego obiektu.");
     }
 
     /// <summary>Pięć sekund ciszy w pliku WAV.</summary>
