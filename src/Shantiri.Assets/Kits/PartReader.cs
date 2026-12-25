@@ -7,7 +7,11 @@ namespace Shantiri.Assets.Kits;
 
 /// <summary>Własna część gotowa do złożenia z modelem: w układzie gry i na jej szkielecie.</summary>
 /// <param name="Looks">Wygląd w podglądzie, po jednym na siatkę.</param>
-internal sealed record ReadyPart(IReadOnlyList<ImportedPart> Meshes, IReadOnlyList<ModelMaterial> Looks, IReadOnlyList<GltfMaterial> Materials, IReadOnlyList<GltfImage> Images);
+internal sealed record ReadyPart(IReadOnlyList<ImportedPart> Meshes, IReadOnlyList<ModelMaterial> Looks, IReadOnlyList<GltfMaterial> Materials, IReadOnlyList<GltfImage> Images)
+{
+    /// <summary>Numery trójkątów modelu, z których są siatki, albo pusta lista, gdy część nie jest z tego modelu.</summary>
+    public IReadOnlyList<int[]> Triangles { get; init; } = [];
+}
 
 /// <summary>Czyta nową część z pliku .glb z edytora i przygotowuje ją do zestawu.</summary>
 /// <param name="decode">Czyta obrazy inne niż PNG albo null, gdy nie ma czym.</param>

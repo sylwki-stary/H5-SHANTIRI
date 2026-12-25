@@ -49,6 +49,14 @@
         </DataTemplate.Triggers>
       </DataTemplate>
 
+      <ItemsPanelTemplate x:Key="SamplePanel">
+        <WrapPanel />
+      </ItemsPanelTemplate>
+      <DataTemplate x:Key="ColorSample">
+        <Button Click="DyePart" Padding="2" MinHeight="0" Margin="0,0,4,4" ToolTip="{Binding Name}" AutomationProperties.Name="{Binding Name}">
+          <Border Width="20" Height="20" Background="{Binding Shown}" />
+        </Button>
+      </DataTemplate>
       <DataTemplate x:Key="PlaceRow">
         <StackPanel Margin="0,0,0,6">
           <StackPanel Orientation="Horizontal">
@@ -375,7 +383,28 @@
               <CheckBox x:Name="HideBox" Content="Ukryj ciało pod spodem" IsChecked="{Binding HidesBody}" Margin="0,12,0,0"
                         ToolTip="Usuwa z modelu te trójkąty ciała, które część całkiem zasłania. Ciało nie przebije jej wtedy w ruchu." />
             </StackPanel>
+            <TextBlock Text="Kolory" Style="{DynamicResource Strong}" Margin="0,16,0,8" Visibility="{Binding HasOriginalColors, Converter={StaticResource ShowWhen}}" />
             <StackPanel Visibility="{Binding HasColors, Converter={StaticResource ShowWhen}}">
+              <StackPanel Visibility="{Binding HasFragments, Converter={StaticResource ShowWhen}}" Margin="0,0,0,8">
+                <TextBlock Text="Co malujesz? Wybierz tutaj albo kliknij to miejsce na modelu." Style="{DynamicResource Caption}" TextWrapping="Wrap" Margin="0,0,0,4" />
+                <ListBox x:Name="FragmentItems" ItemsSource="{Binding Fragments}" SelectedItem="{Binding SelectedFragment}" ItemsPanel="{StaticResource SamplePanel}"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Fragment części do malowania">
+                  <ListBox.ItemContainerStyle>
+                    <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                      <Setter Property="Padding" Value="4" />
+                    </Style>
+                  </ListBox.ItemContainerStyle>
+                  <ListBox.ItemTemplate>
+                    <DataTemplate>
+                      <Grid Width="44" Height="44" ToolTip="{Binding}">
+                        <Image Source="{Binding Image}" Stretch="Uniform" />
+                        <TextBlock Text="Cała część" Style="{DynamicResource Caption}" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center"
+                                   Visibility="{Binding IsWhole, Converter={StaticResource ShowWhen}}" />
+                      </Grid>
+                    </DataTemplate>
+                  </ListBox.ItemTemplate>
+                </ListBox>
+              </StackPanel>
               <ListBox x:Name="ColorItems" ItemsSource="{Binding Colors}" SelectedItem="{Binding SelectedColor}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Kolory części">
                 <ListBox.ItemsPanel>
                   <ItemsPanelTemplate>
@@ -389,7 +418,7 @@
                 </ListBox.ItemContainerStyle>
                 <ListBox.ItemTemplate>
                   <DataTemplate>
-                    <StackPanel ToolTip="Z lewej kolor z pliku, a z prawej obecny">
+                    <StackPanel ToolTip="Z lewej pierwotny kolor, a z prawej obecny">
                       <StackPanel Orientation="Horizontal">
                         <Border Width="22" Height="28" Background="{Binding SourceShown}" />
                         <Border Width="22" Height="28" Background="{Binding TargetShown}" />
@@ -399,24 +428,25 @@
                   </DataTemplate>
                 </ListBox.ItemTemplate>
               </ListBox>
-              <TextBlock Text="Zmień zaznaczony na" Style="{DynamicResource Caption}" Margin="0,8,0,4" />
-              <ItemsControl x:Name="SampleItems" ItemsSource="{Binding Samples}" Focusable="False">
-                <ItemsControl.ItemsPanel>
-                  <ItemsPanelTemplate>
-                    <WrapPanel />
-                  </ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate>
-                    <Button Click="DyePart" Padding="2" MinHeight="0" Margin="0,0,4,4" ToolTip="{Binding Name}" AutomationProperties.Name="{Binding Name}">
-                      <Border Width="20" Height="20" Background="{Binding Shown}" />
-                    </Button>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-              <ItemsControl x:Name="DyeItems" ItemsSource="{Binding DyeRows}" ItemTemplate="{StaticResource PlaceRow}" Focusable="False" Margin="0,4,0,0" />
-              <Button Content="Wróć do kolorów z pliku" Click="ResetDyes" IsEnabled="{Binding CanResetDyes}" HorizontalAlignment="Left" Margin="0,4,0,8" />
-              <TextBlock Text="Kolor jest wspólny dla wszystkich wariantów. Drugi kolor tej samej części zrobisz na kopii." Style="{DynamicResource Caption}" TextWrapping="Wrap" />
+              <DockPanel Margin="0,8,0,6">
+                <TextBlock Text="Pasujące do frakcji" Style="{DynamicResource Caption}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                <ComboBox x:Name="PaletteBox" ItemsSource="{Binding Palettes}" SelectedItem="{Binding Palette}" AutomationProperties.Name="Frakcja, z której są proponowane kolory" />
+              </DockPanel>
+              <ItemsControl x:Name="SampleItems" ItemsSource="{Binding Samples}" ItemTemplate="{StaticResource ColorSample}" ItemsPanel="{StaticResource SamplePanel}" Focusable="False" />
+              <StackPanel Visibility="{Binding HasUsedSamples, Converter={StaticResource ShowWhen}}">
+                <TextBlock Text="Użyte w tym zestawie" Style="{DynamicResource Caption}" Margin="0,4,0,4" />
+                <ItemsControl x:Name="UsedItems" ItemsSource="{Binding UsedSamples}" ItemTemplate="{StaticResource ColorSample}" ItemsPanel="{StaticResource SamplePanel}" Focusable="False" />
+              </StackPanel>
+              <TextBlock Text="Własny kolor" Style="{DynamicResource Caption}" Margin="0,4,0,4" />
+              <views:ColorBoard x:Name="ColorBoard" Mixed="{Binding Mixed}" Height="190" FocusVisualStyle="{DynamicResource FocusFrame}" AutomationProperties.Name="Plansza kolorów"
+                                ToolTip="W prawo rośnie nasycenie, a w górę jasność. Pasek pod spodem zmienia barwę. Kolory są takie, jak na modelu w świetle gry." />
+              <DockPanel Margin="0,8,0,0">
+                <TextBlock Text="Kod koloru w teksturze" Style="{DynamicResource Caption}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                <TextBox x:Name="ColorCodeBox" Text="{Binding ColorCode}" KeyDown="UseOnEnter" AutomationProperties.Name="Kod koloru w teksturze" />
+              </DockPanel>
+              <TextBlock Text="{Binding BurntHint}" Style="{StaticResource OptionalText}" TextWrapping="Wrap" Margin="0,4,0,0" />
+              <Button Content="Wróć do pierwotnych kolorów" Click="ResetDyes" IsEnabled="{Binding CanResetDyes}" HorizontalAlignment="Left" Margin="0,8,0,8" />
+              <TextBlock Text="{Binding ColorsNote}" Style="{DynamicResource Caption}" TextWrapping="Wrap" />
             </StackPanel>
             <TextBlock Text="{Binding ColorsHint}" Style="{StaticResource OptionalText}" />
 

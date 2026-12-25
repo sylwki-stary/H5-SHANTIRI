@@ -57,7 +57,7 @@ internal static class StartupSmoke
                     </BasicSkelAnim></Item>
                   </Animations>
                   <Materials>
-                    <Item href="#n:inline(Material)" id="a"><Material><Texture href="/brak.xdb#xpointer(/Texture)"/></Material></Item>
+                    <Item href="#n:inline(Material)" id="a"><Material><Texture href="#n:inline(Texture)" id="w"><Texture><DestName href="test.dds"/></Texture></Texture><Bump href="/brak.xdb#xpointer(/Texture)"/></Material></Item>
                     <Item href="/test.txt"/>
                   </Materials>
                 </Model>
@@ -436,6 +436,17 @@ internal static class StartupSmoke
         if (!await WaitFor(() => Find<ModelViewport>(view).First().Bones is { Count: > 0 } == hasBones))
             errors.WriteLine("Projektant modeli nie pokazał szkieletu.");
         Find<ToggleButton>(view).First(button => button.Name == "BonesToggle").IsChecked = false;
+        // Zmiana koloru części z gry dokłada jej kopię, a część z gry zostaje na liście.
+        rows.SelectedIndex = 0;
+        await Task.Delay(100);
+        Find<ListBox>(view).First(list => list.Name == "TileItems").SelectedIndex = 0;
+        var samples = Find<ItemsControl>(view).First(list => list.Name == "SampleItems");
+        if (!await WaitFor(() => samples.IsVisible && Find<Button>(samples).Any()))
+            errors.WriteLine("Projektant modeli nie pokazał kolorów części z gry.");
+        else
+            Find<Button>(samples).First().RaiseEvent(new(ButtonBase.ClickEvent));
+        if (!await WaitFor(() => session.Kits.Load(out _) is [{ Parts: var parts }] && parts.Count(part => part is { IsPainted: true, Dyes.Count: 1 }) == 1))
+            errors.WriteLine("Projektant modeli nie pomalował części z gry.");
         // Mała gra z testu ma tylko jeden szkielet, więc wybór części innych jednostek jest pusty, ale musi się otworzyć i zamknąć.
         await WaitFor(() => IsEnabled("BorrowButton"));
         Click("BorrowButton");

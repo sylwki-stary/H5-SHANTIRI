@@ -387,13 +387,116 @@ public sealed class KitTests : IDisposable
     }
 
     [Fact]
-    public void Texture_from_the_game_keeps_its_color()
+    public void Part_with_a_texture_from_the_game_gets_its_own_copy_in_a_new_color()
     {
         AddHat();
-        Assert.Empty(_workshop.FindColors(_kit, "p1"));
         var before = _workshop.Compose(_kit, _kit.Look);
-        Assert.Equal(before.Files.Keys.Order(), _workshop.Compose(_kit.WithPart(_kit.Parts[0] with { Dyes = [new("#14506e", "#701f1a")] }), _kit.Look).Files.Keys.Order());
+        _kit = _kit.WithPart(_kit.Parts[0] with { Dyes = [new(Assert.Single(_workshop.FindColors(_kit, "p1")).Color, "#701f1a")] });
+
+        var after = _workshop.Compose(_kit, _kit.Look);
+        // Doszła tylko nowa tekstura. Plik tekstury z gry nie jest w modzie, bo używa jej też ciało.
+        Assert.Equal([".(Texture).xdb", ".dds"], after.Files.Keys.Except(before.Files.Keys).Select(path => path[path.IndexOf('.', path.LastIndexOf('/'))..]).Order());
+        var (old, model) = (Read(before.Library, Model), Read(after.Library, Model));
+        Assert.Equal(old.Parts[0].Material.Texture!.Levels[0].Pixels, model.Parts[0].Material.Texture!.Levels[0].Pixels);
+        AssertRed(model.Parts[2].Material.Texture!.Levels[0]);
     }
+
+    [Fact]
+    public void Painted_part_of_the_game_changes_only_its_color()
+    {
+        _kit = _kit.WithPainted(FindSlot("Głowa"), out var head);
+        _kit = _kit with { Look = _kit.Look.Choose(head.Slot!, head.Id) };
+        Assert.False(_kit.IsCutLocked);
+        _kit = _kit.WithPart(head = head with { Dyes = [new(Assert.Single(_workshop.FindColors(_kit, head.Id)).Color, "#701f1a")] });
+
+        var (before, import) = (Read(_library, Model), _workshop.Compose(_kit, _kit.Look));
+        var after = Read(import.Library, Model);
+        Assert.True(import.CanSave);
+        Assert.Equal(["BodyShape", "SwordShape", "Głowa z gry"], after.Parts.Select(part => part.MeshName).Select(name => name == "Glowa_z_gry" ? "Głowa z gry" : name));
+        Assert.Equal(GetTriangles(before), GetTriangles(after));
+        Assert.Equal(GetEdge(after.Parts[0].Mesh), GetEdge(after.Parts[2].Mesh));
+        Assert.Equal(before.Parts[0].Material.Texture!.Levels[0].Pixels, after.Parts[0].Material.Texture!.Levels[0].Pixels);
+        AssertRed(after.Parts[2].Material.Texture!.Levels[0]);
+        AssertRed(_workshop.Show(_kit, _kit.Look).Model.Parts.Last().Material.Texture!.Levels[0]);
+        Assert.Single(import.Files.Keys, path => path.EndsWith(".dds", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Painted_part_follows_the_cut_and_the_hidden_body()
+    {
+        var (head, torso) = (FindSlot("Głowa"), FindSlot("Tułów"));
+        _kit = _kit.WithPainted(head, out var part);
+        _kit = _kit with { Look = _kit.Look.Choose(head, part.Id) };
+        var count = CountPainted();
+        Assert.Equal(_kit.CountTriangles(head), count);
+
+        // Pędzel oddaje całą głowę tułowiowi. Pusta część nie psuje modelu.
+        var full = _kit;
+        _kit = _kit with { Cut = _workshop.Paint(_kit, Array.IndexOf(_kit.Cut, (byte)_kit.Slots.ToList().FindIndex(slot => slot.Id == head)), 100, _kit.Slots.ToList().FindIndex(slot => slot.Id == torso)) };
+        Assert.Equal(0, CountPainted());
+        Assert.Equal(GetTriangles(Read(_library, Model)), GetTriangles(_workshop.Show(_kit, _kit.Look).Model));
+        Assert.DoesNotContain(_workshop.Compose(_kit, _kit.Look).Notes, note => note.IsProblem);
+
+        // Dodatek, który zasłania głowę, usuwa jej trójkąty tak samo z oryginału i z części w nowym kolorze.
+        _kit = full with { Look = new() };
+        Save(CreateColumn(0, [(2.5f, 1.1f), (5.5f, 1.1f)], _ => [new(3, 1)], 16));
+        var check = _workshop.Check(_kit, File, null, isPulled: false);
+        _store.WriteFile(_kit, "p2.glb", check.Content);
+        _kit = _kit with { Parts = [part, new("p2", "Helm", null, "p2.glb", check.Triangles) { HidesBody = true }], Look = new KitLook().Toggle("p2") };
+        var plain = _workshop.Show(_kit, _kit.Look).Triangles;
+        Assert.True(plain < _workshop.Show(_kit.WithPart(_kit.Parts[1] with { HidesBody = false }), _kit.Look).Triangles);
+        Assert.Equal(plain, _workshop.Show(_kit, _kit.Look.Choose(head, part.Id)).Triangles);
+        Assert.Equal(GetTriangles(_workshop.Show(_kit, _kit.Look).Model), GetTriangles(Read(_workshop.Compose(_kit, _kit.Look.Choose(head, part.Id)).Library, Model)));
+
+        int CountPainted()
+        {
+            var view = _workshop.Show(_kit, _kit.Look);
+            return view.Pieces.Index().Where(piece => piece.Item.Part == part.Id).Sum(piece => view.Model.Parts[piece.Index].Mesh.Indices.Length / 3);
+        }
+    }
+
+    [Fact]
+    public void Fragment_with_its_own_place_on_the_texture_is_painted_alone()
+    {
+        // Dwie płytki mają na teksturze osobne miejsca, a trzecia to samo co druga, jak lewa i prawa strona ciała.
+        var (one, two, three) = (CreatePlate(0, 0.1f), CreatePlate(1, 0.6f), CreatePlate(2, 0.6f));
+        var part = one with { Vertices = [.. one.Vertices, .. two.Vertices, .. three.Vertices], Indices = [.. one.Indices, .. two.Indices.Select(index => index + 4), .. three.Indices.Select(index => index + 8)] };
+        Save(part, scene => scene with { Materials = [.. scene.Materials, new("Cloth2", Vector4.One, scene.Images.Count)], Images = [.. scene.Images, new("Cloth2", PngFile.Write(Paint(64, 64, 20, 80, 110)))] });
+        AddPart(null, isPulled: false, out _);
+
+        var fragments = _workshop.FindFragments(_kit, "p1");
+        Assert.Equal([2, 1], fragments.Select(fragment => MathF.Round(fragment.Share * 3)));
+        Assert.All(fragments, fragment => Assert.InRange(fragment.Picture.Width, 18, 21));
+        var spot = fragments[1].Spot;
+        var color = Assert.Single(_workshop.FindColors(_kit, "p1", spot)).Color;
+        _kit = _kit.WithPart(_kit.Parts[0] with { Dyes = [new(color, "#33502a"), new(color, "#701f1a") { Spot = spot }] });
+
+        var image = Read(_workshop.Compose(_kit, _kit.Look).Library, Model).Parts[2].Material.Texture!.Levels[0];
+        AssertPixel(12, "#701f1a");
+        AssertPixel(45, "#33502a");
+        // Miejsce kliknięte na modelu wskazuje ten sam fragment, a po zmianie koloru nadal nazywa się on tak samo.
+        var view = _workshop.Show(_kit, _kit.Look);
+        var number = view.Pieces.Index().First(piece => piece.Item.Part == "p1").Index;
+        var again = _workshop.FindFragments(_kit, "p1");
+        Assert.Equal(fragments.Select(fragment => fragment.Spot), again.Select(fragment => fragment.Spot));
+        Assert.Equal(spot, _workshop.FindFragment(_kit, "p1", again, _workshop.FindSpot(_kit, "p1", view, number, 0))?.Spot);
+        Assert.Equal(again[0].Spot, _workshop.FindFragment(_kit, "p1", again, _workshop.FindSpot(_kit, "p1", view, number, 5))?.Spot);
+
+        void AssertPixel(int x, string expected)
+        {
+            var i = (12 * image.Width + x) * 4;
+            var (found, wanted) = (new Vector3(image.Pixels[i + 2], image.Pixels[i + 1], image.Pixels[i]), KitDye.Parse(expected) * 255);
+            Assert.True(Vector3.Distance(found, wanted) < 12, $"Jest {found}, a ma być {wanted}.");
+        }
+
+        static ImportedPart CreatePlate(float place, float left)
+        {
+            Vector2[] corners = [new(0, 0), new(1, 0), new(1, 1), new(0, 1)];
+            return new("Plate", "Plate", 2, [.. corners.Select(corner => new ImportedVertex(new(2 + place + 0.5f * corner.X, 0, 2 + 0.5f * corner.Y), -Vector3.UnitY, new(left + 0.3f * corner.X, 0.1f + 0.3f * corner.Y), Vector2.Zero, [new(2, 1)]))], [0, 1, 2, 0, 2, 3], true, false);
+        }
+    }
+
+    private static void AssertRed(TextureImage image) => Assert.True(image.Pixels[2] > 2 * image.Pixels[1] && image.Pixels[2] > 2 * image.Pixels[0], $"Kolor to {image.Pixels[2]}, {image.Pixels[1]}, {image.Pixels[0]}.");
 
     [Fact]
     public void Body_disappears_only_where_the_part_covers_it()

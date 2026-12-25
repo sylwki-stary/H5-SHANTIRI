@@ -34,9 +34,7 @@ internal sealed class RelativeModel
         if (source.Skeleton is not { } from || target.Skeleton is not { } to)
             throw new InvalidDataException("Części można przenosić tylko między modelami, które mają szkielet.");
         (_source, _bones, Mesh) = (source, new(from, to), new(source.Parts));
-        _vertices = [.. source.Parts.Select(part => part.Content.Vertices.Select((vertex, i) => _bones.Move(new ImportedVertex(vertex.Position,
-            vertex.Normal.LengthSquared() > 1e-6f ? Vector3.Normalize(vertex.Normal) : Vector3.UnitZ, vertex.Texture, vertex.Texture2,
-            part.Content.Skin.Length == 0 ? [] : [.. ModelExporter.ReadInfluences(part.Content.Skin[i])]))).ToArray())];
+        _vertices = [.. source.Parts.Select(part => GamePiece.ReadVertices(part).Select(_bones.Move).ToArray())];
     }
 
     public KitMesh Mesh { get; }
@@ -121,53 +119,10 @@ internal sealed class RelativeModel
     /// <param name="open">Ile punktów krawędzi nie ma w tej części odpowiednika.</param>
     public ReadyPart Build(Func<int, bool> isChosen, string name, CutEdge? edge, out int open)
     {
-        var (meshes, numbers) = (new List<ImportedPart>(), new Dictionary<int, int>());
-        foreach (var group in _source.Parts.Index().GroupBy(part => part.Item.Material))
-        {
-            var (vertices, indices) = (new List<ImportedVertex>(), new List<int>());
-            foreach (var (index, part) in group)
-            {
-                var used = new Dictionary<int, int>();
-                for (var i = 0; i < part.Content.Indices.Length; i++)
-                {
-                    if (!isChosen(Mesh.GetGlobal(index, i / 3)))
-                        continue;
-                    var vertex = part.Content.Indices[i];
-                    if (!used.TryGetValue(vertex, out var number))
-                    {
-                        used.Add(vertex, number = vertices.Count);
-                        vertices.Add(_vertices[index][vertex]);
-                    }
-                    indices.Add(number);
-                }
-            }
-            if (indices.Count == 0)
-                continue;
-            numbers.Add(meshes.Count, group.Key);
-            meshes.Add(new(name, name, meshes.Count, [.. vertices], [.. indices], true, vertices.Any(vertex => vertex.Texture2 != Vector2.Zero)));
-        }
-        if (meshes.Count == 0)
+        var part = GamePiece.Pick(_source, Mesh, _vertices, isChosen, name);
+        if (part.Meshes.Count == 0)
             throw new InvalidDataException($"Model {_source.File.Name} nie ma już trójkątów tej części.");
         open = 0;
-        var ready = edge is null ? [.. meshes] : edge.Fit(meshes, isPulled: true, out open, out _);
-
-        var (materials, images) = (new List<GltfMaterial>(), new List<GltfImage>());
-        foreach (var number in numbers.Values)
-        {
-            var known = _source.Materials[number];
-            var look = known.Look;
-            materials.Add(new(known.Name, Vector4.One, look.Texture is null ? -1 : images.Count)
-            {
-                Alpha = look.Alpha switch { MaterialAlpha.Opaque => "OPAQUE", MaterialAlpha.Test => "MASK", _ => "BLEND" },
-                IsTwoSided = look.IsTwoSided,
-                IsUnlit = look.IsSelfLit,
-                WrapX = look.Texture?.WrapX ?? true,
-                WrapY = look.Texture?.WrapY ?? true,
-                Game = new(_source, known.Number),
-            });
-            if (look.Texture is { } texture)
-                images.Add(new(known.Name, PngFile.Write(texture.Levels[0])));
-        }
-        return new(ready, [.. numbers.Values.Select(number => _source.Materials[number].Look)], materials, images);
+        return GamePiece.Embed(edge is null ? part : part with { Meshes = edge.Fit(part.Meshes, isPulled: true, out open, out _), Triangles = [] }, _source);
     }
 }

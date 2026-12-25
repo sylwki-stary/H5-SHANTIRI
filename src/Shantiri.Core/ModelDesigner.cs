@@ -52,8 +52,19 @@ public interface IModelWorkshop
     /// <summary>Znacznik grupy z <see cref="KitGroup"/>, do której dodatek pasuje według kości i położenia.</summary>
     string GuessGroup(ModelKit kit, string part);
 
-    /// <summary>Główne kolory części z jej pliku, od największego. Puste, gdy część ma teksturę z gry, bo tej program nie zmienia.</summary>
-    IReadOnlyList<PartColor> FindColors(ModelKit kit, string part);
+    /// <summary>Główne kolory części przed zmianą, od największego. Puste, gdy część nie ma tekstury.</summary>
+    /// <param name="spot">Fragment części albo null, gdy chodzi o całą.</param>
+    IReadOnlyList<PartColor> FindColors(ModelKit kit, string part, TextureSpot? spot = null);
+
+    /// <summary>Większe fragmenty części, które można pomalować osobno, od największego. Puste, gdy tekstura nie dzieli się na nie wyraźnie.</summary>
+    IReadOnlyList<PartFragment> FindFragments(ModelKit kit, string part);
+
+    /// <summary>Miejsce tekstury na środku wskazanego trójkąta.</summary>
+    /// <param name="number">Numer części w <see cref="KitView.Pieces"/>.</param>
+    TextureSpot FindSpot(ModelKit kit, string part, KitView view, int number, int triangle);
+
+    /// <summary>Który z fragmentów leży w tym miejscu tekstury, albo null.</summary>
+    PartFragment? FindFragment(ModelKit kit, string part, IReadOnlyList<PartFragment> fragments, TextureSpot spot);
 
     /// <summary>Kość, która rusza częścią najmocniej, albo null, gdy część nie ma kości.</summary>
     string? FindBone(ModelKit kit, string part);

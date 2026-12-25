@@ -65,5 +65,5 @@ internal sealed record KitWork(KitLook Look, IReadOnlyDictionary<string, PartFit
 
     /// <summary>Części, które w tym zestawie mają inne ustawienia.</summary>
     public IEnumerable<string> FindChanged(ModelKit kit) =>
-        kit.Parts.Where(part => Parts.TryGetValue(part.Id, out var known) && known != PartFit.Read(part)).Select(part => part.Id);
+        kit.Parts.Where(part => !Parts.TryGetValue(part.Id, out var known) || known != PartFit.Read(part)).Select(part => part.Id);
 }

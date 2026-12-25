@@ -64,7 +64,6 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
         Player = new(session);
         _placing.Tick += (_, _) => EndPlacing();
         PlaceRows = CreatePlaceRows();
-        DyeRows = CreateDyeRows();
         PullRow = new("Dociśnij kształt", null, "%", 0, 100, 1, (0, 100), () => Placed.Pull * 100, value => Place(place => place with { Pull = (float)value / 100 }));
         Player.PropertyChanged += (_, e) =>
         {
@@ -269,7 +268,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
                     : "Dodatek, na przykład kapelusz albo naramiennik, leży na modelu i niczego nie zastępuje. Zestaw nie ma jeszcze żadnego.")] : [new("", "W tym miejscu model nie ma nic.")];
             return
             [
-                new("Źródło", ShownPart is { Origin: { } origin } ? $"model {origin.Model} z gry, przeliczony na szkielet tej jednostki" : ShownPart is { } part ? $"plik {part.File} w folderze zestawu" : "oryginalny model z gry"),
+                new("Źródło", ShownPart is { Origin: { } origin } ? $"model {origin.Model} z gry, przeliczony na szkielet tej jednostki" : ShownPart is { IsPainted: true } ? "oryginalny model z gry, w kopii tekstury z nowym kolorem" : ShownPart is { } part ? $"plik {part.File} w folderze zestawu" : "oryginalny model z gry"),
                 .. picture.IsReady && picture.Problem.Length == 0 ? (PropertyText[])[new("Trójkąty", $"{picture.Triangles:N0}"), new("Kości", CheckRow.JoinShort(picture.Bones))] : [],
                 .. picture.Problem.Length > 0 ? (PropertyText[])[new("Problem", picture.Problem)] : [],
                 .. ShownPart is null ? [] : (PropertyText[])[new("Zastępuje", ShownPart.IsAddition ? "nic, leży na modelu" : $"oryginalną część: {SlotTitle}")],
@@ -936,7 +935,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
         {
             _looks.Clear();
             _cuts.Clear();
-            _bone = null;
+            (_bone, _palette) = (null, null);
             (_slot, _tile, _view, Result, ExportPath) = (kit?.Slots.FirstOrDefault()?.Id, null, null, "", null);
             _views.Clear();
             ClearImport();
@@ -1113,14 +1112,20 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
                 Paint(piece.Triangles[triangle]);
             return;
         }
-        if (IsImport || piece.Slot == _slot && piece.Part == _tile)
+        if (IsImport)
             return;
+        if (piece.Slot == _slot && (piece.Slot is not null || piece.Part == _tile))
+        {
+            PointFragment(view, part, triangle);
+            return;
+        }
         EndPlacing();
         if (piece.Slot is null && _kit.FindPart(piece.Part) is { } addition)
             Select(addition);
         else
             (_slot, _tile) = (piece.Slot, null);
         ShowRows();
+        PointFragment(view, part, triangle);
         Refresh();
     }
 
@@ -1232,7 +1237,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
     {
         if (_workshop is not { } workshop || _kit is not { } kit || part == KitLook.None)
             return null;
-        var picture = _pictures.Get(part is null ? $"gra:{_pictureVersion}:{slot}" : $"część:{part}", () => workshop.ShowPart(kit, slot, part));
+        var picture = _pictures.Get(part is null ? $"gra:{_pictureVersion}:{slot}" : $"część:{part}{(kit.FindPart(part) is { IsPainted: true } ? $":{_pictureVersion}" : "")}", () => workshop.ShowPart(kit, slot, part));
         if (!picture.IsReady)
         {
             picture.PropertyChanged -= ShowFacts;
@@ -1756,8 +1761,6 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
         foreach (var row in ToolRows)
             row.Refresh();
         PullRow.Refresh();
-        foreach (var row in DyeRows)
-            row.Refresh();
     }
 }
 

@@ -1,3 +1,4 @@
+using System.Windows.Media.Imaging;
 using Shantiri.Core;
 
 namespace Shantiri.GUI.Views;
@@ -92,6 +93,23 @@ internal sealed record MotionBone(string Id, string Name)
     public override string ToString() => Name;
 }
 
+/// <summary>Fragment części do malowania.</summary>
+/// <param name="Spot">Null oznacza całą część.</param>
+/// <param name="Image">Wycinek tekstury albo null.</param>
+internal sealed record FragmentRow(TextureSpot? Spot, string Name, string Share, BitmapSource? Image)
+{
+    private const int LargestImage = 96;
+
+    public bool IsWhole => Spot is null;
+    public override string ToString() => IsWhole ? Name : $"{Name}, {Share} części";
+
+    /// <summary>Wycinek rozjaśniony tak, jak robi to światło w grze.</summary>
+    public static BitmapSource CreateImage(TextureImage picture) => ContentPreview.CreateImage(picture with
+    {
+        Pixels = [.. picture.Pixels.Select((value, i) => i % 4 == 3 ? value : (byte)Math.Min(255, value * SampleRow.GameLight))],
+    }, hasAlpha: true, LargestImage);
+}
+
 /// <summary>Kolor części do zmiany.</summary>
 /// <param name="Source">Kolor z pliku części.</param>
 /// <param name="Target">Kolor, który część ma teraz.</param>
@@ -107,7 +125,7 @@ internal sealed record ColorRow(string Source, string Target, string Share)
 internal sealed record SampleRow(string Name, string Color)
 {
     // Tyle mniej więcej rozjaśnia teksturę światło w grze, więc próbka wygląda jak na modelu.
-    private const float GameLight = 1.4f;
+    public const float GameLight = 1.4f;
 
     public string Shown => Light(Color);
     public override string ToString() => Name;

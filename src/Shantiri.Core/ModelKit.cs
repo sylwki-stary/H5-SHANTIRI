@@ -9,7 +9,7 @@ public sealed record KitSlot(string Id, string Name, bool IsWhole = false);
 
 /// <summary>Część z edytora grafiki albo z modelu innej jednostki.</summary>
 /// <param name="Slot">Miejsce, w którym zastępuje część z gry, albo null, gdy to dodatek nakładany na model.</param>
-/// <param name="File">Nazwa pliku .glb w folderze zestawu. Pusta, gdy część ma <see cref="Origin"/>.</param>
+/// <param name="File">Nazwa pliku .glb w folderze zestawu. Pusta, gdy część ma <see cref="Origin"/> albo <see cref="IsPainted"/>.</param>
 public sealed record KitPart(string Id, string Name, string? Slot, string File, int Triangles)
 {
     [JsonIgnore]
@@ -17,6 +17,12 @@ public sealed record KitPart(string Id, string Name, string? Slot, string File, 
 
     /// <summary>Skąd program bierze część z modelu innej jednostki. Null, gdy część ma własny plik.</summary>
     public KitOrigin? Origin { get; init; }
+
+    /// <summary>
+    /// Część z gry z tego miejsca, tylko w innych kolorach. Zestaw nie ma jej siatki ani tekstury, a trójkąty bierze z cięcia, więc można je dalej
+    /// zmieniać. Sam oryginał zostaje na liście bez zmian.
+    /// </summary>
+    public bool IsPainted { get; init; }
 
     /// <summary>Poprawka położenia, taka sama w każdym wyglądzie zestawu.</summary>
     public KitPlace Place { get; init; } = KitPlace.Original;
@@ -114,7 +120,7 @@ public sealed record ModelKit(string Name, string Model)
 
     /// <summary>Własna część pasuje tylko do linii, dla których powstała, więc przy niej linie się nie zmieniają.</summary>
     [JsonIgnore]
-    public bool IsCutLocked => Parts.Any(part => Slots.Any(slot => slot.Id == part.Slot && !slot.IsWhole));
+    public bool IsCutLocked => Parts.Any(part => !part.IsPainted && Slots.Any(slot => slot.Id == part.Slot && !slot.IsWhole));
 
     /// <summary>Ile różnych wyglądów da się złożyć, bez licznia pustych miejsc.</summary>
     [JsonIgnore]
@@ -155,6 +161,13 @@ public sealed record ModelKit(string Name, string Model)
                 Motion = known.Motion.Bone is { } bone ? known.Motion with { Bone = BoneSides.FindPair(bone, bones) } : known.Motion,
             };
         return this with { Parts = [.. Parts, copy] };
+    }
+
+    /// <summary>Dokłada kopię części z gry, której można zmienić kolory.</summary>
+    public ModelKit WithPainted(string slot, out KitPart part)
+    {
+        part = new(CreateId(), FindFreeName($"{Slots.First(known => known.Id == slot).Name} z gry"), slot, "", CountTriangles(slot)) { IsPainted = true };
+        return this with { Parts = [.. Parts, part] };
     }
 
     public static string CreateId() => Guid.NewGuid().ToString("N")[..8];

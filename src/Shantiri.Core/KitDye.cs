@@ -8,20 +8,16 @@ namespace Shantiri.Core;
 /// <param name="Target">Nowy średni kolor.</param>
 public sealed record KitDye(string Source, string Target)
 {
-    /// <summary>
-    /// Gotowe kolory. Są ciemne jak tekstury z gry, bo gra rozjaśnia je światłem. Jaśniejsze wyglądałyby w niej jak plastik.
-    /// </summary>
-    public static IReadOnlyList<(string Name, string Color)> Samples { get; } =
-    [
-        ("Niebieski", "#1c5674"), ("Turkusowy", "#1b6a6c"), ("Zielony", "#33502a"), ("Złoty", "#7a5418"), ("Brązowy", "#4a3020"),
-        ("Czerwony", "#701f1a"), ("Bordowy", "#4a1522"), ("Fioletowy", "#452a5c"), ("Szarobiały", "#7c7a76"), ("Czarny", "#1f1d1d"),
-    ];
+    /// <summary>Fragment części, którego dotyczy zmiana, albo null, gdy całej. Kolory fragmentu zastępują w nim kolory całej części.</summary>
+    public TextureSpot? Spot { get; init; }
 
-    public static Vector3 Parse(string color)
+    public static Vector3 Parse(string color) => TryParse(color, out var value) ? value : throw new InvalidDataException($"„{color}” to nie jest zapis koloru.");
+
+    public static bool TryParse(string color, out Vector3 value)
     {
-        if (color.Length != 7 || color[0] != '#' || !int.TryParse(color.AsSpan(1), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var value))
-            throw new InvalidDataException($"„{color}” to nie jest zapis koloru.");
-        return new Vector3(value >> 16 & 255, value >> 8 & 255, value & 255) / 255;
+        var code = color.Length == 7 && color[0] == '#' && int.TryParse(color.AsSpan(1), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var number) ? number : -1;
+        value = new Vector3(code >> 16 & 255, code >> 8 & 255, code & 255) / 255;
+        return code >= 0;
     }
 
     public static string Format(Vector3 color)
@@ -52,6 +48,17 @@ public sealed record KitDye(string Source, string Target)
         }
     }
 }
+
+/// <summary>Miejsce na teksturze części. Wskazuje fragment, w którym leży.</summary>
+/// <param name="Material">Numer materiału części.</param>
+/// <param name="X">Od 0 do 1.</param>
+/// <param name="Y">Od 0 do 1.</param>
+public sealed record TextureSpot(int Material, float X, float Y);
+
+/// <summary>Fragment części, który ma na teksturze osobne miejsce, na przykład but.</summary>
+/// <param name="Share">Jaką część powierzchni zajmuje, od 0 do 1.</param>
+/// <param name="Picture">Wycinek tekstury. Poza fragmentem jest przezroczysty.</param>
+public sealed record PartFragment(TextureSpot Spot, float Share, TextureImage Picture);
 
 /// <summary>Kolor, który widać na części.</summary>
 /// <param name="Share">Jaką część powierzchni zajmuje, od 0 do 1.</param>

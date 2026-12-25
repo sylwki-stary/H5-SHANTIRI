@@ -118,7 +118,7 @@ internal sealed class ModelKitBorrow(CoreSession session, PartPictures pictures)
     {
         if (_library is not { } library || _workshop is not { } workshop || _kit is not { } kit || session.ModelDesigner is not { } designer)
             return;
-        var (cancellation, kits) = (StartWork(), _kits.Where(other => other.Model == model && other.Parts.Any(part => part.Origin is null)).ToArray());
+        var (cancellation, kits) = (StartWork(), _kits.Where(other => other.Model == model && other.Parts.Any(part => part.File.Length > 0)).ToArray());
         (Tiles, TilesText) = ([], "Przeliczam części na szkielet tej jednostki.");
         Refresh();
         var (tiles, problem) = (new List<BorrowTile>(), "");
@@ -128,7 +128,7 @@ internal sealed class ModelKitBorrow(CoreSession session, PartPictures pictures)
             {
                 var opened = await Task.Run(() => designer.Open(library, other, session.Kits.GetFolder(other)), cancellation);
                 // Część wzięta z jeszcze innego modelu jest do wzięcia wprost z niego.
-                tiles.AddRange(other.Parts.Where(part => part.Origin is null).Select(part => new BorrowTile($"Twoje części z zestawu „{other.Name}”", part.Name, Count(part.Triangles), part, 0,
+                tiles.AddRange(other.Parts.Where(part => part.File.Length > 0).Select(part => new BorrowTile($"Twoje części z zestawu „{other.Name}”", part.Name, Count(part.Triangles), part, 0,
                     pictures.Get($"{PictureKey}{other.Folder}:{part.Id}", () => opened.ShowPart(other, part.Slot, part.Id)), target => workshop.Take(target, opened, other, part.Id), Refresh)));
             }
             var found = await Task.Run(() => workshop.FindParts(kit, model), cancellation);

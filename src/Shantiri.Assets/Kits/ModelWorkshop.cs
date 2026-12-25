@@ -32,6 +32,9 @@ internal sealed class ModelWorkshop : IModelWorkshop
     private readonly Dictionary<string, (ReadyPart Source, string Key, ReadyPart Part)> _dyed = [];
     private readonly Dictionary<string, RelativeModel> _relatives = [];
     private readonly Dictionary<string, (byte[] Cut, ReadyPart Part)> _borrowed = [];
+    private readonly Dictionary<string, (byte[] Cut, ReadyPart Part)> _painted = [];
+    private readonly Lazy<ImportedVertex[][]> _vertices;
+    private (ReadyPart? Source, ReadyPart Part, Dictionary<int, TextureMap> Maps) _textures = (null, null!, []);
 
     public ModelWorkshop(ResourceLibrary game, string model, string folder, IAnimator animator, Func<byte[], TextureImage>? decode)
     {
@@ -43,6 +46,7 @@ internal sealed class ModelWorkshop : IModelWorkshop
         _mesh = new(_source.Parts);
         _size = Math.Max(1e-3f, Vector3.Distance(_source.Content.Min, _source.Content.Max));
         _tools = new(CreateTools);
+        _vertices = new(() => [.. _source.Parts.Select(part => GamePiece.ReadVertices(part).ToArray())]);
         _scene = new(() => new ModelExporter(_source, animator).Export().Scene);
     }
 
@@ -307,7 +311,7 @@ internal sealed class ModelWorkshop : IModelWorkshop
         var added = new Dictionary<(object Images, GltfMaterial Material), int>();
         foreach (var (_, id) in FindOwn(kit, look))
         {
-            var (part, name) = (Place(kit, id).Part, kit.FindPart(id)!.Name);
+            var (part, name) = (Uncover(Place(kit, id), hidden).Part, kit.FindPart(id)!.Name);
             int[] numbers = [.. part.Materials.Select(AddMaterial)];
             foreach (var (index, mesh) in part.Meshes.Index())
             {
@@ -377,12 +381,14 @@ internal sealed class ModelWorkshop : IModelWorkshop
         else
             foreach (var (slot, id) in FindOwn(kit, look))
             {
-                var part = Place(kit, id);
+                var part = Uncover(Place(kit, id), hidden);
                 pieces.AddRange(CreateOwn(slot, id, part, slot is not null ? moves[FindSlot(kit, slot)] : spread == 0 ? Vector3.Zero
                     : FindMove(part.Part.Meshes.SelectMany(mesh => mesh.Vertices).Select(vertex => vertex.Position)) * spread * 2));
             }
         return Finish(pieces);
     }
+
+    private static PlacedPart Uncover(PlacedPart placed, HashSet<int> hidden) => placed with { Part = GamePiece.Without(placed.Part, hidden) };
 
     private Vector3 FindMove(ModelKit kit, int slot) => FindMove(Enumerable.Range(0, _mesh.Count).Where(triangle => kit.Cut[triangle] == slot).Select(_mesh.GetCenter));
 
@@ -452,6 +458,8 @@ internal sealed class ModelWorkshop : IModelWorkshop
     private PlacedPart Place(ModelKit kit, string id)
     {
         var (part, known) = (Load(kit, id), kit.FindPart(id)!);
+        if (part.Meshes.Count == 0)
+            return new(part, Vector3.Zero); // Pędzel zabrał temu miejscu wszystkie trójkąty.
         lock (_lock)
             if (_placed.TryGetValue(id, out var last) && last.Part == part && last.Known == known && last.Cut == kit.Cut)
                 return last.Placed;
@@ -463,7 +471,7 @@ internal sealed class ModelWorkshop : IModelWorkshop
                 placed = placed with { Hidden = cover.FindHidden(placed.Part) };
             placed = placed with { Part = rig.Bind(placed.Part, known.Motion) };
         }
-        if (known.Dyes.Count > 0 && PartDyer.CanDye(part))
+        if (known.Dyes.Count > 0)
         {
             var dyed = Dye(known, part);
             placed = placed with { Part = placed.Part with { Materials = dyed.Materials, Images = dyed.Images, Looks = dyed.Looks } };
@@ -483,13 +491,53 @@ internal sealed class ModelWorkshop : IModelWorkshop
                 _dyed[known.Id] = (part, key, same);
                 return same;
             }
-        var dyed = PartDyer.Dye(part, known.Dyes);
+        var (open, maps) = OpenTextures(part);
+        var dyed = PartDyer.Dye(part, open, maps, known.Dyes);
         lock (_lock)
             _dyed[known.Id] = (part, key, dyed);
         return dyed;
     }
 
-    public IReadOnlyList<PartColor> FindColors(ModelKit kit, string part) => PartDyer.FindColors(Load(kit, part));
+    /// <summary>Część z obrazami z gry i mapy jej tekstur. Przy mieszaniu koloru są potrzebne raz za razem, więc ostatnie zostają.</summary>
+    private (ReadyPart Part, Dictionary<int, TextureMap> Maps) OpenTextures(ReadyPart part)
+    {
+        lock (_lock)
+            if (_textures.Source == part)
+                return (_textures.Part, _textures.Maps);
+        var open = GamePiece.Embed(part, _source);
+        var maps = PartDyer.CreateMaps(open);
+        lock (_lock)
+            _textures = (part, open, maps);
+        return (open, maps);
+    }
+
+    public IReadOnlyList<PartColor> FindColors(ModelKit kit, string part, TextureSpot? spot = null)
+    {
+        var (open, maps) = OpenTextures(Load(kit, part));
+        return PartDyer.FindColors(open, maps, spot);
+    }
+
+    public IReadOnlyList<PartFragment> FindFragments(ModelKit kit, string part)
+    {
+        var (open, maps) = OpenTextures(Load(kit, part));
+        return PartDyer.FindFragments(open, maps, [.. kit.FindPart(part)!.Dyes.Select(dye => dye.Spot).OfType<TextureSpot>()]);
+    }
+
+    public TextureSpot FindSpot(ModelKit kit, string part, KitView view, int number, int triangle)
+    {
+        var (ready, mesh, piece) = (Load(kit, part), view.Model.Parts[number].Mesh, view.Pieces[number]);
+        // Własna część ma siatki w kolejności z pliku, a po oryginalnej widać tylko, z którego jest materiału.
+        var index = piece.Part is not null ? view.Pieces.Take(number).Count(other => other.Part == piece.Part) : ready.Looks.Index().FirstOrDefault(look => look.Item == view.Model.Parts[number].Material).Index;
+        var center = Enumerable.Range(triangle * 3, 3).Aggregate(Vector2.Zero, (sum, corner) => sum + mesh.Vertices[mesh.Indices[corner]].Texture) / 3;
+        return PartDyer.CreateSpot(ready.Meshes[Math.Min(index, ready.Meshes.Count - 1)].Material, center);
+    }
+
+    public PartFragment? FindFragment(ModelKit kit, string part, IReadOnlyList<PartFragment> fragments, TextureSpot spot)
+    {
+        if (!OpenTextures(Load(kit, part)).Maps.TryGetValue(spot.Material, out var map) || map.Find(new Vector2(spot.X, spot.Y)) is not (>= 0 and var wanted))
+            return null;
+        return fragments.FirstOrDefault(fragment => fragment.Spot.Material == spot.Material && map.Find(new Vector2(fragment.Spot.X, fragment.Spot.Y)) == wanted);
+    }
 
     public string GuessGroup(ModelKit kit, string part) => _tools.Value.Rig.GuessGroup(Place(kit, part).Part);
 
@@ -516,6 +564,8 @@ internal sealed class ModelWorkshop : IModelWorkshop
     private ReadyPart Load(ModelKit kit, string id)
     {
         var part = kit.FindPart(id) ?? throw new InvalidDataException("Tej części nie ma już w zestawie.");
+        if (part.IsPainted)
+            return LoadPainted(kit, part);
         if (part.Origin is { } origin)
             return Load(kit, part, origin);
         var path = Path.Combine(_folder, part.File);
@@ -530,6 +580,19 @@ internal sealed class ModelWorkshop : IModelWorkshop
             _ready[part.File] = (time, ready); // Kopie części czytają ten sam plik, więc mają też wspólne tekstury.
             return ready;
         }
+    }
+
+    /// <summary>Część z gry według obecnego cięcia. Kolory dokłada dopiero <see cref="Place"/>.</summary>
+    private ReadyPart LoadPainted(ModelKit kit, KitPart part)
+    {
+        lock (_lock)
+            if (_painted.TryGetValue(part.Slot!, out var known) && known.Cut == kit.Cut)
+                return known.Part;
+        var slot = FindSlot(kit, part.Slot);
+        var ready = GamePiece.Pick(_source, _mesh, _vertices.Value, triangle => kit.Cut[triangle] == slot, part.Name);
+        lock (_lock)
+            _painted[part.Slot!] = (kit.Cut, ready);
+        return ready;
     }
 
     // Edytor może jeszcze trzymać otwarty plik.
