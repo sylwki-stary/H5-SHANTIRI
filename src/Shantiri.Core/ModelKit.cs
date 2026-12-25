@@ -65,6 +65,10 @@ public sealed record KitLook
     public IReadOnlyList<string> Additions { get; init; } = [];
     public KitProportions Proportions { get; init; } = KitProportions.Original;
 
+    /// <summary>Ujęcie dla ikony jednostki albo null, gdy zostaje ikona z gry.</summary>
+    public KitIcon? Icon { get; init; }
+
+    /// <summary>Sam model jest taki, jak na początku. Ikona może być nowa.</summary>
     [JsonIgnore]
     public bool IsOriginal => Choices.Count == 0 && Additions.Count == 0 && Proportions.IsOriginal;
 
@@ -88,7 +92,7 @@ public sealed record KitLook
     };
 
     public bool IsSame(KitLook other) => Choices.Count == other.Choices.Count && Choices.All(choice => other.Choices.GetValueOrDefault(choice.Key) == choice.Value)
-        && Additions.ToHashSet().SetEquals(other.Additions) && Proportions == other.Proportions;
+        && Additions.ToHashSet().SetEquals(other.Additions) && Proportions == other.Proportions && Icon == other.Icon;
 }
 
 /// <summary>Zapisany wygląd jednostki.</summary>
@@ -124,6 +128,9 @@ public sealed record ModelKit(string Name, string Model)
 
     /// <summary>Wygląd, nad którym trwa praca.</summary>
     public KitLook Look { get; init; } = new();
+
+    /// <summary>Nowy wygląd dostaje też jednostka na mapie przygody, gdzie gra ma dla niej osobny, prostszy model.</summary>
+    public bool IsOnMap { get; init; } = true;
 
     /// <summary>Znaczniki miejsc i grup dodatków, których nie rusza losowanie. Grupy mają przed sobą <see cref="GroupLock"/>.</summary>
     public IReadOnlyList<string> Locked { get; init; } = [];

@@ -53,6 +53,8 @@ public sealed class ModelViewport : FrameworkElement
             view._hover = null;
         view.InvalidateVisual();
     });
+    public static readonly DependencyProperty FramedProperty = DependencyProperty.Register(nameof(Framed), typeof(SceneCamera), typeof(ModelViewport),
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.BindsTwoWayByDefault, (sender, e) => ((ModelViewport)sender).UseFrame((SceneCamera?)e.OldValue, (SceneCamera?)e.NewValue)));
     public static readonly DependencyProperty BonesProperty = Register<IReadOnlyList<BonePoint>>(nameof(Bones), view => view.InvalidateVisual());
     public static readonly DependencyProperty OptionsProperty = DependencyProperty.Register(nameof(Options), typeof(PreviewOptions), typeof(ModelViewport),
         new((sender, e) => ((ModelViewport)sender).UseOptions((PreviewOptions?)e.OldValue, (PreviewOptions?)e.NewValue)));
@@ -67,6 +69,7 @@ public sealed class ModelViewport : FrameworkElement
 
     private float _yaw = StartYaw, _pitch = StartPitch, _zoom = 1;
     private Vector3 _target;
+    private (Vector3 Target, float Yaw, float Pitch, float Zoom)? _outside; // Widok sprzed ujęcia w ramce.
     private float _reach;
     private float _floor; // Obrót i zbliżanie nie schodzą kamerą sceny niżej, bo pod gruntem nic nie widać.
     private Point _mouse, _pressed;
@@ -118,6 +121,12 @@ public sealed class ModelViewport : FrameworkElement
 
     /// <summary>Część, przy której widać uchwyty do ustawiania, albo null. Poza uchwytami mysz działa tak jak zawsze.</summary>
     public PlaceTarget? Placed { get => (PlaceTarget?)GetValue(PlacedProperty); set => SetValue(PlacedProperty, value); }
+
+    /// <summary>
+    /// Kamera obrazka, który powstaje z kwadratowej ramki na środku podglądu, albo null, gdy ramki nie ma. Ruch myszy zmienia tę kamerę, a po
+    /// zdjęciu ramki wraca wcześniejszy widok. Działa tylko z pojedynczym modelem.
+    /// </summary>
+    public SceneCamera? Framed { get => (SceneCamera?)GetValue(FramedProperty); set => SetValue(FramedProperty, value); }
 
     /// <summary>Powierzchnia, siatka i szkielet, wspólne dla wszystkich podglądów.</summary>
     public PreviewOptions? Options { get => (PreviewOptions?)GetValue(OptionsProperty); set => SetValue(OptionsProperty, value); }
@@ -242,6 +251,7 @@ public sealed class ModelViewport : FrameworkElement
             Place(scene.Camera);
         else
             Place(new(Model is { } model ? (model.Min + model.Max) / 2 : default, 0, StartYaw, StartPitch, FieldOfView));
+        MoveFrame(FindWholeDistance());
         Redraw();
     }
 
@@ -293,6 +303,44 @@ public sealed class ModelViewport : FrameworkElement
 
     private SceneCamera FindCamera() => FindFlightCamera() ?? new(_target, FindDistance(), _yaw, _pitch, FindFieldOfView());
 
+    private void UseFrame(SceneCamera? old, SceneCamera? camera)
+    {
+        if (camera is not null)
+        {
+            if (old is null)
+                _outside = (_target, _yaw, _pitch, _zoom);
+            (_target, _yaw, _pitch) = (camera.Target, camera.Yaw, camera.Pitch);
+        }
+        else if (_outside is { } outside)
+        {
+            (_target, _yaw, _pitch, _zoom) = outside;
+            _outside = null;
+        }
+        Redraw();
+        InvalidateVisual();
+    }
+
+    /// <summary>Oddaje właścicielowi ramki kamerę po ruchu użytkownika.</summary>
+    private void MoveFrame(float? distance = null)
+    {
+        if (Framed is { } camera)
+            SetCurrentValue(FramedProperty, camera with { Target = _target, Yaw = _yaw, Pitch = _pitch, Distance = distance ?? camera.Distance });
+    }
+
+    /// <summary>Bok ramki w pikselach. Wynika z kątów widzenia obrazka i podglądu, więc ramka pokazuje dokładnie to, co będzie na obrazku.</summary>
+    private double FindFrameSize(SceneCamera framed) => ActualHeight * Math.Tan(framed.FieldOfView * Math.PI / 360) / Math.Tan(FindFieldOfView() * Math.PI / 360);
+
+    private void DrawFrame(DrawingContext context, SceneCamera framed)
+    {
+        var side = FindFrameSize(framed);
+        var frame = new Rect((ActualWidth - side) / 2, (ActualHeight - side) / 2, side, side);
+        var around = Geometry.Combine(new RectangleGeometry(new(RenderSize)), new RectangleGeometry(frame), GeometryCombineMode.Exclude, null);
+        context.PushOpacity(0.6);
+        context.DrawGeometry(Background, null, around);
+        context.Pop();
+        context.DrawRectangle(null, new((Brush)FindResource("Accent"), 2), frame);
+    }
+
     private float FindFieldOfView() => Model?.Scene?.Camera.FieldOfView ?? FieldOfView;
 
     protected override void OnRender(DrawingContext context)
@@ -303,6 +351,8 @@ public sealed class ModelViewport : FrameworkElement
             context.DrawImage(_image, new(RenderSize));
         var bones = Model is { Scene: null } shown && _image is not null ? FindBones(shown) : null;
         _bones = bones is null ? null : new(bones, FindPose(Model!), FindCamera(), RenderSize);
+        if (Framed is { } framed && _image is not null)
+            DrawFrame(context, framed);
         _bones?.Draw(context, _hoverBone, Bones is not null ? ChosenBone : bones!.Index().Where(bone => bone.Item.Name == _ownBone).Select(bone => (int?)bone.Index).FirstOrDefault(), this);
         _gizmo = Placed is { } target && Model is { } model && _image is not null ? PlaceGizmo.Create(target, model, FindPose(model), FindCamera(), RenderSize) : null;
         _gizmo?.Draw(context, _handle?.Axis ?? _hover, key => (Brush)FindResource(key));
@@ -517,6 +567,7 @@ public sealed class ModelViewport : FrameworkElement
         _yaw = (_yaw + yaw) % 360;
         _pitch = Math.Clamp(_pitch + pitch, -MaxPitch, MaxPitch);
         KeepAboveFloor();
+        MoveFrame();
         Redraw();
     }
 
@@ -540,12 +591,19 @@ public sealed class ModelViewport : FrameworkElement
         }
         var up = new Vector3(yawSin * pitchSin, -yawCos * pitchSin, pitchCos);
         _target += (up * y - right * x) * unitsPerPixel;
+        MoveFrame();
         _floor = Math.Min(_floor, FindEyeHeight());
         Redraw();
     }
 
     private void Zoom(float steps)
     {
+        if (Framed is { } framed)
+        {
+            var whole = FindWholeDistance();
+            MoveFrame(Math.Clamp(framed.Distance / MathF.Pow(ZoomStep, steps), whole / MaxZoom, whole / MinZoom));
+            return;
+        }
         TakeCamera();
         _zoom = Math.Clamp(_zoom * MathF.Pow(ZoomStep, steps), Model?.Scene is { IsMap: true } ? MinMapZoom : MinZoom, MaxZoom);
         KeepAboveFloor();
@@ -557,9 +615,15 @@ public sealed class ModelViewport : FrameworkElement
     {
         if (Model?.Scene is { } scene)
             return scene.Camera.Distance / _zoom;
+        return Framed?.Distance ?? FindWholeDistance() / _zoom;
+    }
+
+    /// <summary>Odległość, z której w obrazie mieści się cały pojedynczy model.</summary>
+    private float FindWholeDistance()
+    {
         var radius = Model is { } model ? Math.Max(Vector3.Distance(model.Min, model.Max) / 2, Math.Max(_reach, 0.001f)) : 1;
         var half = MathF.Tan(FieldOfView * MathF.PI / 360) * (float)Math.Min(1, ActualWidth / Math.Max(1, ActualHeight));
-        return radius / MathF.Sin(MathF.Atan(half)) / _zoom;
+        return radius / MathF.Sin(MathF.Atan(half));
     }
 
     // W grze tekstury, woda i liście ruszają się także wtedy, gdy on stoi.

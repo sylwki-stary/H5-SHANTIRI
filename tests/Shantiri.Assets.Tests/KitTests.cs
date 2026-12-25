@@ -98,6 +98,22 @@ public sealed class KitTests : IDisposable
     }
 
     [Fact]
+    public void Portrait_shows_the_whole_head_where_the_pose_puts_it()
+    {
+        var view = _workshop.Show(_kit, new());
+        var still = _workshop.FindPortrait(view, null)!;
+        Matrix4x4[] bones = [.. Enumerable.Repeat(Matrix4x4.Identity, 5)];
+        bones[3] = Matrix4x4.CreateTranslation(0, 0, 2);
+        var moved = _workshop.FindPortrait(view, new(bones, [1, 1]))!;
+
+        // Kość głowy rusza dwoma najwyższymi pierścieniami.
+        Assert.InRange(still.Center.Z, HeadStart, 5);
+        Assert.True(still.Size > 1);
+        Assert.Equal(still.Center + new Vector3(0, 0, 2), moved.Center);
+        Assert.Null(_workshop.FindPortrait(_workshop.ShowPart(_kit, FindSlot("Broń"), null), null));
+    }
+
+    [Fact]
     public void Removed_mesh_leaves_no_triangles()
     {
         var import = _workshop.Compose(_kit, new KitLook().Choose(FindSlot("Broń"), KitLook.None));

@@ -27,6 +27,7 @@ internal static class StartupSmoke
     private const string TestWave = "bin/Sounds/00000000-0000-0000-0000-000000000004";
     private const string TestScene = "Scenes/Test.(ArenaDesc).xdb";
     private const string TestSign = "MapObjects/Test.(AdvMapSignShared).xdb";
+    private const string TestIcon = "Units/test_icon";
     private const string TestUnit = "Characters/Test.(Character).xdb";
     private const string TestParticles = "bin/Effects/00000000-0000-0000-0000-000000000003";
 
@@ -83,6 +84,9 @@ internal static class StartupSmoke
                 </AdvMapSignShared>
                 """);
             Add(TestUnit, "<Character><Model href=\"/Units/Test.(Model).xdb#xpointer(/Model)\"/></Character>");
+            Add(TestIcon + ".xdb", "<Texture><DestName href=\"test_icon.dds\"/></Texture>");
+            Add("Units/Test.(CreatureVisual).xdb", $"<CreatureVisual><Icon128 href=\"/{TestIcon}.xdb#xpointer(/Texture)\"/><AnimCharacter href=\"/{TestUnit}#xpointer(/Character)\"/></CreatureVisual>");
+            AddBytes(TestIcon + ".dds", CreateTexture());
             AddBytes(TestWave, CreateSound());
             AddBytes(TestTexture, CreateTexture());
             AddBytes(TestGeometry, CreateGeometry());
@@ -117,7 +121,7 @@ internal static class StartupSmoke
                 await VisitAllViews(window);
                 session.SetGameFolder(game);
                 await session.LibraryLoading;
-                if (session.Library is not { Files.Count: 13, HasLinks: true } library || library.GetMissing(library.GetFile(TestObject)!).Count != 1)
+                if (session.Library is not { Files.Count: 16, HasLinks: true } library || library.GetMissing(library.GetFile(TestObject)!).Count != 1)
                     errors.WriteLine("Nie odczytano archiwum utworzonego na próbę.");
                 await VisitAllViews(window);
                 foreach (var (view, path) in new[]
@@ -516,6 +520,15 @@ internal static class StartupSmoke
         tabs.SelectedIndex = 4;
         if (!await WaitFor(() => Find<TextBlock>(view).First(block => block.Name == "MarkBlock").IsVisible) || IsEnabled("RemovePieceButton"))
             errors.WriteLine("Projektant modeli nie pokazał kawałków części.");
+        // Ikona powstaje z tego, co jest w ramce, a po zapisie trafia do moda razem z modelem.
+        var icon = Find<ToggleButton>(view).First(button => button.Name == "IconToggle");
+        icon.IsChecked = true;
+        if (!await WaitFor(() => Find<ModelViewport>(view).First().Framed is not null && Find<Image>(view).First(image => image.Name == "NewIconImage").Source is not null
+            && session.Kits.Load(out _) is [{ Look.Icon: not null }]))
+            errors.WriteLine("Projektant modeli nie zrobił ikony.");
+        icon.IsChecked = false;
+        if (!await WaitFor(() => Find<ModelViewport>(view).First().Framed is null))
+            errors.WriteLine("Projektant modeli nie zdjął ramki ikony.");
         // Mała gra z testu ma tylko jeden szkielet, więc wybór części innych jednostek jest pusty, ale musi się otworzyć i zamknąć.
         await WaitFor(() => IsEnabled("BorrowButton"));
         Click("BorrowButton");
@@ -527,6 +540,8 @@ internal static class StartupSmoke
         await WaitFor(() => IsEnabled("SaveButton"));
         Click("SaveButton");
         await WaitForMods(1);
+        if (session.Library!.GetFile(TestIcon + ".dds")!.Winner.Source.Kind != ResourceSourceKind.Extra)
+            errors.WriteLine("Projektant modeli nie zapisał ikony w modzie.");
         // Nowy zestaw może zacząć od modelu, który jest już w modzie, i trzyma jego kopię.
         Click("NewKitButton");
         if (!await WaitFor(() => Find<RadioButton>(view).First(button => button.Name == "StartFromMod") is { IsVisible: true, IsChecked: true }))

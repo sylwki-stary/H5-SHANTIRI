@@ -45,6 +45,7 @@ Kolejność ustalił właściciel 23 grudnia 2026. Każdy etap zaczyna się na j
 | 13k. Modele z moda w projektancie modeli | zestaw zaczyna od nowego modelu jednostki z moda albo od oryginału, a części nowych modeli można brać do innych zestawów | zestaw od wersji z moda wygląda tak samo po usunięciu moda |
 | 13l. Model prosto z zasobów | model zaznaczony w Zasobach trafia do istniejącego zestawu, w częściach albo w całości, albo zaczyna nowy zestaw | projektant modeli otwiera się od razu z zaznaczonym modelem |
 | 13m. Edycja części | usuwanie kawałków części i zamiana ich w dodatek, materiał (połysk, odbicia, świecenie, krycie), własna tekstura przez plik PNG, proporcje jednostki | Chłop z Renegatów bez sakiewek, z większą głową i własną teksturą wygląda w grze tak, jak w podglądzie |
+| 13n. Mapa przygody i ikona | nowy wygląd także na mapie przygody, ikona jednostki z podglądu | Chłop po zapisie wygląda na mapie tak samo jak w bitwie i ma nową ikonę |
 
 ## Na później
 
@@ -62,7 +63,7 @@ Etapy odłożone przez właściciela. Żaden nie zaczyna się bez jego polecenia
 
 24 grudnia 2026 właściciel zlecił wymianę modeli z edytorami, wszystkie etapy od 11a do 11d naraz.
 
-25 grudnia 2026 właściciel rozdzielił projektanta na dwa: obiektów (etap 12) i modeli (etapy od 13a do 13c). Zatwierdził ich [makietę](https://claude.ai/artifact/Uuqb6z9LWrZZbGF2SBb1AZ) i zlecił najpierw etap 12. Tego samego dnia zlecił pierwszą wersję etapów 13a do 13c, na Chłopie z Przystani. Modeli z mapy przygody (LOD) ta wersja nie zmienia. Potwierdził, że złożony Chłop działa w grze, i zlecił edytor położenia części, a potem etapy od 13d do 13m. Dotychczasowy Projektant z etapu 5 nazywa się teraz Projektant efektów. Po obejrzeniu etapu 12 właściciel dodał do niego projekty: nowy od czystego pliku albo z istniejącego obiektu, każdy w swojej zakładce i z własną nazwą, oraz odkładanie do nich plików z widoku Zasoby. Potem dodał śledzenie odnośników klocka aż do końca, podmianę dalszych plików, folder projektu z lokalnymi kopiami i wskazywanie plików z dysku.
+25 grudnia 2026 właściciel rozdzielił projektanta na dwa: obiektów (etap 12) i modeli (etapy od 13a do 13c). Zatwierdził ich [makietę](https://claude.ai/artifact/Uuqb6z9LWrZZbGF2SBb1AZ) i zlecił najpierw etap 12. Tego samego dnia zlecił pierwszą wersję etapów 13a do 13c, na Chłopie z Przystani. Potwierdził, że złożony Chłop działa w grze, i zlecił edytor położenia części, a potem etapy od 13d do 13n. Dotychczasowy Projektant z etapu 5 nazywa się teraz Projektant efektów. Po obejrzeniu etapu 12 właściciel dodał do niego projekty: nowy od czystego pliku albo z istniejącego obiektu, każdy w swojej zakładce i z własną nazwą, oraz odkładanie do nich plików z widoku Zasoby. Potem dodał śledzenie odnośników klocka aż do końca, podmianę dalszych plików, folder projektu z lokalnymi kopiami i wskazywanie plików z dysku.
 
 Podgląd nie pokazuje jeszcze: mgły wojny, śladów za bohaterem i przezroczystości obiektów, które zasłaniają widok. To części rozgrywki, a nie wyglądu plików.
 

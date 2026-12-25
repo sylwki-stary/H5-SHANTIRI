@@ -257,7 +257,7 @@ public sealed class ModelExchange(IAnimator animator, Func<byte[], TextureImage>
         return source;
     }
 
-    private static bool IsSame(ResourceLibrary game, string path, byte[] content) =>
+    internal static bool IsSame(ResourceLibrary game, string path, byte[] content) =>
         game.GetFile(path) is { } file && game.Read(file, bytes => bytes.AsSpan().SequenceEqual(content) ? "" : null) is not null;
 
     /// <summary>Pliki, które od eksportu zmienił ktoś inny.</summary>

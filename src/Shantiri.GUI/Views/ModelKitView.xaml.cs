@@ -202,6 +202,10 @@ public partial class ModelKitView : UserControl, IResourceView, IStateView
 
     private void ResetProportions(object sender, RoutedEventArgs e) => Model.ResetProportions();
 
+    private void ShowHead(object sender, RoutedEventArgs e) => Model.ShowHead();
+
+    private void ResetIcon(object sender, RoutedEventArgs e) => Model.ResetIcon();
+
     private void ToggleLock(object sender, RoutedEventArgs e) => Model.ToggleLock((SlotRow)((FrameworkElement)sender).DataContext);
 
     private void MirrorPart(object sender, RoutedEventArgs e) => Model.Copy(isMirrored: true);

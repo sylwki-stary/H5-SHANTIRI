@@ -30,7 +30,7 @@ internal sealed class BoneMatch
             numbers.TryAdd(bone.Name, number);
         int[] own = [.. from.Bones.Select(bone => numbers.GetValueOrDefault(bone.Name, -1))];
         (_joints, _moves) = (new int[own.Length], new Matrix4x4[own.Length]);
-        (Shared, var scale) = Compare(from, to, own);
+        (Shared, Scale) = Compare(from, to, own);
         // Kość, której tu nie ma, na przykład łokieć, oddaje siatkę najbliższej nadrzędnej.
         for (var bone = 0; bone < own.Length; bone++)
         {
@@ -40,12 +40,15 @@ internal sealed class BoneMatch
             if (known < 0)
                 known = Array.FindIndex(own, number => number >= 0);
             (_joints[bone], _moves[bone]) = known < 0 ? (0, Matrix4x4.Identity)
-                : (own[known], Join(from.Bones[known].InverseBind, ExchangeAxes.Invert(to.Bones[own[known]].InverseBind), scale));
+                : (own[known], Join(from.Bones[known].InverseBind, ExchangeAxes.Invert(to.Bones[own[known]].InverseBind), Scale));
         }
     }
 
     /// <summary>Ile kości ma w obu szkieletach tę samą nazwę, tę samą nadrzędną i podobną długość.</summary>
     public int Shared { get; }
+
+    /// <summary>Ile razy kości drugiego szkieletu są dłuższe.</summary>
+    public float Scale { get; }
 
     /// <summary>
     /// Zwykle wielkość modelu jest już w macierzach kości, jak u Chłopa i jego ulepszenia. Gdy jej tam nie ma, a kości są dłuższe, siatkę trzeba
