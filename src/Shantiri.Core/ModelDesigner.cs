@@ -77,6 +77,38 @@ public interface IModelWorkshop
     /// <summary>Który z fragmentów leży w tym miejscu tekstury, albo null.</summary>
     PartFragment? FindFragment(ModelKit kit, string part, IReadOnlyList<PartFragment> fragments, TextureSpot spot);
 
+    /// <summary>Kawałek części w wskazanym miejscu.</summary>
+    /// <param name="number">Numer części w <see cref="KitView.Pieces"/>.</param>
+    /// <param name="brush">Wielkość pędzla, tak jak w <see cref="Paint"/>.</param>
+    IReadOnlySet<int> FindPiece(ModelKit kit, string part, KitView view, int number, int triangle, PieceReach reach, float brush = 0);
+
+    /// <summary>Co będzie, gdy te kawałki znikną z części.</summary>
+    PartPiece CheckPiece(ModelKit kit, string part, IReadOnlySet<int> triangles);
+
+    /// <summary>Usuwa kawałki z części. Reszta zostaje na swoim miejscu.</summary>
+    ModelKit RemovePiece(ModelKit kit, string part, IReadOnlySet<int> triangles);
+
+    /// <summary>Przywraca wszystko, co usunięto z części. Reszta zostaje na swoim miejscu.</summary>
+    ModelKit RestorePieces(ModelKit kit, string part);
+
+    /// <summary>Usuwa kawałki z części i robi z nich dodatek, który leży dokładnie tam, gdzie leżały.</summary>
+    ModelKit DetachPiece(ModelKit kit, string part, IReadOnlySet<int> triangles, string name, out KitPart addition);
+
+    /// <summary>Materiał części przed zmianą. Wszystkie pola mają wartość. Gdy część ma kilka materiałów, liczy się ten, który zajmuje najwięcej miejsca.</summary>
+    KitFinish FindFinish(ModelKit kit, string part);
+
+    /// <summary>Tekstury części, od tej, która zajmuje najwięcej miejsca.</summary>
+    IReadOnlyList<PartTexture> FindTextures(ModelKit kit, string part);
+
+    /// <summary>Tekstura części taka, jaką widać na modelu, w formacie PNG.</summary>
+    byte[] WriteTexture(ModelKit kit, string part, string material);
+
+    /// <summary>Czyta obraz z edytora i zamienia go na PNG, który przyjmie <see cref="ModelKitStore.AddTexture"/>.</summary>
+    byte[] ReadTexture(byte[] file);
+
+    /// <summary>Miejsca, których proporcje można zmienić.</summary>
+    KitRegions Regions { get; }
+
     /// <summary>Kość, która rusza częścią najmocniej, albo null, gdy część nie ma kości.</summary>
     string? FindBone(ModelKit kit, string part);
 
@@ -86,7 +118,8 @@ public interface IModelWorkshop
 
     /// <summary>Model złożony z wybranych części.</summary>
     /// <param name="spread">Jak daleko rozsunąć części, od 0 do 1.</param>
-    KitView Show(ModelKit kit, KitLook look, float spread = 0);
+    /// <param name="mark">Kawałki do wyróżnienia albo null.</param>
+    KitView Show(ModelKit kit, KitLook look, float spread = 0, KitMark? mark = null);
 
     /// <summary>Oryginał z miejscami w różnych kolorach.</summary>
     /// <param name="colors">Kolory miejsc, od 0 do 1. Gdy jest ich mniej niż miejsc, powtarzają się.</param>
@@ -155,6 +188,9 @@ public sealed record KitView(ModelContent Model, IReadOnlyList<KitPiece> Pieces)
 /// <param name="Triangles">Numery trójkątów modelu z gry. Puste dla własnej części.</param>
 public sealed record KitPiece(string? Slot, string? Part, int[] Triangles)
 {
+    /// <summary>Numery trójkątów w części, w kolejności z podglądu. W części z gry to te same numery co <see cref="Triangles"/>.</summary>
+    public int[] Numbers { get; init; } = Triangles;
+
     /// <summary>Środek obrotu własnej części, już po przesunięciu.</summary>
     public Vector3 Center { get; init; }
 }

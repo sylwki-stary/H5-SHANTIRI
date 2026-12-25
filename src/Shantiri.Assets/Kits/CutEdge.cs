@@ -182,6 +182,7 @@ internal sealed class CutEdge
     {
         public List<ImportedVertex> Vertices { get; } = [.. part.Vertices];
         public List<int> Indices { get; } = [.. part.Indices];
+        private readonly List<int> _numbers = [.. part.Numbers];
 
         /// <summary>Rogi trójkątów, na które patrzy szukanie brzegu.</summary>
         public List<int> Watched { get; private set; } = [.. Enumerable.Range(0, part.Indices.Length)];
@@ -214,16 +215,23 @@ internal sealed class CutEdge
             var middle = Vertices.Count - 1;
             (Indices[triangle * 3], Indices[triangle * 3 + 1], Indices[triangle * 3 + 2]) = (a, middle, c);
             Indices.AddRange([middle, b, c]);
+            if (_numbers.Count > 0)
+                _numbers.Add(_numbers[triangle]); // Obie połowy znikają i wracają razem.
             Watched.AddRange([Indices.Count - 3, Indices.Count - 2, Indices.Count - 1]);
         }
 
         public ImportedPart Write()
         {
-            var indices = new List<int>(Indices.Count);
+            var (indices, numbers) = (new List<int>(Indices.Count), new List<int>(_numbers.Count));
             for (var i = 0; i < Indices.Count; i += 3)
-                if (GetPlace(i) != GetPlace(i + 1) && GetPlace(i + 1) != GetPlace(i + 2) && GetPlace(i) != GetPlace(i + 2))
-                    indices.AddRange([Indices[i], Indices[i + 1], Indices[i + 2]]);
-            return part with { Vertices = [.. Vertices], Indices = [.. indices] };
+            {
+                if (GetPlace(i) == GetPlace(i + 1) || GetPlace(i + 1) == GetPlace(i + 2) || GetPlace(i) == GetPlace(i + 2))
+                    continue;
+                indices.AddRange([Indices[i], Indices[i + 1], Indices[i + 2]]);
+                if (_numbers.Count > 0)
+                    numbers.Add(_numbers[i / 3]);
+            }
+            return part with { Vertices = [.. Vertices], Indices = [.. indices], Numbers = [.. numbers] };
         }
     }
 }

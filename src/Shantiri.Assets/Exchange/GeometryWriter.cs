@@ -15,6 +15,9 @@ internal sealed record GamePart(IReadOnlyList<GameVertex> Vertices, IReadOnlyLis
 {
     public static GamePart Empty { get; } = new([], []);
 
+    /// <summary>Dla każdego trójkąta jego numer w siatce, z której powstała część.</summary>
+    public IReadOnlyList<int> Sources { get; init; } = [];
+
     /// <summary>Ta sama część tak, jak przeczyta ją gra.</summary>
     /// <param name="move">Przesunięcie całej części.</param>
     public MeshPart ToMeshPart(Vector3 move) => Vertices.Count > GeometryWriter.MaxVertices ? throw new InvalidDataException($"Część ma {Vertices.Count:N0} wierzchołków, a gra przyjmuje {GeometryWriter.MaxVertices:N0}.")

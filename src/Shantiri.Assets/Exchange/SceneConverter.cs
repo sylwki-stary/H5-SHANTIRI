@@ -9,7 +9,11 @@ namespace Shantiri.Assets.Exchange;
 /// <param name="Mesh">Nazwa danych siatki. W Blenderze może być inna niż nazwa obiektu.</param>
 /// <param name="Material">Numer materiału w pliku .glb albo -1.</param>
 /// <param name="HasNormals">Plik podaje normalne. Bez nich trzeba je policzyć.</param>
-internal sealed record ImportedPart(string Node, string Mesh, int Material, ImportedVertex[] Vertices, int[] Indices, bool HasNormals, bool HasTexture2);
+internal sealed record ImportedPart(string Node, string Mesh, int Material, ImportedVertex[] Vertices, int[] Indices, bool HasNormals, bool HasTexture2)
+{
+    /// <summary>Stałe numery trójkątów, po których zestaw pamięta usunięte kawałki. Puste, gdy nikt ich nie nadał.</summary>
+    public int[] Numbers { get; init; } = [];
+}
 
 /// <param name="Skin">Kości z gry. Pusta lista, gdy wierzchołek nie jest z żadną połączony.</param>
 internal readonly record struct ImportedVertex(Vector3 Position, Vector3 Normal, Vector2 Texture, Vector2 Texture2, GltfInfluence[] Skin);

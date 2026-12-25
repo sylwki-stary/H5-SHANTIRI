@@ -35,6 +35,23 @@ public sealed class ModelKitStore(string folder)
         return kits;
     }
 
+    /// <summary>
+    /// Usuwa tekstury, których zestaw już nie używa. Podczas pracy zostają, bo może do nich wrócić „Cofnij”, więc wołaj to tylko przy starcie programu, gdy historia jest pusta.
+    /// </summary>
+    public void RemoveOldTextures(ModelKit kit)
+    {
+        foreach (var file in Directory.EnumerateFiles(GetFolder(kit)).Select(Path.GetFileName).OfType<string>()
+            .Where(KitTexture.IsNameOf).Except(kit.Files, StringComparer.OrdinalIgnoreCase).ToArray())
+            try
+            {
+                DeleteFile(kit, file);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // Plik jest otwarty w innym programie. Zniknie następnym razem.
+            }
+    }
+
     /// <summary>Daje nowemu zestawowi folder i zapisuje go.</summary>
     /// <param name="copy">Wersja modelu, od której zaczyna, albo null, gdy to oryginał z gry.</param>
     public ModelKit Add(ModelKit kit, ModelCopy? copy = null)
@@ -78,6 +95,15 @@ public sealed class ModelKitStore(string folder)
         return kit with { Parts = [.. kit.Parts, part] };
     }
 
+    /// <summary>Zapisuje w zestawie teksturę części. Taką, która już tam jest, zostawia.</summary>
+    public KitTexture AddTexture(ModelKit kit, string material, byte[] content)
+    {
+        var texture = new KitTexture(material, KitTexture.CreateName(material, content));
+        if (!File.Exists(Path.Combine(GetFolder(kit), texture.File)))
+            WriteFile(kit, texture.File, content);
+        return texture;
+    }
+
     /// <summary>Część na to samo miejsce, której plik ma dokładnie taką treść, albo null.</summary>
     public KitPart? FindSame(ModelKit kit, string? slot, byte[] content) => kit.Parts.FirstOrDefault(part =>
         part.Slot == slot && part.File.Length > 0 && new FileInfo(Path.Combine(GetFolder(kit), part.File)) is { Exists: true } file && file.Length == content.Length && File.ReadAllBytes(file.FullName).AsSpan().SequenceEqual(content));
@@ -106,6 +132,8 @@ public sealed class ModelKitStore(string folder)
     public void Remove(ModelKit kit)
     {
         // Folder mógł zawierać też pliki użytkownika, więc znikają tylko te, które zna zestaw.
+        if (Directory.Exists(GetFolder(kit)))
+            RemoveOldTextures(kit);
         foreach (var name in kit.Files.Append(FileName))
             DeleteFile(kit, name);
         if (Directory.Exists(GetFolder(kit)) && !Directory.EnumerateFileSystemEntries(GetFolder(kit)).Any())

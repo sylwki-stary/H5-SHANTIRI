@@ -22,7 +22,18 @@ public sealed record KitOrigin(string Model, string Shape, byte[] Triangles)
 
     public bool IsSame(KitOrigin? other) => other is not null && (Model, Shape, Copy) == (other.Model, other.Shape, other.Copy) && Triangles.AsSpan().SequenceEqual(other.Triangles);
 
-    public bool Has(int triangle) => triangle / 8 < Triangles.Length && (Triangles[triangle / 8] >> triangle % 8 & 1) != 0;
+    /// <summary>Tak samo zapisane numery trójkątów.</summary>
+    public static byte[] Pack(IReadOnlyCollection<int> numbers)
+    {
+        var bits = new byte[numbers.Count == 0 ? 0 : numbers.Max() / 8 + 1];
+        foreach (var number in numbers)
+            bits[number / 8] |= (byte)(1 << number % 8);
+        return bits;
+    }
+
+    public bool Has(int triangle) => Has(Triangles, triangle);
+
+    public static bool Has(byte[] bits, int triangle) => triangle / 8 < bits.Length && (bits[triangle / 8] >> triangle % 8 & 1) != 0;
 }
 
 /// <summary>

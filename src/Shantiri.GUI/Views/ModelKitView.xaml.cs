@@ -26,7 +26,7 @@ public partial class ModelKitView : UserControl, IResourceView, IStateView
         {
             var session = (CoreSession)DataContext;
             PanelSizes.Restore(session, ("modelkit.slots", SlotColumn), ("modelkit.details", DetailColumn));
-            Designer.DataContext = new ModelKitModel(session, [.. Enumerable.Range(1, SlotColors).Select(number => FindColor($"PartColor{number}"))], FindColor("FrameBackground"));
+            Designer.DataContext = new ModelKitModel(session, [.. Enumerable.Range(1, SlotColors).Select(number => FindColor($"PartColor{number}"))], FindColor("FrameBackground"), FindColor("Accent"));
             Model.Player.IsVisible = IsVisible;
         };
         IsVisibleChanged += (_, _) =>
@@ -170,6 +170,37 @@ public partial class ModelKitView : UserControl, IResourceView, IStateView
     private void DyePart(object sender, RoutedEventArgs e) => Model.Dye(((SampleRow)((FrameworkElement)sender).DataContext).Color);
 
     private void ResetDyes(object sender, RoutedEventArgs e) => Model.ResetDyes();
+
+    private void RemoveMarked(object sender, RoutedEventArgs e) => Model.RemoveMarked();
+
+    private void DetachMarked(object sender, RoutedEventArgs e) => Model.DetachMarked();
+
+    private void ClearMarks(object sender, RoutedEventArgs e) => Model.ClearMarks();
+
+    private void RestorePieces(object sender, RoutedEventArgs e) => Model.RestorePieces();
+
+    private void UseFinish(object sender, RoutedEventArgs e) => Model.UseFinish((FinishRow)((FrameworkElement)sender).DataContext);
+
+    private void ResetFinish(object sender, RoutedEventArgs e) => Model.ResetFinish();
+
+    private void WriteTexture(object sender, RoutedEventArgs e) => Model.WriteTexture();
+
+    private void ReadTexture(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Title = "Wskaż teksturę części", Filter = "Obraz|*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff", InitialDirectory = Model.TextureFolder };
+        if (dialog.ShowDialog(_window) == true)
+            Model.ReadTexture(dialog.FileName);
+    }
+
+    private void ResetTexture(object sender, RoutedEventArgs e) => Model.ResetTexture();
+
+    private void OpenTextureFolder(object sender, RoutedEventArgs e)
+    {
+        if (Model.TexturePath is { } path)
+            Explore($"/select,\"{path}\"", path);
+    }
+
+    private void ResetProportions(object sender, RoutedEventArgs e) => Model.ResetProportions();
 
     private void ToggleLock(object sender, RoutedEventArgs e) => Model.ToggleLock((SlotRow)((FrameworkElement)sender).DataContext);
 

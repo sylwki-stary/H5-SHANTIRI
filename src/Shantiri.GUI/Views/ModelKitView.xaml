@@ -305,7 +305,7 @@
 
         <Border Background="{DynamicResource FrameBackground}" MinHeight="120">
           <Grid>
-            <views:ModelViewport x:Name="Viewport" Subject="{Binding Subject}" Model="{Binding Model}" Pose="{Binding Pose}" IsPainting="{Binding IsPainting, Mode=OneWay}"
+            <views:ModelViewport x:Name="Viewport" Subject="{Binding Subject}" Model="{Binding Model}" Pose="{Binding Pose}" IsPainting="{Binding IsBrushing, Mode=OneWay}"
                                  Light="{Binding Lighting.Light}" Options="{Binding Preview, Mode=OneWay}" SharpTextures="{Binding SharpTextures, Mode=OneWay}"
                                  Renderer="{Binding Renderer}" Background="{DynamicResource FrameBackground}" PartPicked="Pick" Painted="EndStroke"
                                  Placed="{Binding PlaceTarget}" PlaceDragged="DragPart" Bones="{Binding BonePoints, Mode=OneWay}" ChosenBone="{Binding ChosenBone, Mode=OneWay}" BonePicked="PickBone"
@@ -367,10 +367,17 @@
               </WrapPanel>
             </StackPanel>
 
-            <TabControl x:Name="PartTabs" SelectedIndex="{Binding PartTab}" Padding="0" Margin="-8,16,0,12" Visibility="{Binding HasPartTabs, Converter={StaticResource ShowWhen}}">
+            <TabControl x:Name="PartTabs" SelectedIndex="{Binding PartTab}" Padding="0" Margin="-6,16,0,12" Visibility="{Binding HasPartTabs, Converter={StaticResource ShowWhen}}">
+              <TabControl.ItemContainerStyle>
+                <Style TargetType="TabItem" BasedOn="{StaticResource {x:Type TabItem}}">
+                  <Setter Property="Padding" Value="6,7" />
+                </Style>
+              </TabControl.ItemContainerStyle>
               <TabItem Header="Kolory" />
               <TabItem Header="Ruch" Visibility="{Binding HasAddition, Converter={StaticResource ShowWhen}}" />
-              <TabItem Header="Położenie" />
+              <TabItem Header="Położenie" Visibility="{Binding HasOwnPart, Converter={StaticResource ShowWhen}}" />
+              <TabItem x:Name="MaterialTab" Header="Materiał" />
+              <TabItem x:Name="PiecesTab" Header="Kawałki" />
             </TabControl>
             <StackPanel Visibility="{Binding ShowsMotion, Converter={StaticResource ShowWhen}}">
               <TextBlock Text="Z czym się rusza" Style="{DynamicResource Strong}" Margin="0,0,0,6" />
@@ -388,7 +395,6 @@
               <CheckBox x:Name="HideBox" Content="Ukryj ciało pod spodem" IsChecked="{Binding HidesBody}" Margin="0,12,0,0"
                         ToolTip="Usuwa z modelu te trójkąty ciała, które część całkiem zasłania. Ciało nie przebije jej wtedy w ruchu." />
             </StackPanel>
-            <TextBlock Text="Kolory" Style="{DynamicResource Strong}" Margin="0,16,0,8" Visibility="{Binding HasOriginalColors, Converter={StaticResource ShowWhen}}" />
             <StackPanel Visibility="{Binding HasColors, Converter={StaticResource ShowWhen}}">
               <StackPanel Visibility="{Binding HasFragments, Converter={StaticResource ShowWhen}}" Margin="0,0,0,8">
                 <TextBlock Text="Co malujesz? Wybierz tutaj albo kliknij to miejsce na modelu." Style="{DynamicResource Caption}" TextWrapping="Wrap" Margin="0,0,0,4" />
@@ -482,8 +488,84 @@
               </StackPanel>
             </StackPanel>
 
+            <StackPanel Visibility="{Binding ShowsMaterial, Converter={StaticResource ShowWhen}}">
+              <TextBlock Text="Gotowe materiały" Style="{DynamicResource Caption}" Margin="0,0,0,4" />
+              <ItemsControl x:Name="FinishItems" ItemsSource="{Binding Finishes}" ItemsPanel="{StaticResource SamplePanel}" Focusable="False">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Button Content="{Binding Name}" Click="UseFinish" Margin="0,0,6,6" AutomationProperties.Name="{Binding Name, StringFormat=Materiał {0}}" />
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <ItemsControl x:Name="FinishSliders" ItemsSource="{Binding FinishRows}" ItemTemplate="{StaticResource PlaceRow}" Focusable="False" Margin="0,4,0,0" />
+              <CheckBox x:Name="GlowBox" Content="Świeci własnym kolorem" IsChecked="{Binding IsGlowing}" Margin="0,2,0,0"
+                        ToolTip="Światło i cień nie zmieniają koloru tej części. Nie oświetla ona jednak niczego wokół siebie." />
+              <TextBlock Text="{Binding FinishHint}" Style="{StaticResource OptionalText}" Margin="0,6,0,0" />
+              <Button x:Name="ResetFinishButton" Content="Wróć do pierwotnego materiału" Click="ResetFinish" IsEnabled="{Binding CanResetFinish}" HorizontalAlignment="Left" Margin="0,10,0,0" />
+
+              <TextBlock Text="Tekstura" Style="{DynamicResource Strong}" Margin="0,16,0,6" />
+              <ComboBox x:Name="TextureBox" ItemsSource="{Binding Textures}" SelectedItem="{Binding SelectedTexture}" Margin="0,0,0,6" Visibility="{Binding HasTextures, Converter={StaticResource ShowWhen}}"
+                        AutomationProperties.Name="Tekstura części" />
+              <TextBlock Text="{Binding TextureText}" Style="{DynamicResource Secondary}" TextWrapping="Wrap" Margin="0,0,0,8" />
+              <WrapPanel>
+                <Button x:Name="WriteTextureButton" Content="Zapisz do PNG" Click="WriteTexture" IsEnabled="{Binding CanWriteTexture}" Margin="0,0,8,8"
+                        ToolTip="Zapisuje w folderze Dokumenty\SHANTIRI\Części. Wcześniejszych plików nie zastępuje." />
+                <Button x:Name="ReadTextureButton" Content="Wczytaj z pliku…" Click="ReadTexture" IsEnabled="{Binding CanWriteTexture}" Margin="0,0,8,8"
+                        ToolTip="Zakłada na część obraz z dysku. Najlepiej PNG. Rozmiar dopasuje się do tego, co przyjmuje gra." />
+                <Button x:Name="ResetTextureButton" Content="Wróć do pierwotnej" Click="ResetTexture" IsEnabled="{Binding CanResetTexture}" Margin="0,0,0,8" />
+              </WrapPanel>
+              <TextBlock Text="{Binding TextureNote}" TextWrapping="Wrap" Margin="0,0,0,8" AutomationProperties.LiveSetting="Polite">
+                <TextBlock.Style>
+                  <Style TargetType="TextBlock" BasedOn="{StaticResource OptionalText}">
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding HasTextureFailed}" Value="True">
+                        <Setter Property="Foreground" Value="{DynamicResource ErrorText}" />
+                      </DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </TextBlock.Style>
+              </TextBlock>
+              <Button Content="Pokaż plik w folderze" Click="OpenTextureFolder" HorizontalAlignment="Left" Margin="0,0,0,8" Visibility="{Binding HasTexturePath, Converter={StaticResource ShowWhen}}" />
+              <TextBlock Text="{Binding SharedNote}" Style="{DynamicResource Caption}" TextWrapping="Wrap" />
+            </StackPanel>
+
+            <TextBlock Text="{Binding PiecesHint}" Style="{StaticResource OptionalText}" />
+            <StackPanel Visibility="{Binding ShowsPieces, Converter={StaticResource ShowWhen}}">
+              <TextBlock Text="Co zaznacza kliknięcie" Style="{DynamicResource Caption}" Margin="0,0,0,4" />
+              <WrapPanel Margin="0,0,0,4">
+                <RadioButton Content="Kawałek" IsChecked="{Binding IsPieceReach}" GroupName="Reach" Margin="0,0,16,4" ToolTip="Osobny kawałek siatki razem z tym, co na nim leży, na przykład sakiewka z klamrą" />
+                <RadioButton x:Name="MaterialReach" Content="Cały materiał" IsChecked="{Binding IsMaterialReach}" GroupName="Reach" Margin="0,0,16,4" ToolTip="Wszystko, co w tej części ma ten sam materiał, na przykład cała kolczuga" />
+                <RadioButton x:Name="BrushReach" Content="Pędzel" IsChecked="{Binding IsBrushReach}" GroupName="Reach" Margin="0,0,0,4" ToolTip="Trójkąty pod myszą" />
+              </WrapPanel>
+              <DockPanel Margin="0,0,0,8" Visibility="{Binding IsBrushReach, Converter={StaticResource ShowWhen}}">
+                <TextBlock Text="jeden trójkąt" Style="{DynamicResource Secondary}" VerticalAlignment="Center" />
+                <TextBlock DockPanel.Dock="Right" Text="duży" Style="{DynamicResource Secondary}" VerticalAlignment="Center" />
+                <Slider Maximum="1" Value="{Binding Brush}" SmallChange="0.05" LargeChange="0.2" IsMoveToPointEnabled="True" Margin="8,0" VerticalAlignment="Center" AutomationProperties.Name="Wielkość pędzla" />
+              </DockPanel>
+              <TextBlock x:Name="MarkBlock" Text="{Binding MarkText}" TextWrapping="Wrap" Margin="0,4,0,0" AutomationProperties.LiveSetting="Polite" />
+              <TextBlock Text="{Binding MarkWarning}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="0,4,0,0" />
+              <WrapPanel Margin="0,10,0,0">
+                <Button x:Name="RemovePieceButton" Content="Usuń z części" Click="RemoveMarked" IsEnabled="{Binding CanCut}" Margin="0,0,8,8" />
+                <Button x:Name="DetachPieceButton" Content="Zamień w dodatek" Click="DetachMarked" IsEnabled="{Binding CanCut}" Margin="0,0,8,8"
+                        ToolTip="Kawałek zostaje na swoim miejscu, ale od teraz jest osobnym dodatkiem. Można go zdjąć, przesunąć albo dać innej jednostce." />
+                <Button Content="Wyczyść zaznaczenie" Click="ClearMarks" IsEnabled="{Binding HasMarks}" Margin="0,0,0,8" />
+              </WrapPanel>
+              <Button x:Name="RestorePiecesButton" Content="Przywróć usunięte" Click="RestorePieces" IsEnabled="{Binding CanRestorePieces}" HorizontalAlignment="Left" Margin="0,0,0,8"
+                      ToolTip="Wraca wszystko, co usunięto z tej części, także to, co jest już dodatkiem." />
+              <TextBlock Text="{Binding PiecesNote}" Style="{DynamicResource Caption}" TextWrapping="Wrap" />
+            </StackPanel>
+
             <TextBlock Text="Cały model" Style="{DynamicResource SectionHeading}" Margin="0,20,0,4" />
             <TextBlock Text="{Binding TotalText}" Style="{DynamicResource Secondary}" Margin="0,0,0,8" />
+            <StackPanel Visibility="{Binding HasProportions, Converter={StaticResource ShowWhen}}" Margin="0,0,0,12">
+              <ToggleButton x:Name="ShapeToggle" Content="Zmień proporcje" IsChecked="{Binding IsShaping}" HorizontalAlignment="Left" MinHeight="30"
+                            ToolTip="Większa głowa, szersze barki albo grubsze ręce. Każdy wariant ma własne proporcje." />
+              <StackPanel Visibility="{Binding IsShaping, Converter={StaticResource ShowWhen}}" Margin="0,10,0,0">
+                <ItemsControl x:Name="ShapeItems" ItemsSource="{Binding ProportionRows}" ItemTemplate="{StaticResource PlaceRow}" Focusable="False" />
+                <TextBlock Text="Zmienia się cała jednostka razem z założonymi częściami. Broń zostaje taka sama, a kości i animacje są z gry." Style="{DynamicResource Caption}" TextWrapping="Wrap" />
+                <Button x:Name="ResetShapeButton" Content="Wróć do proporcji z gry" Click="ResetProportions" IsEnabled="{Binding CanResetProportions}" HorizontalAlignment="Left" Margin="0,8,0,0" />
+              </StackPanel>
+            </StackPanel>
             <StackPanel Visibility="{Binding HasEmpty, Converter={StaticResource ShowWhen}}" Margin="0,0,0,12">
               <TextBlock Text="{Binding EmptyText}" Foreground="{DynamicResource WarningText}" TextWrapping="Wrap" Margin="0,0,0,6" />
               <Button Content="Wstaw części z gry" Click="FillEmpty" HorizontalAlignment="Left" />

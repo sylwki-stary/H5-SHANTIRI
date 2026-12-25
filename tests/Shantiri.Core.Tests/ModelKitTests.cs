@@ -27,6 +27,8 @@ public sealed class ModelKitTests : IDisposable
         Assert.True(look.Choose("head", null).Toggle("b").IsOriginal);
         Assert.True(look.IsSame(new KitLook().Toggle("b").Choose("head", "a")));
         Assert.False(look.IsSame(look.Choose("torso", KitLook.None)));
+        Assert.False(look.IsSame(look with { Proportions = new(Head: 1.2f) }));
+        Assert.False((new KitLook() { Proportions = new(Head: 1.2f) }).IsOriginal);
         Assert.True(look.Without("a").IsSame(new KitLook().Toggle("b")));
     }
 
@@ -156,14 +158,19 @@ public sealed class ModelKitTests : IDisposable
     {
         var store = new ModelKitStore(_folder.Path);
         var kit = store.AddPart(store.Add(Kit), "Kaptur", "head", 7, [1, 2, 3], out var part);
-        var changed = part with { Motion = new(KitMotionKind.Bone, "Head"), IsMirrored = true, HidesBody = true, Group = KitGroup.Head, Dyes = [new("#14506e", "#701f1a")] };
+        var texture = store.AddTexture(kit, "Skóra", [4, 5, 6]);
+        Assert.True(KitTexture.IsNameOf(texture.File));
+        Assert.False(KitTexture.IsNameOf(part.File));
+        var changed = part with { Textures = [texture], Finish = new(Gloss: 0.5f, IsGlowing: true), Removed = KitOrigin.Pack([1, 9]), Motion = new(KitMotionKind.Bone, "Head"), IsMirrored = true, HidesBody = true, Group = KitGroup.Head, Dyes = [new("#14506e", "#701f1a")] };
         store.Save(kit.WithPart(changed));
 
         Assert.Equal(("Kaptur 2", "head", "Kaptur 2.glb", 7), (part.Name, part.Slot, part.File, part.Triangles));
         Assert.Equal([1, 2, 3], File.ReadAllBytes(Path.Combine(store.GetFolder(kit), part.File)));
         var loaded = Assert.Single(store.Load(out _)).FindPart(part.Id)!;
         Assert.Equal(changed.Dyes, loaded.Dyes);
-        Assert.Equal(changed, loaded with { Dyes = changed.Dyes });
+        Assert.Equal(changed.Textures, loaded.Textures);
+        Assert.Equal([1, 9], Enumerable.Range(0, 20).Where(triangle => KitOrigin.Has(loaded.Removed, triangle)));
+        Assert.Equal(changed, loaded with { Dyes = changed.Dyes, Textures = changed.Textures, Removed = changed.Removed });
         // Ten sam plik drugi raz już jest, ale na innym miejscu to inna część.
         Assert.Equal(part, store.FindSame(kit, "head", [1, 2, 3]));
         Assert.Null(store.FindSame(kit, null, [1, 2, 3]));

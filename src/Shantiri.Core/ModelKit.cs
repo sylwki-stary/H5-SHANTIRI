@@ -19,7 +19,7 @@ public sealed record KitPart(string Id, string Name, string? Slot, string File, 
     public KitOrigin? Origin { get; init; }
 
     /// <summary>
-    /// Część z gry z tego miejsca, tylko w innych kolorach. Zestaw nie ma jej siatki ani tekstury, a trójkąty bierze z cięcia, więc można je dalej
+    /// Kopia części z gry z tego miejsca, na przykład w innych kolorach. Zestaw nie ma jej siatki, a trójkąty bierze z cięcia, więc można je dalej
     /// zmieniać. Sam oryginał zostaje na liście bez zmian.
     /// </summary>
     public bool IsPainted { get; init; }
@@ -39,6 +39,15 @@ public sealed record KitPart(string Id, string Name, string? Slot, string File, 
     /// <summary>Zmienione kolory.</summary>
     public IReadOnlyList<KitDye> Dyes { get; init; } = [];
 
+    /// <summary>Własne tekstury, najwyżej jedna na materiał.</summary>
+    public IReadOnlyList<KitTexture> Textures { get; init; } = [];
+
+    /// <summary>Zmieniony materiał.</summary>
+    public KitFinish Finish { get; init; } = KitFinish.Original;
+
+    /// <summary>Usunięte trójkąty, po jednym bicie na każdy, tak jak w <see cref="KitOrigin.Triangles"/>. Numeruje je <see cref="PartPiece"/>.</summary>
+    public byte[] Removed { get; init; } = [];
+
     /// <summary>Znacznik grupy dodatku z <see cref="KitGroup"/> albo null, gdy nikt go jeszcze nie ustalił.</summary>
     public string? Group { get; init; }
 }
@@ -54,9 +63,10 @@ public sealed record KitLook
 
     /// <summary>Znaczniki dodatków.</summary>
     public IReadOnlyList<string> Additions { get; init; } = [];
+    public KitProportions Proportions { get; init; } = KitProportions.Original;
 
     [JsonIgnore]
-    public bool IsOriginal => Choices.Count == 0 && Additions.Count == 0;
+    public bool IsOriginal => Choices.Count == 0 && Additions.Count == 0 && Proportions.IsOriginal;
 
     /// <param name="part">Znacznik części, <see cref="None"/> albo null, gdy ma wrócić część z gry.</param>
     public KitLook Choose(string slot, string? part)
@@ -71,14 +81,14 @@ public sealed record KitLook
         this with { Additions = Additions.Contains(addition) ? [.. Additions.Where(id => id != addition)] : [.. Additions, addition] };
 
     /// <summary>Wygląd bez części, której już nie ma w zestawie.</summary>
-    public KitLook Without(string part) => new()
+    public KitLook Without(string part) => this with
     {
         Choices = Choices.Where(choice => choice.Value != part).ToDictionary(),
         Additions = [.. Additions.Where(id => id != part)],
     };
 
     public bool IsSame(KitLook other) => Choices.Count == other.Choices.Count && Choices.All(choice => other.Choices.GetValueOrDefault(choice.Key) == choice.Value)
-        && Additions.ToHashSet().SetEquals(other.Additions);
+        && Additions.ToHashSet().SetEquals(other.Additions) && Proportions == other.Proportions;
 }
 
 /// <summary>Zapisany wygląd jednostki.</summary>
@@ -100,7 +110,8 @@ public sealed record ModelKit(string Name, string Model)
     /// <summary>Pliki w folderze zestawu, z których korzysta.</summary>
     [JsonIgnore]
     public IReadOnlyCollection<string> Files =>
-        [.. Parts.Select(part => part.File).Where(file => file.Length > 0).Concat(Parts.Select(part => part.Origin?.Copy).Append(Copy).OfType<string>()).Distinct(StringComparer.OrdinalIgnoreCase)];
+        [.. Parts.Select(part => part.File).Where(file => file.Length > 0).Concat(Parts.Select(part => part.Origin?.Copy).Append(Copy).OfType<string>())
+            .Concat(Parts.SelectMany(part => part.Textures).Select(texture => texture.File)).Distinct(StringComparer.OrdinalIgnoreCase)];
 
     /// <summary>Skrót kształtu siatki, dla której powstało cięcie. Po nim widać, że mod podmienił model.</summary>
     public string Shape { get; init; } = "";
@@ -171,7 +182,7 @@ public sealed record ModelKit(string Name, string Model)
         return this with { Parts = [.. Parts, copy] };
     }
 
-    /// <summary>Dokłada kopię części z gry, której można zmienić kolory.</summary>
+    /// <summary>Dokłada kopię części z gry, którą można zmieniać.</summary>
     public ModelKit WithPainted(string slot, out KitPart part)
     {
         part = new(CreateId(), FindFreeName($"{Slots.First(known => known.Id == slot).Name} z gry"), slot, "", CountTriangles(slot)) { IsPainted = true };

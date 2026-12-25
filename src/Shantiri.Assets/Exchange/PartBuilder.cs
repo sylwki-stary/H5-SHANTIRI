@@ -42,14 +42,16 @@ internal static class PartBuilder
         }
 
         var numbers = new Dictionary<GameVertex, int>();
-        var (vertices, triangles) = (new List<GameVertex>(), new List<int>(corners));
+        var (vertices, triangles, sources) = (new List<GameVertex>(), new List<int>(corners), new List<int>(corners / 3));
         for (var i = 0; i < corners; i += 3)
         {
             var (a, b, c) = (Add(i), Add(i + 1), Add(i + 2));
-            if (a != b && b != c && a != c)
-                triangles.AddRange([a, b, c]);
+            if (a == b || b == c || a == c)
+                continue;
+            triangles.AddRange([a, b, c]);
+            sources.Add(i / 3);
         }
-        return new(vertices, triangles);
+        return new(vertices, triangles) { Sources = sources };
 
         int Add(int corner)
         {
