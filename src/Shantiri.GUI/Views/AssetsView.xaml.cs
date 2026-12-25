@@ -34,11 +34,13 @@ public partial class AssetsView : UserControl, IResourceView, IPlaceView, IState
             RestoreLayout();
             MarkSortedColumn();
         };
-        // Projekt zmienia się w projektancie obiektów.
+        // Projekty i zestawy zmieniają się w projektantach.
         IsVisibleChanged += (_, _) =>
         {
-            if (IsVisible && Browser.DataContext is AssetsModel model)
-                model.Projects.Refresh();
+            if (!IsVisible || Browser.DataContext is not AssetsModel model)
+                return;
+            model.Projects.Refresh();
+            model.Kits.Refresh();
         };
         Files.AddHandler(System.Windows.Controls.Primitives.ButtonBase.ClickEvent, new RoutedEventHandler(SortByColumn));
     }
@@ -217,15 +219,26 @@ public partial class AssetsView : UserControl, IResourceView, IPlaceView, IState
 
     private void ShowProjects(object sender, RoutedEventArgs e)
     {
-        // Panel projektów jest w inspektorze, a ten można schować.
+        Model.Projects.IsOpen = true;
+        ShowPanel(ProjectPanel, e);
+    }
+
+    private void ShowKits(object sender, RoutedEventArgs e)
+    {
+        Model.Kits.IsOpen = true;
+        ShowPanel(KitPanel, e);
+    }
+
+    /// <summary>Oba panele są w inspektorze, a ten można schować.</summary>
+    private void ShowPanel(FrameworkElement panel, RoutedEventArgs e)
+    {
         if (InspectorToggle.IsChecked != true)
         {
             InspectorToggle.IsChecked = true;
-            ToggleInspector(sender, e);
+            ToggleInspector(panel, e);
         }
-        Model.Projects.IsOpen = true;
-        ProjectPanel.UpdateLayout();
-        ProjectPanel.BringIntoView();
+        panel.UpdateLayout();
+        panel.BringIntoView();
     }
 
     private void CopyPath(object sender, RoutedEventArgs e)

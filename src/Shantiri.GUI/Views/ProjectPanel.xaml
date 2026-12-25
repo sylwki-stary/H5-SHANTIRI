@@ -43,12 +43,6 @@
         <Button x:Name="CreateProjectButton" Content="Utwórz i otwórz" Style="{DynamicResource PrimaryButton}" HorizontalAlignment="Left" Margin="0,8,0,0"
                 Click="CreateProject" IsEnabled="{Binding CanCreate}" />
       </StackPanel>
-
-      <StackPanel Visibility="{Binding IsUnit, Converter={StaticResource ShowWhen}}" Margin="0,16,0,0">
-        <TextBlock Text="Zestaw części" Style="{DynamicResource Strong}" Margin="0,0,0,4" />
-        <TextBlock Text="Projektant modeli tnie tę jednostkę na części, które można wymieniać." Style="{DynamicResource Secondary}" />
-        <Button Content="Otwórz w projektancie modeli" HorizontalAlignment="Left" Margin="0,8,0,0" Click="OpenUnit" />
-      </StackPanel>
     </StackPanel>
   </Border>
 </UserControl>

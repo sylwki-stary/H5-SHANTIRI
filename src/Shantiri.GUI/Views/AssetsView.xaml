@@ -15,6 +15,7 @@
         <MenuItem Header="Kopiuj ścieżkę" InputGestureText="Ctrl+C" Click="CopyPath" />
         <MenuItem Header="Ulubiony" Click="ToggleFavorite" IsChecked="{Binding IsFavorite, Mode=OneWay}" IsEnabled="{Binding CanBeFavorite}" />
         <MenuItem Header="Użyj w projekcie…" Click="ShowProjects" IsEnabled="{Binding CanBeFavorite}" />
+        <MenuItem Header="Użyj w projektancie modeli…" Click="ShowKits" IsEnabled="{Binding CanUseInKit}" />
         <MenuItem Header="Zapisz kopię…" Click="SaveCopy" />
       </ContextMenu>
       <Style x:Key="FilterBox" TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
@@ -247,13 +248,18 @@
                     Visibility="{Binding IsBlock, Converter={StaticResource ShowWhen}}" />
             <ToggleButton x:Name="ProjectButton" Content="Użyj w projekcie…" Margin="0,0,8,8"
                           IsChecked="{Binding DataContext.Projects.IsOpen, ElementName=Browser}" Visibility="{Binding IsFile, Converter={StaticResource ShowWhen}}"
-                          ToolTip="Dodaje plik do istniejącego projektu albo zaczyna od niego nowy" />
+                          ToolTip="Dodaje plik do istniejącego projektu obiektu albo zaczyna od niego nowy" />
+            <ToggleButton x:Name="KitButton" Content="Użyj w projektancie modeli…" Margin="0,0,8,8" MinHeight="30"
+                          IsChecked="{Binding DataContext.Kits.IsOpen, ElementName=Browser}" Visibility="{Binding DataContext.CanUseInKit, ElementName=Browser, Converter={StaticResource ShowWhen}}"
+                          ToolTip="Bierze ten model do istniejącego zestawu części albo zaczyna od niego nowy" />
             <Button Content="Kopiuj ścieżkę" Margin="0,0,8,8" Click="CopyPath" />
             <Button Content="Zapisz kopię…" Margin="0,0,0,8" Click="SaveCopy"
                     ToolTip="Zapisuje na dysku ten plik albo cały folder z podfolderami. Pliki gry zostają bez zmian." />
           </WrapPanel>
           <views:ProjectPanel x:Name="ProjectPanel" DataContext="{Binding DataContext.Projects, ElementName=Browser}" Margin="0,0,0,12"
                               Visibility="{Binding IsShown, Converter={StaticResource ShowWhen}}" />
+          <views:KitPanel x:Name="KitPanel" DataContext="{Binding DataContext.Kits, ElementName=Browser}" Margin="0,0,0,12"
+                          Visibility="{Binding IsShown, Converter={StaticResource ShowWhen}}" />
           <TextBlock Text="{Binding DataContext.CopyText, ElementName=Browser}" Style="{StaticResource OptionalText}" />
           <Button Content="Przerwij zapisywanie" HorizontalAlignment="Left" Margin="0,8,0,0" Click="StopCopying"
                   Visibility="{Binding DataContext.IsCopying, ElementName=Browser, Converter={StaticResource ShowWhen}}" />

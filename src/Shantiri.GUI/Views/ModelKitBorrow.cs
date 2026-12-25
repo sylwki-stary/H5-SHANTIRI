@@ -45,13 +45,13 @@ internal sealed class ModelKitBorrow(CoreSession session, PartPictures pictures)
         }
     }
 
-    public async void Show(IResourceLibrary library, ModelKit kit, IModelWorkshop workshop, IReadOnlyList<ModelKit> kits)
+    public async void Show(IResourceLibrary library, ModelKit kit, IModelWorkshop workshop, IReadOnlyList<ModelKit> kits, string? wanted = null)
     {
         Close();
         (_library, _kit, _workshop, _kits) = (library, kit, workshop, [.. kits]);
         if (_found is { } found && found.Library == library && (found.Model, found.Copy) == (kit.Model, kit.Copy))
         {
-            Fill(found.Rows);
+            Fill(found.Rows, wanted);
             return;
         }
         if (session.ModelDesigner is not { } designer || !library.HasLinks)
@@ -68,7 +68,7 @@ internal sealed class ModelKitBorrow(CoreSession session, PartPictures pictures)
             RelativeRow[] rows = await Task.Run(() => designer.FindRelatives(library, kit, cancellation).Select(relative => new RelativeRow(relative)).ToArray(), cancellation);
             _found = (library, kit.Model, kit.Copy, rows);
             if (!cancellation.IsCancellationRequested)
-                Fill(rows);
+                Fill(rows, wanted);
         }
         catch (OperationCanceledException)
         {
@@ -104,13 +104,13 @@ internal sealed class ModelKitBorrow(CoreSession session, PartPictures pictures)
         return _work.Token;
     }
 
-    private void Fill(RelativeRow[] rows)
+    private void Fill(RelativeRow[] rows, string? wanted)
     {
         Rows = rows;
         ListText = rows.Length > 0 ? "" : "Żaden inny model nie ma pasującego szkieletu.";
         Refresh();
         if (rows.Length > 0)
-            Selected = rows[0];
+            Selected = rows.FirstOrDefault(row => row.Relative.Model.Path == wanted) ?? rows[0]; // Wersja z moda jest na liście przed oryginałem.
         Refresh();
     }
 

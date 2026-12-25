@@ -113,7 +113,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
         set
         {
             if (value is not null && (value.Folder != _kit?.Folder || IsStart))
-                Open(_kits.First(kit => kit.Folder == value.Folder));
+                _ = Open(_kits.First(kit => kit.Folder == value.Folder));
         }
     }
 
@@ -865,7 +865,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
         var model = await Task.Run(() => designer.FindModel(library, file));
         if (model is not null && _kits.FirstOrDefault(kit => kit.Model.Equals(model.Path, StringComparison.OrdinalIgnoreCase)) is { } known)
         {
-            Open(known);
+            await Open(known);
             return;
         }
         ShowStart();
@@ -885,6 +885,64 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
         Refresh();
     }
 
+    /// <summary>Zaczyna nowy zestaw od modelu z zasobów. Gdy się nie uda, przyczyna jest na ekranie nowego zestawu.</summary>
+    public void Create(ResourceFile model, string name, ModelCopy? copy)
+    {
+        ShowStart();
+        Start.Name = name;
+        Create(model, name, Task.FromResult(copy));
+    }
+
+    /// <summary>Otwiera zestaw i robi z modelem z zasobów to, na co pozwala jego szkielet: bierze z niego części albo dodaje go w całości.</summary>
+    public async void Use(KitFit fit, ResourceFile model)
+    {
+        if (_kits.FirstOrDefault(kit => kit.Folder == fit.Kit.Folder) is not { } kit)
+            return;
+        Page = KitPage.Compose;
+        if (_kit?.Folder != kit.Folder || _workshop is null)
+            await Open(kit);
+        else
+            (IsStart, IsBorrow) = (false, false);
+        Refresh();
+        if (_kit?.Folder != kit.Folder || fit.IsSame)
+            return;
+        if (fit.Relative is not null)
+            ShowBorrow(model.Path);
+        else
+            AddWhole(model);
+    }
+
+    /// <summary>Dodaje cały model jako dodatek i od razu go zakłada.</summary>
+    private async void AddWhole(ResourceFile model)
+    {
+        if (!CanAddFiles || _workshop is not { } workshop || _kit is not { } start)
+            return;
+        (_isAdding, Result, HasFailed) = (true, $"Czytam model {model.ShortName}.", false);
+        Refresh();
+        try
+        {
+            var check = await Task.Run(() => workshop.Take(start, model));
+            if (_workshop != workshop || _kit is not { } kit)
+                return;
+            if (!check.CanAdd)
+                throw new InvalidDataException(string.Join(' ', check.Notes.Where(note => note.IsProblem).Select(note => note.Text)));
+            if (_session.Kits.FindSame(kit, null, check.Content) is { } same)
+                throw new InvalidDataException($"Ta część już jest w zestawie jako „{same.Name}”.");
+            kit = _session.Kits.AddPart(kit, model.ShortName, null, check.Triangles, check.Content, out var part, check.Group);
+            Wear(kit, part, $"{DescribeAdded(part)} Miejsce i wielkość ustawisz w zakładce „Położenie”, a kość w „Ruch”.");
+        }
+        catch (Exception e) when (IsDiskProblem(e))
+        {
+            if (_workshop == workshop)
+                Fail($"Nie dodano modelu {model.ShortName}. {e.Message}");
+        }
+        finally
+        {
+            _isAdding = false;
+            Refresh();
+        }
+    }
+
     private async void Create(ResourceFile file, string name, Task<ModelCopy?> starting)
     {
         if (_session.ModelDesigner is not { } designer || _session.Library is not { } library)
@@ -897,7 +955,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
                 designer.FindModel(library, file) ?? throw new InvalidDataException("Ta jednostka nie ma modelu, który da się pociąć."), name, copy), copy));
             _kits.Add(kit);
             Page = KitPage.Compose;
-            Open(kit);
+            await Open(kit);
         }
         catch (Exception e) when (IsDiskProblem(e))
         {
@@ -919,7 +977,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
             return;
         }
         _kits.RemoveAll(known => known.Folder == kit.Folder);
-        Open(_kits.FirstOrDefault());
+        _ = Open(_kits.FirstOrDefault());
     }
 
     private void ReadLibrary()
@@ -927,11 +985,11 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
         _library = _session.Library;
         Lighting.Find(_library);
         Start.Show(_library);
-        Open(_kits.FirstOrDefault(kit => kit.Folder == _kit?.Folder) ?? _kits.FirstOrDefault(), keeps: true);
+        _ = Open(_kits.FirstOrDefault(kit => kit.Folder == _kit?.Folder) ?? _kits.FirstOrDefault(), keeps: true);
     }
 
     /// <param name="keeps">To ten sam zestaw z nowym spisem plików, więc historia i widok zostają.</param>
-    private async void Open(ModelKit? kit, bool keeps = false)
+    private async Task Open(ModelKit? kit, bool keeps = false)
     {
         var opening = ++_opening;
         EndStroke();
@@ -1676,14 +1734,15 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
     /// <summary>Widać wybór części z modeli, których szkielet pasuje do tej jednostki.</summary>
     public bool IsBorrow { get; private set; }
 
-    public void ShowBorrow()
+    /// <param name="wanted">Ścieżka modelu, który ma być od razu wybrany.</param>
+    public void ShowBorrow(string? wanted = null)
     {
         if (!CanAddFiles || _kit is not { } kit || _workshop is not { } workshop || _library is not { } library)
             return;
         EndPlacing();
         (IsBorrow, Result) = (true, "");
         Player.Pause();
-        Borrow.Show(library, kit, workshop, _kits);
+        Borrow.Show(library, kit, workshop, _kits, wanted);
         Refresh();
     }
 

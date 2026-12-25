@@ -257,6 +257,17 @@ internal sealed class ModelWorkshop : IModelWorkshop
         return Check(kit, GltfReader.Read(PartReader.Write(ready, _scene.Value, known.Name)), known.Name, slot?.Id, isPulled: true);
     }
 
+    public PartCheck Take(ModelKit kit, ResourceFile model)
+    {
+        var source = ModelExchange.ReadGame(_game, _game.GetFile(model.Path) ?? model, out _, _ => false);
+        // Kości z innego szkieletu nic tu nie znaczą, więc dodatek trzyma się w całości najbliższej kości tej jednostki.
+        ImportedVertex[][] vertices = [.. source.Parts.Select(part => GamePiece.ReadVertices(part).Select(vertex => vertex with { Skin = [] }).ToArray())];
+        var part = GamePiece.Embed(GamePiece.Pick(source, new(source.Parts), vertices, _ => true, model.ShortName), source);
+        // Materiał z gry o tej samej nazwie co w tej jednostce wyglądałby na jej własny.
+        part = part with { Materials = [.. part.Materials.Select(material => material with { Name = $"{model.ShortName}_{material.Name}", Game = null })] };
+        return Check(kit, GltfReader.Read(PartReader.Write(part, _scene.Value, model.ShortName)), model.ShortName, null, isPulled: false);
+    }
+
     /// <summary>Tekstura z gry, z której korzysta część, trafia do jej pliku, bo ten model jej nie ma.</summary>
     private static ReadyPart Embed(ReadyPart part)
     {

@@ -165,7 +165,10 @@ internal sealed class AssetsModel : INotifyPropertyChanged
     {
         _session = session;
         Sound = new(session);
-        Projects = new(session);
+        (Projects, Kits) = (new(session), new(session));
+        // Oba panele otwierają się w tym samym miejscu, więc widać jeden naraz.
+        Projects.Opened += () => Kits.IsOpen = false;
+        Kits.Opened += () => Projects.IsOpen = false;
         Kind = new("Rodzaj: wszystkie", Refresh);
         ObjectType = new("Typ XDB: wszystkie", Refresh);
         Extension = new("Typ pliku: wszystkie", Refresh);
@@ -256,6 +259,8 @@ internal sealed class AssetsModel : INotifyPropertyChanged
             Notify(nameof(IsFavorite));
             Notify(nameof(CanBeFavorite));
             Projects.Show(_library, value?.File);
+            Kits.Show(_library, value?.File);
+            Notify(nameof(CanUseInKit));
         }
     }
 
@@ -271,6 +276,10 @@ internal sealed class AssetsModel : INotifyPropertyChanged
 
     /// <summary>Projekty, do których można dodać zaznaczony plik.</summary>
     public ProjectChoice Projects { get; }
+
+    /// <summary>Zestawy części, w których można użyć zaznaczonego modelu.</summary>
+    public KitChoice Kits { get; }
+    public bool CanUseInKit => Kits.IsFor;
 
     /// <summary>Co stało się z ostatnim zapisem kopii.</summary>
     public string CopyText { get; private set; } = "";
