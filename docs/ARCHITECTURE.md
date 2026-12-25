@@ -151,13 +151,17 @@ Mniejsze tematy są folderami w module, na przykład `Render/Lighting`, a nie os
 ### Projektant obiektów
 
 - **Projekty.** `MapObjectProjects` w `CoreSession` wie, które projekty są, które mają zakładki i jakie pliki do nich odłożono. Zapisuje je przy każdej zmianie w `projects.json`, obok ustawień. Projekt trzyma tylko różnice względem pliku, od którego zaczął, więc po zapisie obiektu w modzie jest pusty.
+- **Gałąź.** `BranchNode` idzie po odnośnikach klocka aż do końca. Odnośniki jednego pliku czyta `FileLinks` w `Assets`, a `LinkField` wymienia znane pola, dzięki czemu widać też miejsca puste. Podmiana w głębi gałęzi zmienia jeden `href` w lokalnej kopii pliku, a reszta pliku zostaje co do bajtu.
+- **Pliki projektu.** `MapObjectDesign.Files` trzyma pliki inne niż w grze pod ich ścieżkami z gry, więc cofanie obejmuje także je. `Attach` nakłada je na spis przez `WithFiles` i z tego spisu czyta podgląd. Zapis i porównania biorą spis bez nich.
+- **Folder projektu.** `ProjectFolder` układa w `Data/Projects/<nazwa>` te same pliki oraz kopie wszystkiego, do czego prowadzą podpięte klocki. Gałąź klocka z szablonu kopiuje dopiero przycisk „Kopiuj”. Zmiany z innych programów wczytuje po powrocie do okna. Kopię, której nikt nie zmieniał, poznaje po `kopie.json` i odświeża ją, gdy zmieni się plik w grze.
+- **Pliki z dysku.** `FileImporter` robi z obrazu teksturę, z nagrania dźwięk, a do obiektu XDB dobiera pliki, które wskazuje i które też są na dysku. Do zapisu leżą w `Shantiri/Nowe`.
 - **Czysty plik.** `BlankMapObject` daje szablon, którego nie ma w grze: puste miejsca na klocki i wartości początkowe pól z rejestru gry. Dalej działa ten sam `MapObjectDesign`, co przy obiekcie z gry.
 - **Właściwości.** `MapObjectProperty` opisuje proste pola każdego typu. Wartości do wyboru zbiera z obiektów gry tego samego typu, zamiast trzymać własne listy.
 - **Szablon.** `MapObjectType` wymienia typy Shared, z których można zrobić obiekt, a `MapObjectSlot` miejsca na klocki i typ pliku, który do nich pasuje.
 - **Opis.** `MapObjectDesign` jest niezmienny. Trzyma szablon i jego zmienione pola, więc cofanie to powrót do poprzedniego opisu, a nieznane pola zostają nietknięte. Tu są też ostrzeżenia, na przykład o braku wejścia albo o animacjach innego modelu.
 - **Dopasowanie.** Animacje, dziury w gruncie i pola podpowiada obiekt z gry, który ma ten sam model. Program niczego nie zmienia sam, tylko daje przycisk.
 - **Podgląd.** Obiekt rysuje ten sam `ModelViewport`, co wszędzie. Pola mapy dokłada `TileGround` jako drugi model.
-- **Zapis.** `MapObjectWriter` tworzy `MapObjects/Shantiri/<nazwa>/` z plikiem Shared i tekstami, a obok wpis `AdvMapObjectLink` dla edytora map. Obiekt z gry się nie zmienia. Ścieżka powstaje z nazwy projektu przy pierwszym zapisie i potem jest stała, bo mapy znają obiekt po ścieżce.
+- **Zapis.** `MapObjectWriter` tworzy `MapObjects/Shantiri/<nazwa>/` z plikiem Shared i tekstami, a obok wpis `AdvMapObjectLink` dla edytora map. Obiekt z gry się nie zmienia. Ścieżka powstaje z nazwy projektu przy pierwszym zapisie i potem jest stała, bo mapy znają obiekt po ścieżce. Zmienione pliki gałęzi i te po drodze do nich `ModelMover` przenosi do tego samego folderu, więc inne obiekty dalej używają plików gry. Pliki bez zmian zostają odnośnikami do gry. Zmienione pliki, do których obiekt już nie prowadzi, nie trafiają do moda, a w folderze projektu idą do `_nieuzywane`.
 
 ### Projektant efektów
 

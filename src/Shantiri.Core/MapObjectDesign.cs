@@ -133,6 +133,14 @@ public sealed record MapObjectDesign(ResourceFile File, ResourceObject Template,
     /// <summary>Nazwa projektu. Od niej powstaje nazwa nowego pliku. Bez projektu powstaje od <see cref="Name"/>.</summary>
     public string FileName { get; init; } = "";
 
+    /// <summary>
+    /// Pliki projektu, które są inne niż w grze albo których gra nie ma, według ścieżek. Zastępują pliki gry tylko w tym projekcie, a zapis do moda
+    /// tworzy z nich osobne pliki tego obiektu.
+    /// </summary>
+    public IReadOnlyDictionary<string, byte[]> Files { get; init; } = NoFiles;
+
+    private static readonly IReadOnlyDictionary<string, byte[]> NoFiles = new Dictionary<string, byte[]>();
+
     /// <summary>Szablonem jest czysty plik, którego gra nie ma.</summary>
     public bool IsBlank { get; init; }
 
@@ -147,7 +155,7 @@ public sealed record MapObjectDesign(ResourceFile File, ResourceObject Template,
     /// <summary>Pola, na których grunt rysuje sam model.</summary>
     public IReadOnlyList<MapTile> Holes => MapTile.Read(Current.Find(HoleField));
 
-    public bool IsChanged => ChangedFields.Any() || (Name, Description) != OldTexts;
+    public bool IsChanged => ChangedFields.Any() || (Name, Description) != OldTexts || Files.Count > 0;
 
     /// <summary>Pola inne niż w szablonie.</summary>
     public IEnumerable<ResourceField> ChangedFields => Current.Fields.Where(item => !Template.Fields.Any(old => ReferenceEquals(old, item)));
@@ -191,6 +199,85 @@ public sealed record MapObjectDesign(ResourceFile File, ResourceObject Template,
         return isOld ? Reset(slot.Field) : SetField(CreateLink(slot.Field, file, slot.Type));
     }
 
+    /// <summary>
+    /// Podmienia plik w dowolnym miejscu gałęzi. Odnośnik poza plikiem Shared trafia do lokalnej kopii pliku, w którym jest zapisany.
+    /// Potem trzeba jeszcze raz wywołać <see cref="Attach"/>.
+    /// </summary>
+    /// <param name="library">Spis z plikami projektu.</param>
+    /// <param name="game">Spis bez plików projektu.</param>
+    public MapObjectDesign SetLink(IResourceLibrary library, IResourceLibrary game, BranchNode node, ResourceFile? file)
+    {
+        if (node.Parent is null)
+            return SetBlock(node.Slot, file);
+        // Gałąź mogła powstać przed poprzednią zmianą tego samego pliku.
+        if (!node.CanChange || node.Owner is null || library.GetFile(node.Owner.Path) is not { } owner)
+            throw new InvalidDataException("Tego miejsca nie da się podmienić.");
+        return SetFiles(game, new Dictionary<string, byte[]?> { [owner.Path] = library.ReplaceLink(owner, node.Link.Place, file, node.Link.Type!) });
+    }
+
+    /// <summary>Podpina plik z dysku. Dalej tak jak <see cref="SetLink"/>.</summary>
+    public MapObjectDesign Insert(IResourceLibrary library, IResourceLibrary game, BranchNode node, ImportedFile import)
+    {
+        var added = SetFiles(game, import.Files.ToDictionary(file => file.Key, file => (byte[]?)file.Value));
+        var fresh = library.WithFiles(import.Files);
+        return added.SetLink(fresh, game, node, fresh.GetFile(import.Path));
+    }
+
+    /// <summary>Zmienia pliki projektu. Taki sam jak w grze przestaje być zmianą.</summary>
+    /// <param name="files">Nowa zawartość albo null, gdy projekt ma już nie mieć tego pliku.</param>
+    public MapObjectDesign SetFiles(IResourceLibrary game, IEnumerable<KeyValuePair<string, byte[]?>> files)
+    {
+        var result = new Dictionary<string, byte[]>(Files, StringComparer.OrdinalIgnoreCase);
+        var isChanged = false;
+        foreach (var (path, content) in files)
+        {
+            var isOld = content is null || game.GetFile(path) is { } file && game.ReadBytes(file).AsSpan().SequenceEqual(content);
+            if (isOld ? !result.Remove(path) : result.TryGetValue(path, out var known) && known.AsSpan().SequenceEqual(content))
+                continue;
+            isChanged = true;
+            if (!isOld)
+                result[path] = content!;
+        }
+        return isChanged ? this with { Files = result } : this;
+    }
+
+    /// <summary>Nakłada pliki projektu na spis gry i przenosi na niego wszystkie odnośniki.</summary>
+    /// <param name="known">Spis z tymi samymi plikami projektu, jeśli już powstał.</param>
+    /// <returns>Spis, z którego trzeba czytać ten obiekt.</returns>
+    public (MapObjectDesign Design, IResourceLibrary Library) Attach(IResourceLibrary game, IResourceLibrary? known = null)
+    {
+        var library = known ?? (Files.Count == 0 ? game : game.WithFiles(Files));
+        // Zmienione pole poznaje się po tym, że jest innym obiektem niż w szablonie, więc wspólne pola muszą takie zostać.
+        var moved = new Dictionary<ResourceField, ResourceField>(ReferenceEqualityComparer.Instance);
+        var (template, current) = (MoveObject(Template), MoveObject(Current));
+        return (ReferenceEquals(template, Template) && ReferenceEquals(current, Current) ? this : this with { Template = template, Current = current }, library);
+
+        ResourceObject MoveObject(ResourceObject source)
+        {
+            var fields = MoveFields(source.Fields);
+            return ReferenceEquals(fields, source.Fields) ? source : source with { Fields = fields };
+        }
+
+        IReadOnlyList<ResourceField> MoveFields(IReadOnlyList<ResourceField> fields)
+        {
+            var result = fields.Select(Move).ToArray();
+            return result.Zip(fields).All(pair => ReferenceEquals(pair.First, pair.Second)) ? fields : result;
+        }
+
+        ResourceField Move(ResourceField field)
+        {
+            if (moved.TryGetValue(field, out var known))
+                return known;
+            var link = field.Link;
+            if (link is not null && library.GetFile(link.Path) is var file && !ReferenceEquals(file, link.File))
+                link = link with { File = file, IsMissing = file is null };
+            var fields = MoveFields(field.Fields);
+            var inline = field.Object is null ? null : MoveObject(field.Object);
+            return moved[field] = ReferenceEquals(link, field.Link) && ReferenceEquals(fields, field.Fields) && ReferenceEquals(inline, field.Object)
+                ? field : field with { Link = link, Fields = fields, Object = inline };
+        }
+    }
+
     /// <summary>Zmienia pole o prostej wartości. Wartość z szablonu przywraca jego pole.</summary>
     public MapObjectDesign SetProperty(ResourceField field) =>
         MapObjectProperty.AreSame(field, Template.Find(field.Name)) ? Reset(field.Name) : MapObjectProperty.AreSame(field, Current.Find(field.Name)) ? this : SetField(field);
@@ -213,7 +300,7 @@ public sealed record MapObjectDesign(ResourceFile File, ResourceObject Template,
 
     /// <summary>Przenosi zmiany na obiekt odczytany z nowego spisu plików.</summary>
     /// <param name="fresh">Wynik <see cref="Open"/> dla tego samego pliku.</param>
-    public MapObjectDesign MoveTo(MapObjectDesign fresh, IResourceLibrary library) => fresh.Restore(ToSaved(), library) with { FileName = FileName };
+    public MapObjectDesign MoveTo(MapObjectDesign fresh, IResourceLibrary library) => fresh.Restore(ToSaved(), library) with { FileName = FileName, Files = Files };
 
     /// <summary>Same zmiany, do zapisania w projekcie.</summary>
     public SavedDesign ToSaved() => new(Name, Description, [.. ChangedFields.Select(SavedField.From)]);
@@ -257,6 +344,9 @@ public sealed record MapObjectDesign(ResourceFile File, ResourceObject Template,
         // H5-Render: docs/pseudocode/adventure-scene.md §2, VA 004B6400
         else if (!isOriginal && look.Animations.Count > 0 && FindIdle(look.Animations) is null)
             problems.Add(new("Ten zestaw nie ma ruchu idle00, więc obiekt będzie stał na mapie bez ruchu.", false));
+        // Kopii modelu z folderu obiektu nie używa żaden obiekt z gry, więc nie ma z czym porównać. Dziurę dostała razem z oryginałem.
+        if (look.Use is null && IsOwn && Current.Find(MapObjectSlot.Model.Field)?.Link is { } own && own.Path.StartsWith(File.Folder + "/", StringComparison.OrdinalIgnoreCase))
+            return problems;
         // Dziura należy do modelu, bo to on rysuje w niej grunt. Z innym modelem zostaje pod obiektem pusta.
         var holes = HasGameModel ? MapTile.Read(Template.Find(HoleField)) : look.Use?.Holes ?? [];
         if (!holes.ToHashSet().SetEquals(Holes))
@@ -378,4 +468,8 @@ public sealed record MapObjectDesign(ResourceFile File, ResourceObject Template,
 /// <summary>Pliki własnego obiektu.</summary>
 /// <param name="Path">Opis obiektu. Tę ścieżkę zapisuje mapa, więc po pierwszym zapisie się nie zmienia.</param>
 /// <param name="NeededMods">Inne mody, z których są klocki.</param>
-public sealed record MapObjectFiles(string Path, IReadOnlyDictionary<string, byte[]> Files, IReadOnlyList<string> NeededMods);
+public sealed record MapObjectFiles(string Path, IReadOnlyDictionary<string, byte[]> Files, IReadOnlyList<string> NeededMods)
+{
+    /// <summary>Pliki z dalszej części gałęzi, które obiekt dostał na własność: z dawnej ścieżki na tę w modzie.</summary>
+    public IReadOnlyDictionary<string, string> Moves { get; init; } = new Dictionary<string, string>();
+}

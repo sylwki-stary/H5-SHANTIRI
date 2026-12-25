@@ -16,14 +16,18 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
     private readonly Dictionary<string, Work> _works = [];
     private readonly DispatcherTimer _saving = new() { Interval = TimeSpan.FromSeconds(1) };
 
-    private IResourceLibrary? _library;
+    // Spis gry i ten sam spis z plikami projektu na wierzchu. Obiekt czyta się z drugiego, a zapisuje według pierwszego.
+    private IResourceLibrary? _library, _view;
+    private IReadOnlyDictionary<string, byte[]>? _viewFiles;
     private Work? _work;
     private PartRow? _part;
     private MapObjectLook? _look;
     private string? _id, _typedName;
     private (IResourceLibrary Library, string Type, IReadOnlyList<MapObjectExample> Objects)? _examples;
-    private int _opening, _reading, _writing;
+    private int _opening, _reading, _writing, _branching, _scanning;
     private bool _isSaving, _isBlocked;
+    private (string Place, ResourceFile? File)? _picked;
+    private readonly FolderQueue _folders;
     private PosedModel? _ground;
 
     public MapObjectModel(CoreSession session)
@@ -33,6 +37,16 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
         Sound = new(session);
         Start = new(session);
         Start.Created += Create;
+        _folders = new(session);
+        Branch.Moved += () =>
+        {
+            _picked = null;
+            if (_work is not null)
+                _work.LastEdit = null; // Powrót do tego samego miejsca to już osobna zmiana.
+            BranchNote = "";
+            ShowAssets();
+            ShowBranchState();
+        };
         _saving.Tick += (_, _) => SaveProject();
         Assets.Picked += file => SetBlock(file);
         Player.PropertyChanged += (_, e) =>
@@ -69,6 +83,9 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
     private MapObjectProject? Project => _session.Projects.Find(_id);
 
     public AssetList Assets { get; } = new();
+
+    /// <summary>Wszystko, do czego prowadzi wybrany klocek.</summary>
+    public BranchTree Branch { get; } = new();
     public AnimationPlayer Player { get; }
     public SoundPreview Sound { get; }
     public SceneLighting Lighting { get; } = new();
@@ -121,7 +138,7 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
     }
 
     public bool HasSelectedShelf => SelectedShelf is not null;
-    public bool CanInsertShelf => IsReady && SelectedShelf is { File: not null, Slot: not null };
+    public bool CanInsertShelf => IsReady && SelectedShelf is { File: not null } row && (row.Slot is not null || row.File.ObjectType is { } type && type == PlaceType);
 
     /// <summary>Pola typu, które nie wskazują klocków.</summary>
     public IReadOnlyList<PropertyEditor> Properties { get; private set; } = [];
@@ -194,18 +211,42 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
             _part = value;
             if (isSame)
                 return;
+            Branch.SelectRoot();
+            Branch.Clear();
+            (_picked, BranchNote) = (null, "");
             if (_work is not null)
                 _work.LastEdit = null; // Zmiana po powrocie do klocka cofa się osobno.
             ShowAssets();
             PropertyChanged?.Invoke(this, new(null));
+            ReadBranch();
         }
     }
+
+    // Zaznaczone miejsce gałęzi. Zanim gałąź się wczyta, jest nim sam klocek.
+
+    private string? PlaceType => SelectedPart?.Slot is not { } slot ? null : Branch.Root is null ? slot.Type : Branch.Target?.Link.Type;
+    private ResourceFile? PlaceFile => _picked is { } picked && picked.Place == (Branch.Target?.Id ?? SelectedPart?.Slot?.Field) ? picked.File
+        : Branch.Root is null ? SelectedPart?.Slot is { } slot ? Design?.Current.Find(slot.Field)?.Link?.File : null : Branch.Target?.Link.File;
+
+    public string PlaceText => PlaceType is null ? "" : Branch.Target is not { Parent: not null } node ? $"Wybierz: {SelectedPart!.Title}"
+        : $"Wybierz: {node.Link.Title}, w {(node.Parent.Link.File is { } file ? file.ShortName : node.Parent.Link.Title)}";
+    public bool CanPick => PlaceType is not null;
+
+    /// <summary>Co się stało z plikiem z dysku.</summary>
+    public string BranchNote { get; private set; } = "";
+    public bool CanCopy => IsReady && Branch.Selected is { Link: { IsInline: false, Path.Length: > 0, File: not null } };
+    public bool CanRestore => IsReady && Branch.Selected is { } node && Design!.Files.ContainsKey(node.Link.Path) && _library?.GetFile(node.Link.Path) is not null;
+    public ResourceFile? SelectedFile => Branch.Selected?.Link.File;
+
+    /// <summary>Plik jest w grze, więc da się go pokazać w zasobach.</summary>
+    public bool CanShow => SelectedFile is { } file && _library?.GetFile(file.Path) is not null;
 
     public bool PicksAsset => IsReady && SelectedPart is { Slot: not null };
     public bool PicksTiles => IsReady && SelectedPart is { Kind: PartKind.Tiles };
     public bool PicksProperties => IsReady && SelectedPart is { Kind: PartKind.Properties };
     public bool PicksTexts => IsReady && SelectedPart is { Kind: PartKind.Texts };
-    public bool CanRemoveBlock => SelectedPart is { Slot: { } slot } && Design?.Current.Find(slot.Field) is { Link: not null } or { Object: not null };
+    public bool CanRemoveBlock => SelectedPart is { Slot: { } slot } && (Branch.Target is { Parent: not null } node ? node.Link.IsInline || node.Link.Path.Length > 0
+        : Branch.Selected is not { Parent: not null } && Design?.Current.Find(slot.Field) is { Link: not null } or { Object: not null });
 
     public string Name
     {
@@ -297,8 +338,14 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
     /// <summary>Usuwa projekt razem z niezapisanymi zmianami. Obiekt w modzie zostaje.</summary>
     public void Remove(string id)
     {
+        var folder = _session.GetProjectFolder(id)!;
         Change(_session.Projects.Remove(id));
         _works.Remove(id);
+        _ = _folders.Run(() =>
+        {
+            folder.Delete();
+            return folder;
+        });
     }
 
     private void Create(string name, string type, string? source)
@@ -355,6 +402,122 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
             return;
         _session.Projects = _session.Projects.Update(id, project => project with { Design = design.IsChanged ? design.ToSaved() : null });
         ProjectsChanged?.Invoke();
+        WriteFolder();
+    }
+
+    /// <summary>Zapisuje wszystko i czeka, aż pliki będą na dysku. Woła to zamykane okno.</summary>
+    public void Finish()
+    {
+        SaveProject();
+        _folders.Wait();
+    }
+
+    // Folder projektu
+
+    public string? FolderPath => _id is { } id ? _session.GetProjectFolder(id)?.Path : null;
+
+    /// <summary>Układa w folderze projektu zmienione pliki i kopie wszystkiego, co podpięto. Bloki z szablonu kopiuje dopiero, gdy ktoś o to poprosi.</summary>
+    /// <param name="copied">Pliki, o których kopie poprosił użytkownik.</param>
+    private async void WriteFolder(IReadOnlyList<string>? copied = null)
+    {
+        if (!IsReady || _id is not { } id || Design is not { } design || _library is not { } library || _view is not { } view || _session.GetProjectFolder(id) is not { } folder)
+            return;
+        if (_scanning > 0)
+        {
+            SaveLater(); // Najpierw trzeba przyjąć zmiany z innych programów.
+            return;
+        }
+        var slots = MapObjectSlot.For(design.Type);
+        MapObjectSlot[] attached = [.. slots.Where(slot => design.ChangedFields.Any(field => field.Name == slot.Field))];
+        await _folders.Run(() =>
+        {
+            folder.Write(library, design.Files, [.. BranchNode.FindFiles(view, design, attached), .. copied ?? []], BranchNode.FindFiles(view, design, slots));
+            return folder;
+        });
+        if (id == _id)
+            Branch.Update(DescribeFiles());
+    }
+
+    /// <summary>Przyjmuje pliki, które w folderze projektu zmienił inny program. Widok woła to, gdy okno wraca na wierzch.</summary>
+    public async void ReadFolder()
+    {
+        if (!IsReady || _isSaving || _id is not { } id || _library is not { } library || _session.GetProjectFolder(id) is not { } folder)
+            return;
+        _scanning++;
+        var changes = await _folders.Run(() => folder.Scan(library));
+        _scanning--;
+        if (changes is not { Count: > 0 } || !_works.TryGetValue(id, out var work))
+            return;
+        if (id == _id && IsReady && library == _library)
+            Change(work.Design.SetFiles(library, changes));
+        else
+            work.Change(work.Design.SetFiles(library, changes), null);
+    }
+
+    /// <summary>Kopiuje zaznaczony plik i wszystko, do czego prowadzi, żeby dało się je zmieniać w innych programach.</summary>
+    public void CopyBranch()
+    {
+        if (CanCopy)
+            WriteFolder([.. Branch.Selected!.All.Select(node => node.Link.Path).Where(path => path.Length > 0)]);
+    }
+
+    /// <summary>Zaznaczony plik znowu będzie taki jak w grze.</summary>
+    public void RestoreFile()
+    {
+        if (CanRestore)
+            Change(Design!.SetFiles(_library!, [new(Branch.Selected!.Link.Path, null)]));
+    }
+
+    private Func<BranchNode, string> DescribeFiles()
+    {
+        var copies = _id is { } id ? _session.GetProjectFolder(id)?.Copies : null;
+        return node => node.Link is not { Path: { Length: > 0 } path } ? "" : node.Link.File is null ? "brak pliku"
+            : Design?.Files.ContainsKey(path) == true ? _library?.GetFile(path) is null ? "nowy" : "zmieniony"
+            : copies?.Contains(path) == true ? "kopia" : "";
+    }
+
+    private async void ReadBranch()
+    {
+        var reading = ++_branching;
+        if (!IsReady || Design is not { } design || _view is not { } view || SelectedPart?.Slot is not { } slot)
+        {
+            Branch.Clear();
+            return;
+        }
+        var root = await Task.Run(() => BranchNode.Read(view, design, slot));
+        if (reading != _branching)
+            return; // W tym czasie obiekt znowu się zmienił.
+        _picked = null;
+        Branch.Show(root, DescribeFiles());
+        ShowAssets();
+        ShowBranchState();
+    }
+
+    private void ShowBranchState()
+    {
+        foreach (var name in (string[])[nameof(PlaceText), nameof(CanPick), nameof(BranchNote), nameof(CanCopy), nameof(CanRestore), nameof(CanShow), nameof(CanRemoveBlock), nameof(CanInsertShelf)])
+            PropertyChanged?.Invoke(this, new(name));
+    }
+
+    /// <summary>Podpina plik z dysku w zaznaczonym miejscu.</summary>
+    public async void ImportFile(string path)
+    {
+        if (!IsReady || PlaceType is not { } type || Branch.Target is not { } place || _view is not { } view || _library is not { } library || Design is not { } design)
+            return;
+        var file = PlaceFile;
+        try
+        {
+            var import = await Task.Run(() => view.ImportFile(path, type, file, PictureReader.Read));
+            if (!IsReady || view != _view || design != Design)
+                return; // W tym czasie użytkownik zmienił co innego.
+            Change(design.Insert(view, library, place, import));
+            BranchNote = string.Join(' ', import.Notes);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            BranchNote = e.Message;
+        }
+        ShowBranchState();
     }
 
     /// <summary>Odczytuje półkę jeszcze raz, bo pliki dokłada się w zasobach.</summary>
@@ -363,7 +526,7 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
         var slots = MapObjectType.Find(Project?.Type) is { } type ? MapObjectSlot.For(type) : [];
         Shelf =
         [
-            .. (Project?.Assets ?? []).Select(path => (Path: path, File: _library?.GetFile(path)))
+            .. (Project?.Assets ?? []).Select(path => (Path: path, File: (_view ?? _library)?.GetFile(path)))
                 .Select(item => new ShelfRow(item.Path, item.File, slots.FirstOrDefault(slot => slot.Type == item.File?.ObjectType))),
         ];
         SelectedShelf = Shelf.FirstOrDefault(row => row.Path == SelectedShelf?.Path);
@@ -376,10 +539,16 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
     /// <summary>Wstawia zaznaczony plik z półki w wybrane miejsce, a gdy tam nie pasuje, w pierwsze, do którego pasuje.</summary>
     public void InsertShelf()
     {
-        if (!CanInsertShelf || SelectedShelf is not { File: { } file, Slot: { } slot })
+        if (!CanInsertShelf || SelectedShelf is not { File: { } file } row)
             return;
-        if (SelectedPart?.Slot?.Type != slot.Type)
-            SelectedPart = Parts.First(part => part.Slot == slot);
+        if (file.ObjectType != PlaceType)
+            if (SelectedPart?.Slot?.Type == row.Slot!.Type)
+            {
+                Branch.SelectRoot(); // Pasuje do samego klocka, a zaznaczone jest coś w jego środku.
+                Branch.Show(Branch.Root, DescribeFiles());
+            }
+            else
+                SelectedPart = Parts.First(part => part.Slot == row.Slot);
         SetBlock(file);
     }
 
@@ -403,7 +572,10 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
         }
         if (id != _id)
             (SaveResult, _part) = ("", null); // Każdy projekt otwiera się na modelu.
+        Branch.SelectRoot();
+        Branch.Clear();
         (_library, _id, _typedName, _work, _look, IsReady, Properties) = (_session.Library, id, null, null, null, false, []);
+        (_view, _viewFiles, _picked, BranchNote) = (null, null, null, "");
         Player.Show(_library, null, [], null);
         Start.Show();
         ShowShelf();
@@ -429,6 +601,11 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
         {
             EmptyText = $"Nie da się użyć tego obiektu. {e.Message}";
         }
+        // Pliki z folderu projektu mógł w tym czasie zmienić inny program.
+        var folder = _session.GetProjectFolder(project.Id);
+        var changes = design is null || folder is null ? null : await _folders.Run(() => folder.Scan(library));
+        if (_works.TryGetValue(project.Id, out var opened) && changes is { Count: > 0 })
+            opened.Change(opened.Design.SetFiles(library, changes), null);
         if (opening != _opening)
             return; // W tym czasie otwarto co innego.
         if (design is not null)
@@ -437,13 +614,24 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
             if (_works.TryGetValue(project.Id, out var work))
                 work.Convert(old => old.Template == design.Template ? old : old.MoveTo(design, library));
             else
-                _works[project.Id] = work = new() { Design = project.Design is { } saved ? design.Restore(saved, library) : design };
+                _works[project.Id] = work = new() { Design = (project.Design is { } saved ? design.Restore(saved, library) : design) with { Files = folder?.Files ?? design.Files } };
             (_work, IsReady) = (work, true);
+            Attach();
             Properties = [.. MapObjectProperty.For(type).Select(property => new PropertyEditor(property, field => ChangeProperty(field)))];
             ReadExamples(library, type);
         }
         ShowDesign();
+        ReadBranch();
         ReadLook(keepsAnimation: false);
+    }
+
+    /// <summary>Nakłada pliki projektu na spis gry. Nowy spis powstaje tylko wtedy, gdy te pliki się zmieniły.</summary>
+    private void Attach()
+    {
+        if (_work is not { } work || _library is not { } library)
+            return;
+        (work.Design, _view) = work.Design.Attach(library, ReferenceEquals(work.Design.Files, _viewFiles) ? _view : null);
+        _viewFiles = work.Design.Files;
     }
 
     private void ChangeProperty(ResourceField field)
@@ -480,7 +668,20 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
         ShowDesign();
         try
         {
+            // Najpierw zmiany z innych programów, bo zapis ma mieć to, co leży teraz w folderze projektu.
+            // Przycisk mógł być kliknięty zaraz po powrocie do okna, gdy ten odczyt już trwa.
+            while (_scanning > 0)
+                await Task.Delay(20);
+            var folder = _session.GetProjectFolder(id)!;
+            if (await _folders.Run(() => folder.Scan(library)) is { Count: > 0 } changes)
+                _works[id].Change(_works[id].Design.SetFiles(library, changes), null);
+            design = _works[id].Design;
             var result = await Task.Run(() => library.SaveMapObject(mod, design));
+            await _folders.Run(() =>
+            {
+                folder.Settle(result);
+                return folder;
+            });
             _works.Remove(id); // Obiekt otworzy się już z moda.
             _session.Projects = _session.Projects.Update(id, project => project with { Source = result.Path, Design = null });
             ProjectsChanged?.Invoke();
@@ -498,7 +699,9 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
         {
             (_isSaving, SaveFailed, SaveResult) = (false, true, $"Nie zapisano moda. {e.Message}");
             IsReady = _work is not null;
+            Attach();
             ShowDesign();
+            ReadBranch();
         }
     }
 
@@ -506,8 +709,20 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
 
     private void SetBlock(ResourceFile? file)
     {
-        if (Design is { } design && SelectedPart?.Slot is { } slot)
-            Change(design.SetBlock(slot, file), slot.Field);
+        if (Design is not { } design || SelectedPart?.Slot is not { } slot || PlaceType is null)
+            return;
+        var place = Branch.Target;
+        _picked = (place?.Id ?? slot.Field, file); // Lista ma od razu zaznaczyć nowy plik, a gałąź wczytuje się chwilę później.
+        BranchNote = "";
+        try
+        {
+            Change(place is not { Parent: not null } ? design.SetBlock(slot, file) : design.SetLink(_view!, _library!, place, file), place?.Id ?? slot.Field);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            (_picked, BranchNote) = (null, e.Message);
+            ShowBranchState();
+        }
     }
 
     /// <summary>Dopasowuje animacje i grunt do modelu.</summary>
@@ -539,8 +754,10 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
         if (!canReturn)
             return;
         step(_work!);
+        Attach();
         SaveLater();
         ShowDesign();
+        ReadBranch();
         ReadLook();
     }
 
@@ -549,13 +766,16 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
     {
         if (!IsReady || _work is not { } work || design == work.Design)
             return;
-        var isSameLook = MapObjectSlot.For(design.Type).All(slot => ReferenceEquals(design.Current.Find(slot.Field), work.Design.Current.Find(slot.Field)));
+        var isSameLook = ReferenceEquals(design.Files, work.Design.Files) && MapObjectSlot.For(design.Type).All(slot => ReferenceEquals(design.Current.Find(slot.Field), work.Design.Current.Find(slot.Field)));
         work.Change(design, edit);
+        Attach();
         SaveLater();
         SaveResult = "";
         ShowDesign();
-        if (!isSameLook)
-            ReadLook();
+        if (isSameLook)
+            return;
+        ReadBranch();
+        ReadLook();
     }
 
     private void ShowDesign()
@@ -594,11 +814,12 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
 
     private void ShowAssets()
     {
-        if (SelectedPart?.Slot is not { } slot || _library is not { } library || Design is not { } design)
+        if (_view is not { } library || PlaceType is not { } type)
             return;
-        var file = design.Current.Find(slot.Field)?.Link?.File;
-        Assets.Show(library, slot.Type, file);
-        ShowSound(library, slot.Type == "Sound" ? file : null);
+        // Plik mógł się zmienić razem z całym spisem, a lista ma już nowy.
+        var file = PlaceFile is { } known ? library.GetFile(known.Path) : null;
+        Assets.Show(library, type, file);
+        ShowSound(library, type == "Sound" ? file : null);
     }
 
     private async void ShowSound(IResourceLibrary library, ResourceFile? file)
@@ -671,7 +892,7 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
     private async void ReadLook(bool keepsAnimation = true)
     {
         var reading = ++_reading;
-        if (!IsReady || _library is not { } library || Design is not { } design)
+        if (!IsReady || _view is not { } library || Design is not { } design)
             return;
         var isOwned = ShowsOwned && CanBeOwned;
         var look = await Task.Run(() => design.ReadLook(library, isOwned));

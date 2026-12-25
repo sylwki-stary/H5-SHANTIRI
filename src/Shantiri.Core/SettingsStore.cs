@@ -22,6 +22,9 @@ public sealed class SettingsStore(string dataDirectory)
     private readonly string _path = Path.Combine(dataDirectory, "settings.json");
     private readonly string _projectsPath = Path.Combine(dataDirectory, "projects.json");
 
+    /// <summary>Każdy projekt ma w tym folderze swój własny.</summary>
+    public string ProjectsFolder { get; } = Path.GetFullPath(Path.Combine(dataDirectory, "Projects"));
+
     /// <summary>Zwraca ustawienia domyślne, gdy pliku nie ma. Gdy jest nieczytelny, podaje też przyczynę.</summary>
     public AppSettings Load(out string? error) => Read<AppSettings>(_path, out error);
 

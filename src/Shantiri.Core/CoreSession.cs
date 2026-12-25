@@ -10,6 +10,7 @@ public sealed class CoreSession : INotifyPropertyChanged
     private AppSettings _settings;
     private MapObjectProjects _projects;
     private CancellationTokenSource _loading = new();
+    private readonly Dictionary<string, ProjectFolder> _folders = [];
     private readonly Dictionary<string, ResourceVersion> _versions = new(StringComparer.OrdinalIgnoreCase);
 
     public CoreSession(IEnumerable<IShantiriModule> modules, SettingsStore store, IResourceReader? reader = null, IModelRenderer? renderer = null,
@@ -161,6 +162,19 @@ public sealed class CoreSession : INotifyPropertyChanged
             else
                 Messages.Report("projects");
         }
+    }
+
+    /// <summary>Folder projektu na dysku. Nazywa się jak projekt, więc po zmianie nazwy projektu zmienia ją także on, o ile nikt go nie używa.</summary>
+    public ProjectFolder? GetProjectFolder(string id)
+    {
+        if (_projects.Find(id) is not { } project)
+            return null;
+        var name = _projects.FindFolder(project);
+        if (!_folders.TryGetValue(id, out var folder))
+            _folders[id] = folder = new(Path.Combine(_store.ProjectsFolder, project.Folder ?? name));
+        if (name != project.Folder && (project.Folder is null || folder.TryMove(Path.Combine(_store.ProjectsFolder, name))))
+            Projects = _projects.Update(id, item => item with { Folder = name });
+        return folder;
     }
 
     public void SetGameFolder(string? path)

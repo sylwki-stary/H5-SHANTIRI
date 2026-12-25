@@ -30,6 +30,9 @@ public sealed record MapObjectProject(string Id, string Name, string Type, strin
     /// <summary>Ścieżki plików, które użytkownik odłożył do projektu, od ostatniego.</summary>
     public IReadOnlyList<string> Assets { get; init; } = [];
 
+    /// <summary>Nazwa folderu z lokalnymi kopiami plików albo null, gdy projekt jeszcze go nie potrzebował.</summary>
+    public string? Folder { get; init; }
+
     /// <summary>Projekt ma swoją zakładkę.</summary>
     public bool IsOpen { get; init; }
 
@@ -94,6 +97,19 @@ public sealed record MapObjectProjects
     /// <param name="id">Projekt, który może zostać przy swojej nazwie, albo null.</param>
     public bool IsNameFree(string name, string? id = null) =>
         !Items.Any(project => project.Id != id && project.Name.Equals(name.Trim(), StringComparison.CurrentCultureIgnoreCase));
+
+    /// <summary>Nazwa folderu dla projektu: taka jak nazwa projektu, o ile może nią być i jest wolna.</summary>
+    public string FindFolder(MapObjectProject project)
+    {
+        var name = new string([.. project.Name.Select(c => c < ' ' || "<>:\"/\\|?*".Contains(c) ? '_' : c)]).Trim(' ', '.');
+        // Tych nazw Windows nie pozwala użyć.
+        if (name.Length == 0 || name.Split('.')[0].ToUpperInvariant() is "CON" or "PRN" or "AUX" or "NUL" or ['C', 'O', 'M', >= '0' and <= '9'] or ['L', 'P', 'T', >= '0' and <= '9'])
+            name += "_";
+        var free = name;
+        for (var number = 2; Items.Any(other => other.Id != project.Id && free.Equals(other.Folder, StringComparison.OrdinalIgnoreCase)); number++)
+            free = $"{name} {number}";
+        return free;
+    }
 
     public string FindFreeName(string name)
     {

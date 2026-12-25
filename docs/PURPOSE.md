@@ -10,7 +10,7 @@ Ustalił właściciel 23 grudnia 2026. Zmiana celu wymaga jego decyzji.
 2. **Powiązania.** Pokazuje, z czego składa się obiekt: model, materiały, tekstury, szkielet, animacje i efekty.
 3. **Podgląd 3D.** Rysuje obiekt według badań silnika, z animacjami, światłem i efektami.
 4. **Projektanci.** Składają nowe rzeczy z zasobów gry jak z klocków. Podział ustalił właściciel 25 grudnia 2026.
-   - **Projektant obiektów** składa obiekt mapy, czyli plik typu Shared, z klocków: modelu, animacji, efektu, dźwięków, pól na mapie, właściwości i tekstów. Zaczyna od czystego pliku albo od kopii obiektu z gry. Typ pliku decyduje, co obiekt robi w grze. Każdy obiekt to osobny projekt z nazwą, do którego można odkładać pliki z zasobów.
+   - **Projektant obiektów** składa obiekt mapy, czyli plik typu Shared, z klocków: modelu, animacji, efektu, dźwięków, pól na mapie, właściwości i tekstów. Zaczyna od czystego pliku albo od kopii obiektu z gry. Typ pliku decyduje, co obiekt robi w grze. Każdy obiekt to osobny projekt z nazwą, do którego można odkładać pliki z zasobów. Ma też folder z lokalnymi kopiami, a w nim można zmienić każdy dalszy plik klocka, na przykład teksturę modelu, także na własny z dysku.
    - **Projektant modeli** łączy przygotowane siatki na oryginalnym szkielecie jednostki, na przykład głowy i ramiona chłopa. Zestaw części należy do jednej jednostki. Jeszcze go nie ma.
    - **Projektant efektów** dodaje efekt jednostce albo łączy kilka efektów w jeden.
 5. **Edycja i eksport.** Zmienia kopie plików i zapisuje wynik jako mod. To funkcja dodatkowa.

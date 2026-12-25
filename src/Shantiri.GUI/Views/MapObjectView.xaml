@@ -207,6 +207,8 @@
               </StackPanel>
               <TextBlock Text="Elementy projektu" Style="{DynamicResource Strong}" Margin="0,16,0,6" />
             </StackPanel>
+            <Button DockPanel.Dock="Bottom" x:Name="FolderButton" Content="Otwórz folder projektu" Click="OpenFolder" HorizontalAlignment="Left" Margin="0,12,0,0"
+                    ToolTip="Leżą w nim lokalne kopie podpiętych plików. Gdy zmienisz któryś w innym programie, obiekt weźmie go po powrocie do tego okna." />
             <WrapPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
               <Button Content="Wstaw" Click="InsertShelf" IsEnabled="{Binding CanInsertShelf}" Margin="0,0,8,0" ToolTip="Wstawia element w miejsce, do którego pasuje" />
               <Button Content="Pokaż" Click="OpenShelf" IsEnabled="{Binding HasSelectedShelf}" Margin="0,0,8,0" ToolTip="Pokazuje plik w zasobach" />
@@ -372,41 +374,93 @@
                            Visibility="{Binding IsEmpty, Converter={StaticResource ShowWhen}}" />
 
                 <DockPanel Visibility="{Binding PicksAsset, Converter={StaticResource ShowWhen}}">
-                  <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-                    <Button DockPanel.Dock="Right" Content="Wyjmij" Click="RemoveBlock" IsEnabled="{Binding CanRemoveBlock}" VerticalAlignment="Top" Margin="8,0,0,0" />
-                    <StackPanel>
-                      <TextBlock Text="{Binding SelectedPart.Title}" Style="{DynamicResource Strong}" />
-                      <TextBlock Text="{Binding SelectedPart.About}" Style="{DynamicResource Secondary}" />
-                    </StackPanel>
-                  </DockPanel>
-                  <views:SoundPanel DockPanel.Dock="Top" DataContext="{Binding Sound}" Margin="0,0,0,8"
-                                    Visibility="{Binding HasSound, Converter={StaticResource ShowWhen}}" />
-                  <TextBox DockPanel.Dock="Top" Text="{Binding Assets.Text, UpdateSourceTrigger=PropertyChanged, Delay=200}" Tag="Szukaj w pasujących zasobach" Margin="0,0,0,8"
-                           AutomationProperties.Name="Szukaj w pasujących zasobach" />
-                  <CheckBox DockPanel.Dock="Top" Content="Tylko elementy projektu" IsChecked="{Binding Assets.OnlyCollected}" Margin="0,0,0,8" />
+                  <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                    <TextBlock Text="{Binding SelectedPart.Title}" Style="{DynamicResource Strong}" />
+                    <TextBlock Text="{Binding SelectedPart.About}" Style="{DynamicResource Secondary}" />
+                  </StackPanel>
                   <Grid>
-                    <TextBlock Text="{Binding Assets.EmptyText}" Style="{DynamicResource Secondary}"
-                               Visibility="{Binding Assets.IsEmpty, Converter={StaticResource ShowWhen}}" />
-                    <ListBox x:Name="AssetItems" ItemsSource="{Binding Assets.Rows}" SelectedItem="{Binding Assets.Selected}" SelectionChanged="ShowSelected"
-                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Pasujące zasoby">
-                      <ListBox.ItemTemplate>
-                        <DataTemplate>
-                          <DockPanel ToolTip="{Binding Path}">
-                            <views:Thumbnail x:Name="Picture" Width="36" Height="36" Margin="0,0,8,0" File="{Binding File}"
-                                             Library="{Binding DataContext.Assets.Library, ElementName=Designer}" Visibility="Collapsed" />
-                            <StackPanel VerticalAlignment="Center">
-                              <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
-                              <TextBlock Text="{Binding File.Folder}" Style="{DynamicResource Caption}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
-                            </StackPanel>
+                    <Grid.RowDefinitions>
+                      <RowDefinition Height="*" MinHeight="72" />
+                      <RowDefinition Height="8" />
+                      <RowDefinition Height="1.2*" MinHeight="120" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Wszystkie odnośniki klocka aż do końca -->
+                    <TreeView x:Name="BranchItems" ItemsSource="{Binding Branch.Rows}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Gałąź klocka">
+                      <TreeView.ItemContainerStyle>
+                        <Style TargetType="TreeViewItem" BasedOn="{StaticResource {x:Type TreeViewItem}}">
+                          <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
+                          <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}" />
+                          <Setter Property="Padding" Value="2,2" />
+                          <Setter Property="AutomationProperties.Name" Value="{Binding}" />
+                        </Style>
+                      </TreeView.ItemContainerStyle>
+                      <TreeView.ItemTemplate>
+                        <HierarchicalDataTemplate ItemsSource="{Binding Children}">
+                          <DockPanel ToolTip="{Binding About}">
+                            <ContentPresenter ContentTemplate="{StaticResource ItemIcon}" Content="{Binding}" Margin="0,0,6,0" />
+                            <TextBlock DockPanel.Dock="Right" x:Name="Status" Text="{Binding Status}" Style="{DynamicResource Caption}" TextWrapping="NoWrap" VerticalAlignment="Center" Margin="8,0,0,0" />
+                            <TextBlock TextTrimming="CharacterEllipsis" VerticalAlignment="Center"><Run Text="{Binding Title, Mode=OneWay}" Foreground="{DynamicResource SecondaryText}" /><Run Text="  " /><Run x:Name="Value" Text="{Binding Value, Mode=OneWay}" /></TextBlock>
                           </DockPanel>
-                          <DataTemplate.Triggers>
-                            <DataTrigger Binding="{Binding File.ObjectType}" Value="Texture">
-                              <Setter TargetName="Picture" Property="Visibility" Value="Visible" />
+                          <HierarchicalDataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding IsFree}" Value="True">
+                              <Setter TargetName="Value" Property="Foreground" Value="{DynamicResource SecondaryText}" />
                             </DataTrigger>
-                          </DataTemplate.Triggers>
-                        </DataTemplate>
-                      </ListBox.ItemTemplate>
-                    </ListBox>
+                            <DataTrigger Binding="{Binding IsMissing}" Value="True">
+                              <Setter TargetName="Value" Property="Foreground" Value="{DynamicResource WarningText}" />
+                              <Setter TargetName="Status" Property="Foreground" Value="{DynamicResource WarningText}" />
+                            </DataTrigger>
+                          </HierarchicalDataTemplate.Triggers>
+                        </HierarchicalDataTemplate>
+                      </TreeView.ItemTemplate>
+                    </TreeView>
+                    <GridSplitter Grid.Row="1" />
+
+                    <DockPanel Grid.Row="2">
+                      <WrapPanel DockPanel.Dock="Top">
+                        <Button x:Name="PickFileButton" Content="Z dysku…" Click="PickFile" IsEnabled="{Binding CanPick}" Margin="0,0,6,6"
+                                ToolTip="Podpina w zaznaczonym miejscu twój plik: obraz jako teksturę, nagranie jako dźwięk albo gotowy XDB razem z plikami, które wskazuje" />
+                        <Button Content="Wyjmij" Click="RemoveBlock" IsEnabled="{Binding CanRemoveBlock}" Margin="0,0,6,6" ToolTip="Zostawia zaznaczone miejsce puste" />
+                        <Button Content="Kopiuj" Click="CopyBranch" IsEnabled="{Binding CanCopy}" Margin="0,0,6,6"
+                                ToolTip="Kopiuje zaznaczony plik i wszystko, co wskazuje, do folderu projektu, żeby można je było zmieniać w innych programach" />
+                        <Button Content="Przywróć" Click="RestoreFile" IsEnabled="{Binding CanRestore}" Margin="0,0,6,6" ToolTip="Zaznaczony plik znowu będzie taki jak w grze" />
+                        <Button Content="Pokaż" Click="ShowFile" IsEnabled="{Binding CanShow}" Margin="0,0,0,6" ToolTip="Pokazuje zaznaczony plik w zasobach" />
+                      </WrapPanel>
+                      <TextBlock DockPanel.Dock="Top" x:Name="BranchNote" Text="{Binding BranchNote}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="0,0,0,6" />
+                      <TextBlock DockPanel.Dock="Top" Text="{Binding Branch.Note}" Style="{StaticResource OptionalText}" Margin="0,0,0,6" />
+                      <DockPanel Visibility="{Binding CanPick, Converter={StaticResource ShowWhen}}">
+                        <TextBlock DockPanel.Dock="Top" x:Name="PlaceText" Text="{Binding PlaceText}" Style="{DynamicResource Strong}" TextTrimming="CharacterEllipsis" Margin="0,0,0,6" />
+                        <views:SoundPanel DockPanel.Dock="Top" DataContext="{Binding Sound}" Margin="0,0,0,8"
+                                          Visibility="{Binding HasSound, Converter={StaticResource ShowWhen}}" />
+                        <TextBox DockPanel.Dock="Top" Text="{Binding Assets.Text, UpdateSourceTrigger=PropertyChanged, Delay=200}" Tag="Szukaj w pasujących zasobach" Margin="0,0,0,8"
+                                 AutomationProperties.Name="Szukaj w pasujących zasobach" />
+                        <CheckBox DockPanel.Dock="Top" Content="Tylko elementy projektu" IsChecked="{Binding Assets.OnlyCollected}" Margin="0,0,0,8" />
+                        <Grid>
+                          <TextBlock Text="{Binding Assets.EmptyText}" Style="{DynamicResource Secondary}"
+                                     Visibility="{Binding Assets.IsEmpty, Converter={StaticResource ShowWhen}}" />
+                          <ListBox x:Name="AssetItems" ItemsSource="{Binding Assets.Rows}" SelectedItem="{Binding Assets.Selected}" SelectionChanged="ShowSelected"
+                                   ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Pasujące zasoby">
+                            <ListBox.ItemTemplate>
+                              <DataTemplate>
+                                <DockPanel ToolTip="{Binding Path}">
+                                  <views:Thumbnail x:Name="Picture" Width="36" Height="36" Margin="0,0,8,0" File="{Binding File}"
+                                                   Library="{Binding DataContext.Assets.Library, ElementName=Designer}" Visibility="Collapsed" />
+                                  <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding File.Folder}" Style="{DynamicResource Caption}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                  </StackPanel>
+                                </DockPanel>
+                                <DataTemplate.Triggers>
+                                  <DataTrigger Binding="{Binding File.ObjectType}" Value="Texture">
+                                    <Setter TargetName="Picture" Property="Visibility" Value="Visible" />
+                                  </DataTrigger>
+                                </DataTemplate.Triggers>
+                              </DataTemplate>
+                            </ListBox.ItemTemplate>
+                          </ListBox>
+                        </Grid>
+                      </DockPanel>
+                    </DockPanel>
                   </Grid>
                 </DockPanel>
 

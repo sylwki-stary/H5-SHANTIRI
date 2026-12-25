@@ -145,12 +145,14 @@
     <!-- Drzewo tworzy tylko rozwinięte gałęzie. Bez wirtualizacji przewija się płynnie i da się w nim pokazać dowolny folder. -->
     <Setter Property="VirtualizingPanel.IsVirtualizing" Value="False" />
     <Setter Property="ScrollViewer.CanContentScroll" Value="False" />
+    <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Auto" />
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="TreeView">
           <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
                   BorderThickness="{TemplateBinding BorderThickness}">
             <ScrollViewer Focusable="False" Padding="{TemplateBinding Padding}"
+                          HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}"
                           CanContentScroll="{TemplateBinding ScrollViewer.CanContentScroll}">
               <ItemsPresenter />
             </ScrollViewer>

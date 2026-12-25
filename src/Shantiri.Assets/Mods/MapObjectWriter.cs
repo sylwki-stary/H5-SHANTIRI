@@ -18,6 +18,7 @@ internal sealed class MapObjectWriter(ResourceLibrary library, MapObjectDesign d
     private const string NameFile = "Name.txt", DescriptionFile = "Description.txt";
 
     private readonly Dictionary<string, byte[]> _files = new(StringComparer.OrdinalIgnoreCase);
+    private IReadOnlyDictionary<string, string> _moves = new Dictionary<string, string>();
 
     public MapObjectFiles Write()
     {
@@ -31,8 +32,41 @@ internal sealed class MapObjectWriter(ResourceLibrary library, MapObjectDesign d
         // Przywrócone pole jest tym samym co w szablonie, a wyjęte zapisuje się jako puste, więc usuwać nie ma czego.
         WriteTexts(text, folder);
         _files[path] = text.Write(keepsFolder: path.Equals(design.File.Path, StringComparison.OrdinalIgnoreCase));
+        var sources = design.Files.Count == 0 ? FindSources() : WriteBranches(path, folder);
         WriteLink(path, path[(slash + 1)..].Split('.')[0]);
-        return new(path, _files, [.. FindSources().Distinct().Order(StringComparer.OrdinalIgnoreCase)]);
+        return new(path, _files, [.. sources.Distinct().Order(StringComparer.OrdinalIgnoreCase)]) { Moves = _moves };
+    }
+
+    /// <summary>
+    /// Zapisuje pliki projektu, do których prowadzi obiekt. Każdy dostaje nową ścieżkę w folderze obiektu, razem z plikami po drodze, więc
+    /// pliki gry zostają bez zmian dla wszystkich innych obiektów.
+    /// </summary>
+    /// <returns>Mody, z których są pozostałe pliki.</returns>
+    private IEnumerable<string> WriteBranches(string path, string folder)
+    {
+        var view = library.WithFiles(design.Files);
+        var reached = BranchNode.FindFiles(view, design, MapObjectSlot.For(design.Type)).Where(file => view.GetFile(file) is not null).ToArray();
+        var changed = reached.Where(design.Files.ContainsKey).ToDictionary(file => file, file => design.Files[file], StringComparer.OrdinalIgnoreCase);
+        if (changed.Count > 0)
+        {
+            var known = reached.Where(file => file.EndsWith(".xdb", StringComparison.OrdinalIgnoreCase)).ToDictionary(file => file, file => view.Read(view.GetFile(file)!, bytes => bytes), StringComparer.OrdinalIgnoreCase);
+            known[path] = _files[path];
+            var own = reached.Where(IsOwn).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var mover = new ModelMover(known, changed, path);
+            // Nowa kopia nie może też trafić na plik z poprzedniego zapisu, którego obiekt nadal używa.
+            var files = mover.Move(folder, null, own, [.. own, path, $"{folder}/{NameFile}", $"{folder}/{DescriptionFile}"]);
+            foreach (var (name, content) in files)
+                _files[name] = content;
+            _moves = mover.Moves;
+        }
+        return reached.Where(file => !_moves.ContainsKey(file)).Select(library.GetFile).OfType<ResourceFile>()
+            .Where(file => file.Winner.Source.Kind == ResourceSourceKind.Extra).Select(file => file.Winner.Source.Name);
+
+        // Plik z katalogu bin ma w ścieżce tylko identyfikator, więc należy do obiektu, gdy nikt inny go nie używa.
+        bool IsOwn(string file) => IsInside(file) || file.StartsWith("bin/", StringComparison.OrdinalIgnoreCase)
+            && library.GetFile(file) is { } binary && library.GetUsers(binary) is { Count: > 0 } users && users.All(user => IsInside(user.Path));
+
+        bool IsInside(string file) => design.IsOwn && file.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase);
     }
 
     private string FindPath()

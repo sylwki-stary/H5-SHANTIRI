@@ -42,7 +42,7 @@ internal sealed class ObjectReader(Func<string, ResourceFile?> findFile)
     public static string? GetInlineType(XmlNode node) =>
         node.Href is { } href && href.StartsWith("#n:", StringComparison.Ordinal) ? Between(href, "(", ")") ?? "" : null;
 
-    private static string? Between(string text, string start, string end)
+    internal static string? Between(string text, string start, string end)
     {
         var from = text.IndexOf(start, StringComparison.Ordinal);
         if (from < 0)
@@ -51,6 +51,23 @@ internal sealed class ObjectReader(Func<string, ResourceFile?> findFile)
         var to = text.IndexOf(end, from, StringComparison.Ordinal);
         return to < 0 ? null : text[from..to];
     }
+
+    /// <summary>Katalog w bin z danymi tego obiektu albo pusty tekst, gdy obiekt danych nie ma.</summary>
+    // Plik z danymi obiektu. H5-Render: docs/engine/06-geometry.md, 07-animation.md, 12-light.md, 12d-light-helpers.md,
+    // 13-effects.md, 15a-image2d-functions.md i docs/pseudocode/sound-code.md.
+    internal static string GetBinFolder(XmlNode node) => node.Name switch
+    {
+        "Geometry" => "Geometries",
+        "AIGeometry" => "AIGeometries",
+        "Skeleton" => "Skeletons",
+        "BasicSkelAnim" => "Animations",
+        "Particle" => "Effects",
+        "AnimLight" => "Lights",
+        "ArenaDesc" => "Lightmaps",
+        "Font" => "Fonts",
+        "Sound" => node.Children.Any(child => child is { Name: "NeedLocalization", Text: "true" or "1" }) ? "SoundsLoc" : "Sounds",
+        _ => "",
+    };
 
     /// <summary>
     /// Czy pole ma ścieżkę źródła, z którego twórcy gry przygotowali plik: sceny z programu graficznego albo jej ustawień.
@@ -125,21 +142,5 @@ internal sealed class ObjectReader(Func<string, ResourceFile?> findFile)
             var found = isHere ? file : findFile(path);
             return new(found?.Path ?? path, found, id, found is null || (isHere && id is not null && FindInline(id) is null)) { Fragment = fragment };
         }
-
-        // Plik z danymi obiektu. H5-Render: docs/engine/06-geometry.md, 07-animation.md, 12-light.md, 12d-light-helpers.md,
-        // 13-effects.md, 15a-image2d-functions.md i docs/pseudocode/sound-code.md.
-        private static string GetBinFolder(XmlNode node) => node.Name switch
-        {
-            "Geometry" => "Geometries",
-            "AIGeometry" => "AIGeometries",
-            "Skeleton" => "Skeletons",
-            "BasicSkelAnim" => "Animations",
-            "Particle" => "Effects",
-            "AnimLight" => "Lights",
-            "ArenaDesc" => "Lightmaps",
-            "Font" => "Fonts",
-            "Sound" => node.Children.Any(child => child is { Name: "NeedLocalization", Text: "true" or "1" }) ? "SoundsLoc" : "Sounds",
-            _ => "",
-        };
     }
 }

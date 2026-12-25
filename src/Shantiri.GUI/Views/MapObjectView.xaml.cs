@@ -1,9 +1,13 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
 using System.Numerics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using Microsoft.Win32;
 using Shantiri.Core;
 
 namespace Shantiri.GUI.Views;
@@ -26,6 +30,7 @@ internal sealed record ProjectTab(string? Id, string Name, bool IsChanged)
 public partial class MapObjectView : UserControl, IResourceView, IPlaceView, IStateView
 {
     private bool _isShowingTabs;
+    private Window? _window;
 
     public MapObjectView()
     {
@@ -50,6 +55,14 @@ public partial class MapObjectView : UserControl, IResourceView, IPlaceView, ISt
             if (IsVisible)
                 model.ShowShelf();
         };
+        // Po powrocie z programu graficznego widać już zmieniony plik.
+        Loaded += (_, _) =>
+        {
+            _window?.Activated -= ReadFolder;
+            _window = Window.GetWindow(this);
+            _window!.Activated += ReadFolder;
+        };
+        Unloaded += (_, _) => _window?.Activated -= ReadFolder;
     }
 
     public event Action? Leaving;
@@ -69,7 +82,7 @@ public partial class MapObjectView : UserControl, IResourceView, IPlaceView, ISt
 
     void IStateView.Save()
     {
-        Model.SaveProject();
+        Model.Finish();
         PanelSizes.Save(Session, ("mapobject.templates", ProjectColumn.ActualWidth), ("mapobject.block", BlockColumn.ActualWidth));
     }
 
@@ -157,7 +170,7 @@ public partial class MapObjectView : UserControl, IResourceView, IPlaceView, ISt
     private void RemoveProject(object sender, RoutedEventArgs e)
     {
         if (Model.Start.Selected is { } row
-            && MessageBox.Show(Window.GetWindow(this)!, $"Usunąć projekt „{row.Name}” razem ze zmianami, których nie ma w modzie? Tego nie da się cofnąć. Obiekt zapisany już w modzie zostanie.",
+            && MessageBox.Show(Window.GetWindow(this)!, $"Usunąć projekt „{row.Name}” razem ze zmianami, których nie ma w modzie, i z lokalnymi kopiami plików? Tego nie da się cofnąć. Obiekt zapisany już w modzie zostanie.",
                 ProductInfo.Name, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes)
             Model.Remove(row.Id);
     }
@@ -213,6 +226,54 @@ public partial class MapObjectView : UserControl, IResourceView, IPlaceView, ISt
     private void Fit(object sender, RoutedEventArgs e) => Model.Fit();
 
     private void RemoveBlock(object sender, RoutedEventArgs e) => Model.RemoveBlock();
+
+    private void ReadFolder(object? sender, EventArgs e)
+    {
+        if (IsVisible)
+            Model.ReadFolder();
+    }
+
+    private void OpenFolder(object sender, RoutedEventArgs e)
+    {
+        if (Model.FolderPath is not { } path)
+            return;
+        try
+        {
+            Directory.CreateDirectory(path);
+            using var process = Process.Start(new ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = true });
+        }
+        catch (Exception problem) when (problem is Win32Exception or IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show(_window!, $"Nie otwarto folderu. Jest tutaj: {path}", ProductInfo.Name, MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void PickFile(object sender, RoutedEventArgs e)
+    {
+        var type = Model.Assets.Type;
+        var dialog = new OpenFileDialog
+        {
+            Title = $"Wskaż plik dla: {type}",
+            Filter = type switch
+            {
+                "Texture" => "Obrazy i tekstury|*.dds;*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.xdb",
+                "Sound" => "Nagrania i dźwięki gry|*.wav;*.ogg;*.xdb",
+                _ => $"Plik XDB z obiektem {type}|*.xdb",
+            },
+        };
+        if (dialog.ShowDialog(_window) == true)
+            Model.ImportFile(dialog.FileName);
+    }
+
+    private void CopyBranch(object sender, RoutedEventArgs e) => Model.CopyBranch();
+
+    private void RestoreFile(object sender, RoutedEventArgs e) => Model.RestoreFile();
+
+    private void ShowFile(object sender, RoutedEventArgs e)
+    {
+        if (Model.SelectedFile is { } file)
+            Shell.Show(ViewIds.Assets, file.Path);
+    }
 
     private void TakeTiles(object sender, RoutedEventArgs e) => Model.TakeTiles();
 

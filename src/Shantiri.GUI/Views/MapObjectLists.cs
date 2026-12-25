@@ -137,7 +137,6 @@ internal sealed class TemplateList : INotifyPropertyChanged
 /// <summary>Zasoby gry, które pasują do jednego miejsca w obiekcie.</summary>
 internal sealed class AssetList : INotifyPropertyChanged
 {
-    private string? _type;
     private BlockRow[] _all = [];
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -147,6 +146,9 @@ internal sealed class AssetList : INotifyPropertyChanged
 
     /// <summary>Spis dla miniatur.</summary>
     public IResourceLibrary? Library { get; private set; }
+
+    /// <summary>Typ pasujących zasobów.</summary>
+    public string? Type { get; private set; }
 
     /// <summary>Plik, który jest teraz w obiekcie, albo null.</summary>
     public ResourceFile? Current { get; private set; }
@@ -192,14 +194,14 @@ internal sealed class AssetList : INotifyPropertyChanged
     public void Show(IResourceLibrary library, string type, ResourceFile? current)
     {
         Current = current;
-        if (Library == library && _type == type)
+        if (Library == library && Type == type)
         {
             PropertyChanged?.Invoke(this, new(nameof(Selected)));
             return;
         }
-        if (_type != type)
+        if (Type != type)
             Text = "";
-        (Library, _type) = (library, type);
+        (Library, Type) = (library, type);
         _all = [.. library.Files.Where(file => file.ObjectType == type).Select(file => new BlockRow(file)).OrderBy(row => row.Name, StringComparer.CurrentCultureIgnoreCase)];
         Filter();
     }
@@ -214,8 +216,13 @@ internal sealed class AssetList : INotifyPropertyChanged
     private void Filter()
     {
         var words = Text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        // Lista gubi zaznaczenie, które przychodzi razem z nowymi pozycjami, więc najpierw traci stare, a na końcu dostaje nowe.
+        var current = Current;
+        Current = null;
+        PropertyChanged?.Invoke(this, new(nameof(Selected)));
         Rows = [.. _all.Where(row => (!OnlyCollected || Collected.Contains(row.Path)) && words.All(word => row.Path.Contains(word, StringComparison.OrdinalIgnoreCase)))];
         PropertyChanged?.Invoke(this, new(nameof(Rows)));
+        Current = current;
         PropertyChanged?.Invoke(this, new(null));
     }
 }

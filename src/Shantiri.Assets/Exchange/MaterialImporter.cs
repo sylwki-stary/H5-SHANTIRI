@@ -221,30 +221,7 @@ internal sealed class MaterialImporter(ExchangeSource source, GltfScene scene, M
         var format = DdsWriter.ChooseFormat(image);
         edits.AddFile($"{name}.dds", DdsWriter.Write(image, format));
         var wrap = (material.WrapX, material.WrapY) switch { (true, true) => "WRAP", (true, false) => "WRAP_X", (false, true) => "WRAP_Y", _ => "CLAMP" };
-        // Pola i ich kolejność jak w teksturach z gry.
-        return edits.AddFile($"{name}.(Texture).xdb", Encoding.UTF8.GetBytes($"""
-            <?xml version="1.0" encoding="UTF-8"?>
-            <Texture>
-            	<SrcName href=""/>
-            	<DestName href="{name}.dds"/>
-            	<Type>REGULAR</Type>
-            	<ConversionType>CONVERT_ORDINARY</ConversionType>
-            	<AddrType>{wrap}</AddrType>
-            	<Format>{(format == DdsFormat.Dxt1 ? "TF_DXT1" : "TF_DXT5")}</Format>
-            	<Width>{image.Width}</Width>
-            	<Height>{image.Height}</Height>
-            	<MappingSize>0</MappingSize>
-            	<NMips>0</NMips>
-            	<Gain>0</Gain>
-            	<AverageColor>0</AverageColor>
-            	<InstantLoad>false</InstantLoad>
-            	<IsDXT>true</IsDXT>
-            	<FlipY>false</FlipY>
-            	<StandardExport>true</StandardExport>
-            	<UseS3TC>false</UseS3TC>
-            </Texture>
-
-            """.ReplaceLineEndings("\r\n")));
+        return edits.AddFile($"{name}.(Texture).xdb", TextureObject.Create($"{name}.dds", format, image.Width, image.Height, wrap));
     }
 
     /// <summary>Materiał z gry z inną teksturą główną, zapisany w środku modelu.</summary>

@@ -345,6 +345,13 @@ internal static class StartupSmoke
         await Task.Delay(1500);
         if (Find<ModelViewport>(view).First() is not { HasImage: true, Pose.Models.Count: 1 })
             errors.WriteLine("Projektant obiektów nie pokazuje modelu na polach mapy.");
+        // Gałąź modelu sięga do tekstury, której brakuje, a folder projektu ma kopię podpiętego modelu.
+        var branch = Find<TreeView>(view).First(tree => tree.Name == "BranchItems");
+        if (!Find<TextBlock>(branch).Any(block => block.Text == "brak pliku"))
+            errors.WriteLine("Projektant obiektów nie pokazuje gałęzi modelu.");
+        await Task.Delay(1000);
+        if (!File.Exists(Path.Combine(session.GetProjectFolder(session.Projects.CurrentId!)!.Path, TestObject)))
+            errors.WriteLine("Folder projektu nie ma kopii podpiętego modelu.");
         Find<TextBox>(view).First(box => box.Name == "NameBox").Text = "Próba";
         var save = Find<Button>(view).First(button => button.Name == "SaveButton");
         if (!save.IsEnabled)

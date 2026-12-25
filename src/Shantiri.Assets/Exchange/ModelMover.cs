@@ -12,6 +12,10 @@ internal sealed class ModelMover
 {
     private readonly Dictionary<string, byte[]> _files;
     private readonly Dictionary<string, string> _moves = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Po przeniesieniu: z dawnej ścieżki na nową. Są tu też pliki, które zostały na miejscu, ale mają nową zawartość.</summary>
+    public IReadOnlyDictionary<string, string> Moves => _moves;
+
     private readonly Dictionary<string, HashSet<string>> _links;
     private readonly string _root;
 
@@ -36,7 +40,8 @@ internal sealed class ModelMover
     /// <param name="folder">Folder na kopie.</param>
     /// <param name="newRoot">Ścieżka nowego obiektu albo null, gdy obiekt zostaje na miejscu.</param>
     /// <param name="own">Pliki, których już teraz używa tylko ten obiekt. Zostają na miejscu, chyba że powstaje nowy.</param>
-    public IReadOnlyDictionary<string, byte[]> Move(string folder, string? newRoot, IReadOnlySet<string> own)
+    /// <param name="taken">Ścieżki w folderze, których kopie nie mogą zająć.</param>
+    public IReadOnlyDictionary<string, byte[]> Move(string folder, string? newRoot, IReadOnlySet<string> own, IEnumerable<string>? taken = null)
     {
         var reachable = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         Reach(_root);
@@ -51,7 +56,7 @@ internal sealed class ModelMover
         if (newRoot is null)
             moved.Remove(_root);
 
-        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var used = new HashSet<string>(taken ?? [], StringComparer.OrdinalIgnoreCase);
         foreach (var path in moved.Order(StringComparer.OrdinalIgnoreCase))
             _moves[path] = path.Equals(_root, StringComparison.OrdinalIgnoreCase) ? newRoot! : newRoot is null && own.Contains(path) ? path : FindPath(path, folder, used);
         var written = Changed.Concat(moved).Append(_root).Distinct(StringComparer.OrdinalIgnoreCase);
