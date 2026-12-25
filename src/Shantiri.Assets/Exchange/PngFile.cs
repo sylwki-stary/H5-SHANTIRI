@@ -19,7 +19,8 @@ internal static class PngFile
 
     public static bool IsPng(ReadOnlySpan<byte> file) => file.StartsWith(Signature);
 
-    public static byte[] Write(TextureImage image)
+    /// <param name="isQuick">Obraz jest tylko na chwilę, więc szybkość liczy się bardziej niż wielkość pliku.</param>
+    public static byte[] Write(TextureImage image, bool isQuick = false)
     {
         // Bez przezroczystości wystarczą trzy bajty na piksel.
         var hasAlpha = false;
@@ -30,7 +31,7 @@ internal static class PngFile
         byte[] above = new byte[stride], row = new byte[stride], best = new byte[stride], attempt = new byte[stride];
 
         using var packed = new MemoryStream();
-        using (var deflate = new ZLibStream(packed, CompressionLevel.Optimal, leaveOpen: true))
+        using (var deflate = new ZLibStream(packed, isQuick ? CompressionLevel.Fastest : CompressionLevel.Optimal, leaveOpen: true))
             for (var y = 0; y < image.Height; y++)
             {
                 for (var x = 0; x < image.Width; x++)
@@ -42,7 +43,7 @@ internal static class PngFile
                 }
                 // Filtr, po którym zostają najmniejsze różnice, zwykle najlepiej się pakuje.
                 var (bestFilter, bestSum) = (0, long.MaxValue);
-                foreach (var filter in (ReadOnlySpan<int>)[1, 2, 4])
+                foreach (var filter in isQuick ? (ReadOnlySpan<int>)[1] : [1, 2, 4])
                 {
                     var sum = 0L;
                     for (var i = 0; i < stride; i++)

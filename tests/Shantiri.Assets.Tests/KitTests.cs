@@ -1091,6 +1091,205 @@ public sealed class KitTests : IDisposable
         return [.. mesh.Vertices.Zip(mesh.Skin).Where(vertex => vertex.First.Position.Z == HeadStart && rim.Contains(vertex.First.Position)).Select(vertex => (vertex.First.Position, vertex.Second))];
     }
 
+    [Fact]
+    public void Click_takes_a_loose_piece_with_the_button_on_it_and_leaves_the_belt()
+    {
+        AddBelt();
+        var (view, all) = (_workshop.Show(_kit, _kit.Look), Enumerable.Range(0, 48).ToArray());
+
+        // Pierwsze 12 trójkątów to pas, potem sakiewka, guzik na niej i klamra na pasie.
+        var pouch = Find(12);
+        Assert.Equal(all[12..36], pouch.Order());
+        Assert.Equal((48, false), (_workshop.CheckPiece(_kit, "p1", pouch).Total, _workshop.CheckPiece(_kit, "p1", pouch).IsJoined));
+        Assert.Equal(all[24..36], Find(24).Order());
+        // Pas zajmuje prawie całą część, więc kliknięcie bierze tylko jego ścianę, która na teksturze leży osobno.
+        Assert.Equal([0, 1], Find(0).Order());
+        Assert.True(_workshop.CheckPiece(_kit, "p1", Find(0)).IsJoined);
+        Assert.Equal([12], Find(12, PieceReach.Brush).Order());
+        Assert.Equal(all, Find(12, PieceReach.Material).Order());
+
+        IReadOnlySet<int> Find(int number, PieceReach reach = PieceReach.Piece)
+        {
+            var (index, piece) = view.Pieces.Index().Single(piece => piece.Item.Part == "p1");
+            return _workshop.FindPiece(_kit, "p1", view, index, Array.IndexOf(piece.Numbers, number), reach);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Piece_of_a_placed_part_becomes_an_addition_exactly_where_it_was(bool isMirrored)
+    {
+        AddBelt();
+        _kit = _kit.WithPart(_kit.Parts[0] with { IsMirrored = isMirrored, Place = new(X: 0.5f, Z: 1, TurnZ: 30, TurnX: 10, SizeX: 1.5f, Size: 0.8f) });
+        var before = RoundTriangles(_workshop.Show(_kit, _kit.Look).Model);
+        var pouch = Enumerable.Range(12, 24).ToHashSet();
+
+        var kit = _workshop.DetachPiece(_kit, "p1", pouch, "Sakiewka", out var addition);
+        Assert.Equal(("p1.glb", 24, 24), (addition.File, addition.Triangles, kit.FindPart("p1")!.Triangles));
+        Assert.Equal(before, RoundTriangles(_workshop.Show(kit, kit.Look.Toggle(addition.Id)).Model));
+        Assert.Equal(before.Count - 24, _workshop.Show(kit, kit.Look).Triangles);
+        Assert.Equal(before.Count - 24, _workshop.Show(_workshop.RemovePiece(_kit, "p1", pouch), _kit.Look).Triangles);
+
+        var restored = _workshop.RestorePieces(kit, "p1");
+        Assert.Equal(48, restored.FindPart("p1")!.Triangles);
+        Assert.Equal(before, RoundTriangles(_workshop.Show(restored, restored.Look).Model));
+    }
+
+    [Fact]
+    public void Piece_of_the_game_model_stays_a_recipe_without_a_file()
+    {
+        var slot = FindSlot("Głowa");
+        var before = GetTriangles(Read(_library, Model));
+        _kit = _kit.WithPainted(slot, out var head);
+        var view = _workshop.Show(_kit, new());
+        var (index, piece) = view.Pieces.Index().Single(piece => piece.Item.Slot == slot);
+        var top = _workshop.FindPiece(_kit, head.Id, view, index, piece.Numbers.Length - 1, PieceReach.Brush, 0.1f);
+        Assert.InRange(top.Count, 1, head.Triangles - 1);
+        Assert.True(_workshop.CheckPiece(_kit, head.Id, top).IsJoined);
+
+        _kit = _workshop.DetachPiece(_kit, head.Id, top, "Czubek", out var cap);
+        Assert.Equal("", cap.File);
+        Assert.NotNull(cap.Origin);
+        _kit = _kit with { Look = new KitLook().Choose(slot, head.Id) };
+        Assert.Equal(before.Count - top.Count, _workshop.Show(_kit, _kit.Look).Triangles);
+        Assert.Subset(before.ToHashSet(), GetTriangles(Read(_workshop.Compose(_kit, _kit.Look).Library, Model)).ToHashSet());
+        _kit = _kit with { Look = _kit.Look.Toggle(cap.Id) };
+        Assert.Equal(before, GetTriangles(Read(_workshop.Compose(_kit, _kit.Look).Library, Model)));
+
+        // To samo po odczytaniu zestawu z dysku.
+        _store.Save(_kit);
+        var loaded = Assert.Single(_store.Load(out _));
+        Assert.Equal(before.Count, _designer.Open(_library, loaded, _store.GetFolder(loaded)).Show(loaded, loaded.Look).Triangles);
+    }
+
+    [Fact]
+    public void Marked_piece_has_its_own_color_in_the_view_and_nowhere_else()
+    {
+        AddBelt();
+        var mark = new KitMark(null, "p1", Enumerable.Range(12, 24).ToHashSet(), Vector3.UnitZ);
+        var (plain, marked) = (_workshop.Show(_kit, _kit.Look), _workshop.Show(_kit, _kit.Look, mark: mark));
+
+        Assert.Equal(GetTriangles(plain.Model), GetTriangles(marked.Model));
+        Assert.Equal(plain.Pieces.Count + 1, marked.Pieces.Count);
+        // Kliknięcie wyróżnionego kawałka nadal mówi, które to trójkąty.
+        Assert.Contains(marked.Pieces, piece => piece.Part == "p1" && mark.Triangles.SetEquals(piece.Numbers));
+        Assert.Equal(GetTriangles(plain.Model), GetTriangles(_workshop.Show(_kit, _kit.Look).Model));
+    }
+
+    [Fact]
+    public void New_finish_is_the_same_in_the_view_and_in_the_mod()
+    {
+        _kit = _kit.WithPainted(FindSlot("Głowa"), out var head);
+        _kit = _kit with { Look = _kit.Look.Choose(head.Slot!, head.Id) };
+        Assert.Equal((0f, 0f, false, 1f), _workshop.FindFinish(_kit, head.Id) is var plain ? (plain.Gloss, plain.Mirror, plain.IsGlowing, plain.Opacity) : default);
+        var before = Read(_library, Model).Parts[0].Material;
+
+        foreach (var finish in new KitFinish[] { new(Gloss: 0.5f, Sharpness: 1), new(Mirror: 0.4f), new(IsGlowing: true), new(Opacity: 0.5f), new(1, 0, 0.3f, true, 0.8f) })
+        {
+            var kit = _kit.WithPart(head with { Finish = finish });
+            var import = _workshop.Compose(kit, kit.Look);
+            Assert.True(import.CanSave);
+            var (shown, model) = (_workshop.Show(kit, kit.Look).Model.Parts.Last().Material, Read(import.Library, Model));
+            var saved = model.Parts.Last().Material;
+
+            Assert.Equal((shown.MetalMirror, shown.DielMirror, shown.IsSelfLit, shown.Alpha, shown.Gloss is null), (saved.MetalMirror, saved.DielMirror, saved.IsSelfLit, saved.Alpha, saved.Gloss is null));
+            Assert.Equal(shown.Texture!.Levels[0].Pixels, saved.Texture!.Levels[0].Pixels);
+            Assert.Equal((finish.Gloss is not null, finish.Mirror ?? 0, finish.IsGlowing == true, finish.Opacity is null ? MaterialAlpha.Opaque : MaterialAlpha.Transparent), (saved.Gloss is not null, saved.MetalMirror, saved.IsSelfLit, saved.Alpha));
+            if (finish.Gloss is not null)
+                Assert.Equal((finish.Sharpness == 1 ? 32 : 8, shown.SpecFactor), (saved.SpecFactor, saved.SpecFactor));
+            if (finish.Opacity is { } opacity)
+                Assert.InRange(saved.Texture.Levels[0].Pixels[3], opacity * 255 - 9, opacity * 255 + 9);
+            // Ciało ma ten sam materiał z gry i zostaje przy nim.
+            Assert.Equal((before.MetalMirror, before.IsSelfLit, before.Alpha, before.SpecFactor), model.Parts[0].Material is var body ? (body.MetalMirror, body.IsSelfLit, body.Alpha, body.SpecFactor) : default);
+            Assert.Equal(before.Texture!.Levels[0].Pixels, model.Parts[0].Material.Texture!.Levels[0].Pixels);
+        }
+    }
+
+    [Fact]
+    public void Own_texture_goes_to_the_mod_and_a_new_color_lies_on_it()
+    {
+        _kit = _kit.WithPainted(FindSlot("Głowa"), out var head);
+        _kit = _kit with { Look = _kit.Look.Choose(head.Slot!, head.Id) };
+        var texture = Assert.Single(_workshop.FindTextures(_kit, head.Id));
+        Assert.False(texture.IsOwn);
+        // Zapisany obraz jest taki, jak na modelu, a wczytany bez zmian niczego nie zmienia.
+        Assert.Equal(Read(_library, Model).Parts[0].Material.Texture!.Levels[0].Pixels, PngFile.Read(_workshop.WriteTexture(_kit, head.Id, texture.Material)).Pixels);
+        Assert.Contains("PNG", Assert.Throws<InvalidDataException>(() => _workshop.ReadTexture([1, 2, 3])).Message, StringComparison.Ordinal);
+
+        // Gra przyjmuje boki, które są potęgą dwójki.
+        var content = _workshop.ReadTexture(PngFile.Write(Paint(60, 60, 20, 80, 110)));
+        _kit = _kit.WithPart(head = head with { Textures = [_store.AddTexture(_kit, texture.Material, content)] });
+        var own = Assert.Single(_workshop.FindTextures(_kit, head.Id));
+        Assert.Equal((64, 64, true), (own.Width, own.Height, own.IsOwn));
+        var model = Read(_workshop.Compose(_kit, _kit.Look).Library, Model);
+        Assert.Equal(64, model.Parts.Last().Material.Texture!.Levels[0].Width);
+        Assert.NotEqual(64, model.Parts[0].Material.Texture!.Levels[0].Width);
+
+        var color = Assert.Single(_workshop.FindColors(_kit, head.Id)).Color;
+        _kit = _kit.WithPart(head with { Dyes = [new(color, "#701f1a")] });
+        AssertRed(Read(_workshop.Compose(_kit, _kit.Look).Library, Model).Parts.Last().Material.Texture!.Levels[0]);
+        AssertRed(PngFile.Read(_workshop.WriteTexture(_kit, head.Id, texture.Material)));
+
+        // Po starcie programu zostaje tylko ta tekstura, której używa część.
+        var old = _store.AddTexture(_kit, texture.Material, PngFile.Write(Paint(8, 8, 1, 2, 3)));
+        _store.Save(_kit);
+        var loaded = Assert.Single(_store.Load(out _));
+        Assert.Equal(head.Textures, loaded.FindPart(head.Id)!.Textures);
+        Assert.True(System.IO.File.Exists(Path.Combine(_store.GetFolder(_kit), old.File)));
+        _store.RemoveOldTextures(loaded);
+        Assert.True(System.IO.File.Exists(Path.Combine(_store.GetFolder(_kit), head.Textures[0].File)));
+        Assert.False(System.IO.File.Exists(Path.Combine(_store.GetFolder(_kit), old.File)));
+    }
+
+    [Fact]
+    public void Bigger_head_grows_with_its_hat_and_leaves_no_gap()
+    {
+        // Strażnik nie ma rąk, a jego jedyna noga nie ma własnego stawu.
+        Assert.Equal(new(true, false, false, false, false, false), _workshop.Regions);
+        Save(CreateColumn(0, [(HeadStart, 1), (4, 2), (6, 1)], z => z > 3.5f ? [new(3, 1)] : [new(2, 1)]));
+        AddPart("Głowa", isPulled: false, out _);
+        var (look, before) = (_kit.Look with { Proportions = new(Head: 1.5f) }, _workshop.Show(_kit, _kit.Look));
+
+        var import = _workshop.Compose(_kit, look);
+        var (view, model) = (_workshop.Show(_kit, look), Read(import.Library, Model));
+        Assert.True(import.CanSave);
+        // Głowa zaczyna się na wysokości 4, więc czubek z 6 idzie na 7, a połowa jej szerokości z 2 na 3.
+        Assert.Equal(7, model.Max.Z, 1e-3f);
+        Assert.Equal(3, model.Parts.Last().Mesh.Vertices.Max(vertex => MathF.Abs(vertex.Position.X)), 1e-3f);
+        Assert.Equal(GetEdge(model.Parts[0].Mesh), GetEdge(model.Parts.Last().Mesh));
+        Assert.Equal(RoundTriangles(view.Model), RoundTriangles(model));
+        Assert.Equal(before.Triangles, view.Triangles);
+        // Miecz i kości są bez zmian.
+        Assert.Equal(Read(_library, Model).Parts[1].Mesh.Vertices, model.Parts[1].Mesh.Vertices);
+        Assert.DoesNotContain(import.Files.Keys, path => path.Contains("Skeletons", StringComparison.Ordinal));
+
+        // Każdy wariant ma własne proporcje.
+        Assert.False(look.IsSame(_kit.Look));
+        _store.Save((_kit with { Look = look }).WithVariant("Wielkogłowy") with { Look = _kit.Look });
+        var loaded = Assert.Single(_store.Load(out _));
+        Assert.True(loaded.Look.Proportions.IsOriginal);
+        Assert.Equal(1.5f, Assert.Single(loaded.Variants).Look.Proportions.Head);
+    }
+
+    /// <summary>Pas z klamrą, a na nim sakiewka z guzikiem. Każda z tych czterech rzeczy to osobna bryła z 12 trójkątów.</summary>
+    private void AddBelt()
+    {
+        ImportedPart[] boxes =
+        [
+            CreateBox("Belt", 0, new(0, 0, 2.5f), new(3, 3, 0.6f), _ => [new(2, 1)]), CreateBox("Belt", 0, new(2, 0, 2.3f), new(0.6f, 0.6f, 0.8f), _ => [new(1, 1)]),
+            CreateBox("Belt", 0, new(2.3f, 0, 2.3f), new(0.02f, 0.1f, 0.1f), _ => [new(1, 1)]), CreateBox("Belt", 0, new(0, 1.5f, 2.5f), new(0.3f, 0.02f, 0.3f), _ => [new(2, 1)]),
+        ];
+        // Każda ściana ma na teksturze własne miejsce.
+        ImportedVertex[] vertices = [.. boxes.SelectMany(box => box.Vertices).Select((vertex, i) => vertex with { Texture = (new Vector2(i / 4 % 10, i / 40) + vertex.Texture * 0.9f) / 10 })];
+        Save(boxes[0] with { Vertices = vertices, Indices = [.. boxes.Index().SelectMany(box => box.Item.Indices.Select(index => index + box.Index * 24))] });
+        AddPart(null, isPulled: false, out _);
+    }
+
+    /// <summary>Trójkąty bez błędu zaokrąglenia, który zostaje po przesunięciu tam i z powrotem.</summary>
+    private static List<string> RoundTriangles(ModelContent model) => [.. model.Parts.SelectMany(part => part.Mesh.Indices.Chunk(3).Select(triangle =>
+        string.Join(' ', triangle.Select(index => part.Mesh.Vertices[index].Position).Select(place => $"{place.X + 100:0.00} {place.Y + 100:0.00} {place.Z + 100:0.00}").Order(StringComparer.Ordinal)))).Order(StringComparer.Ordinal)];
+
     /// <summary>Miejsca na krawędziach, które mają trójkąt tylko z jednej strony.</summary>
     private static HashSet<Vector3> FindRim(MeshPart mesh)
     {

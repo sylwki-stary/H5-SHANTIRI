@@ -10,7 +10,7 @@ internal sealed partial class ModelKitModel
 
     private IReadOnlyList<PartColor> _partColors = [];
     private IReadOnlyList<PartFragment> _fragments = [];
-    private (IModelWorkshop Workshop, string Part, TextureSpot? Spot)? _colored; // Dla której części i fragmentu są te kolory.
+    private (PartKey Part, TextureSpot? Spot)? _colored; // Dla której części i fragmentu są te kolory.
     private TextureSpot? _spot; // Malowany fragment albo null, gdy cała część.
     private Func<TextureSpot?>? _clickedSpot; // Miejsce kliknięte na modelu, którego fragmentu trzeba dopiero poszukać.
     private string? _dyeSource;
@@ -21,10 +21,22 @@ internal sealed partial class ModelKitModel
     /// <summary>Na liście jest zaznaczona oryginalna część z gry.</summary>
     private bool IsOriginalShown => IsReady && IsCompose && _slot is not null && Shown is { Id: null };
 
-    public bool HasColors => (HasPartTabs && PartTab == 0 || IsOriginalShown) && _partColors.Count > 0;
+    /// <summary>Część na liście w obecnym stanie.</summary>
+    private PartKey? ShownKey => !IsReady || !IsCompose || ShownPart is null && !IsOriginalShown ? null
+        : new(_workshop!, ShownPart?.Id ?? $"gra:{_pictureVersion}:{_slot}", ShownPart?.Textures ?? [], ShownPart?.Removed ?? []);
+
+    /// <summary>Zestaw, z którego da się odczytać zaznaczoną część. Część z gry dostaje kopię, która trafi do zestawu dopiero po zmianie.</summary>
+    private ModelKit OpenShown(out KitPart part)
+    {
+        if (ShownPart is not { } shown)
+            return _kit!.WithPainted(_slot!, out part);
+        part = shown;
+        return _kit!;
+    }
+
+    public bool HasColors => HasPartTabs && PartTab == 0 && _partColors.Count > 0;
     public string ColorsHint => HasPartTabs && PartTab == 0 && _partColors.Count == 0 && _colored is not null && !_isFindingColors
         ? "Ta część nie ma tekstury, więc nie ma koloru do zmiany." : "";
-    public bool HasOriginalColors => IsOriginalShown && HasColors;
     public string ColorsNote => IsOriginalShown ? "Pierwsza zmiana doda na listę kopię tej części w nowym kolorze. Dotychczasowa część zostaje na liście bez zmian."
         : "Kolor jest wspólny dla wszystkich wariantów. Drugi kolor tej samej części zrobisz na kopii.";
 
@@ -173,10 +185,15 @@ internal sealed partial class ModelKitModel
         if (!IsOriginalShown || _workshop is not { } workshop)
             return;
         EndPlacing();
+        var tab = PartTab;
+        PartTab = tab; // Własna część ma więcej zakładek, a otwarta ma zostać ta sama.
         _placeStart = KitWork.Read(_kit!);
         var kit = _kit!.WithPainted(_slot!, out var part);
-        // To te same kolory, więc nie trzeba ich szukać drugi raz.
-        _colored = (workshop, part.Id, _spot);
+        // To te same kolory i ten sam materiał, więc nie trzeba ich szukać drugi raz.
+        var key = new PartKey(workshop, part.Id, part.Textures, part.Removed);
+        _colored = (key, _spot);
+        if (_material is { } known && _askedMaterial == known.Part)
+            (_askedMaterial, _material) = (key, known with { Part = key });
         Change(kit.WithPart(change(part)) with { Look = kit.Look.Choose(_slot!, part.Id) });
         ShowRows();
         ShowView();
@@ -192,16 +209,13 @@ internal sealed partial class ModelKitModel
     /// <summary>Kliknięcie modelu wybiera od razu fragment do malowania, na przykład sam kaptur.</summary>
     private void PointFragment(KitView view, int number, int triangle)
     {
-        if (_workshop is not { } workshop || ShownPart is null && !IsOriginalShown)
+        if (_workshop is not { } workshop || ShownKey is not { } key)
             return;
-        var kit = _kit!;
-        var part = ShownPart;
-        if (part is null)
-            kit = kit.WithPainted(_slot!, out part);
+        var kit = OpenShown(out var part);
         if (part.File.Length > 0)
             return; // Własną część autor dzielił po swojemu, więc zostaje wybrana w całości.
         TextureSpot FindSpot() => workshop.FindSpot(kit, part.Id, view, number, triangle);
-        if (_colored is not { } last || last.Workshop != workshop || last.Part != (ShownPart?.Id ?? $"gra:{_pictureVersion}:{_slot}"))
+        if (_colored?.Part != key)
         {
             _clickedSpot = FindSpot;
             return;
@@ -213,12 +227,10 @@ internal sealed partial class ModelKitModel
     /// <summary>Szuka w tle kolorów zaznaczonej części, gdy to inna niż poprzednio.</summary>
     private async void FindColors()
     {
-        if (!IsReady || !IsCompose || _workshop is not { } workshop || ShownPart is null && !IsOriginalShown)
+        if (ShownKey is not { } key || _colored == (key, _spot))
             return;
-        var (kit, id) = (_kit!, ShownPart?.Id ?? $"gra:{_pictureVersion}:{_slot}");
-        if (_colored == (workshop, id, _spot))
-            return;
-        var isSame = _colored is { } last && last.Workshop == workshop && last.Part == id;
+        var workshop = key.Workshop;
+        var isSame = _colored?.Part == key;
         if (!isSame)
         {
             // Od razu widać ostatnio malowany fragment, żeby część w nowych kolorach nie wyglądała na niezmienioną.
@@ -226,10 +238,8 @@ internal sealed partial class ModelKitModel
             ShowFragments([]);
         }
         var (spot, pointed) = (_spot, _clickedSpot);
-        (_colored, _partColors, _isFindingColors, _clickedSpot) = ((workshop, id, spot), [], true, null);
-        var part = ShownPart;
-        if (part is null)
-            kit = kit.WithPainted(_slot!, out part); // Tylko do odczytu. Do zestawu trafi dopiero po zmianie koloru.
+        (_colored, _partColors, _isFindingColors, _clickedSpot) = ((key, spot), [], true, null);
+        var kit = OpenShown(out var part);
         IReadOnlyList<PartColor> colors = [];
         var fragments = _fragments;
         try
@@ -245,9 +255,9 @@ internal sealed partial class ModelKitModel
         {
             // Brak pliku zgłosi miniatura tej części.
         }
-        if (_colored is not { } asked || asked.Workshop != workshop || asked.Part != id || asked.Spot != _spot)
+        if (_colored is not { } asked || asked.Part != key || asked.Spot != _spot)
             return;
-        (_partColors, _isFindingColors, _spot, _colored) = (colors, false, spot, (workshop, id, spot));
+        (_partColors, _isFindingColors, _spot, _colored) = (colors, false, spot, (key, spot));
         if (!isSame)
             ShowFragments(fragments);
         Refresh();

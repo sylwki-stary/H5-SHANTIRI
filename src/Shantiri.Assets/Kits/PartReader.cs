@@ -9,8 +9,8 @@ namespace Shantiri.Assets.Kits;
 /// <param name="Looks">Wygląd w podglądzie, po jednym na siatkę.</param>
 internal sealed record ReadyPart(IReadOnlyList<ImportedPart> Meshes, IReadOnlyList<ModelMaterial> Looks, IReadOnlyList<GltfMaterial> Materials, IReadOnlyList<GltfImage> Images)
 {
-    /// <summary>Numery trójkątów modelu, z których są siatki, albo pusta lista, gdy część nie jest z tego modelu.</summary>
-    public IReadOnlyList<int[]> Triangles { get; init; } = [];
+    /// <summary>Siatki są kawałkiem modelu tej jednostki, a numery w <see cref="ImportedPart.Numbers"/> to numery jego trójkątów.</summary>
+    public bool IsFromModel { get; init; }
 }
 
 /// <summary>Czyta nową część z pliku .glb z edytora i przygotowuje ją do zestawu.</summary>
@@ -72,7 +72,12 @@ internal sealed class PartReader(ExchangeSource source, Func<byte[], TextureImag
     public ReadyPart Load(byte[] content)
     {
         var scene = GltfReader.Read(content);
-        var meshes = ReadMeshes(source, scene, out _);
+        var (meshes, count) = (ReadMeshes(source, scene, out _), 0);
+        for (var i = 0; i < meshes.Count; i++)
+        {
+            meshes[i] = meshes[i] with { Numbers = [.. Enumerable.Range(count, meshes[i].Indices.Length / 3)] };
+            count += meshes[i].Numbers.Length;
+        }
         return ReadMaterials(scene, meshes, "", new(source, scene, new(source.Library, source.File), decode));
     }
 

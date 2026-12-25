@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Numerics;
 using System.Text;
 using Shantiri.Assets.Content;
@@ -236,12 +237,13 @@ internal sealed class MaterialImporter(ExchangeSource source, GltfScene scene, M
     }
 
     /// <summary>Materiał z gry z inną teksturą główną, zapisany w środku modelu.</summary>
-    private string CopyWithTexture(SourceMaterial old, string texture) => SetTexture(edits.Find(source.MaterialFields[old.Number]), texture);
+    private string CopyWithTexture(SourceMaterial old, string texture) => Change(edits.Find(source.MaterialFields[old.Number]), copy => copy.SetLink("Texture", texture, "Texture"));
 
-    private static string SetTexture(ObjectText material, string texture)
+    /// <summary>Kopia materiału z innymi polami.</summary>
+    private static string Change(ObjectText material, Action<ObjectText> change)
     {
         var copy = new XdbText(material.Text.File, Encoding.Latin1.GetBytes(material.Text.Copy(material.Node)));
-        new ObjectText(copy, copy.Root).SetLink("Texture", texture, "Texture");
+        change(new(copy, copy.Root));
         // Materiał może pochodzić z pliku w innym folderze, więc odwołania względne trzeba zapisać od korzenia gry.
         return WrapMaterial(Encoding.Latin1.GetString(copy.Write(keepsFolder: false)));
     }
@@ -257,13 +259,43 @@ internal sealed class MaterialImporter(ExchangeSource source, GltfScene scene, M
         // Odwołania względne w tamtym pliku liczą się od jego folderu, więc trzeba je zapisać od korzenia gry.
         var placed = new XdbText(model.File, model.Write(keepsFolder: false));
         var text = new ObjectText(placed, placed.Root).CopyItems("Materials")[game.Number];
-        if (!game.IsRepainted || CreateImage(look) is not { } image)
+        var texture = game.IsRepainted && CreateImage(look) is { } image ? AddTexture(look.Name, Fit(image, look.Image), look) : null;
+        if (texture is null && look.Finish is null)
             return text;
-        var texture = AddTexture(look.Name, Fit(image, look.Image), look);
-        if (from.MaterialFields[game.Number].Link is { File: not null, ObjectId: null })
-            return SetTexture(texts.Find(from.MaterialFields[game.Number]), texture);
         var copy = new XdbText(model.File, Encoding.Latin1.GetBytes(text));
-        return SetTexture(new(copy, copy.Root.Children.First(child => child.Name == "Material")), texture);
+        return Change(from.MaterialFields[game.Number].Link is { File: not null, ObjectId: null } ? texts.Find(from.MaterialFields[game.Number])
+            : new(copy, copy.Root.Children.First(child => child.Name == "Material")), material =>
+        {
+            if (texture is not null)
+                material.SetLink("Texture", texture, "Texture");
+            SetFinish(material, look);
+        });
+    }
+
+    /// <summary>Połysk, odbicia, świecenie i przezroczystość.</summary>
+    // H5-Render: docs/engine/09-materials.md §3 i §5, VA 00B83410, 00898E10. SpecColor gra czyta z pliku, ale go nie używa.
+    private void SetFinish(ObjectText material, GltfMaterial look)
+    {
+        if (look.Finish is not { Fields: var fields } finish)
+            return;
+        if (fields.Gloss is 0)
+            material.Set("Gloss", "<Gloss/>");
+        else if (finish.Gloss is { } gloss)
+            material.SetLink("Gloss", AddTexture($"{look.Name}_polysk", DdsWriter.FitSize(gloss), look), "Texture");
+        if (fields.Gloss is > 0 || fields.Sharpness is not null)
+            material.SetValue("SpecFactor", Format(finish.SpecFactor));
+        if (fields.Mirror is { } mirror)
+        {
+            material.SetValue("MetalMirror", Format(mirror));
+            if (mirror == 0)
+                material.SetValue("DielMirror", "0");
+        }
+        if (fields.IsGlowing is { } isGlowing)
+            material.SetValue("LightingMode", isGlowing ? "L_SELFILLUM" : "L_NORMAL");
+        if (fields.Opacity is < 1)
+            material.SetValue("AlphaMode", "AM_TRANSPARENT");
+
+        static string Format(float value) => MathF.Round(value, 3).ToString(CultureInfo.InvariantCulture);
     }
 
     private static string WrapMaterial(string material) => $"<Item href=\"#n:inline(Material)\" id=\"item_0\">{material}</Item>";
@@ -273,7 +305,7 @@ internal sealed class MaterialImporter(ExchangeSource source, GltfScene scene, M
     {
         var alpha = look?.Alpha switch { "MASK" => "AM_ALPHA_TEST", "BLEND" => "AM_TRANSPARENT", _ => "AM_OPAQUE" };
         var isDynamic = source.Materials.Any(material => material.Look.IsDynamic);
-        return WrapMaterial($"""
+        var text = $"""
             <Material>
             {(texture is null ? "<Texture/>" : ObjectText.CreateLink("Texture", texture, "Texture"))}
             <Bump/>
@@ -301,6 +333,10 @@ internal sealed class MaterialImporter(ExchangeSource source, GltfScene scene, M
             <IgnoreZBuffer>false</IgnoreZBuffer>
             <BackFaceCastShadow>false</BackFaceCastShadow>
             </Material>
-            """.ReplaceLineEndings("\r\n"));
+            """.ReplaceLineEndings("\r\n");
+        if (look?.Finish is null)
+            return WrapMaterial(text);
+        var material = new XdbText(source.File, Encoding.Latin1.GetBytes(text));
+        return Change(new(material, material.Root), change => SetFinish(change, look));
     }
 }

@@ -1,4 +1,5 @@
 using System.Numerics;
+using Shantiri.Core;
 
 namespace Shantiri.Assets.Exchange;
 
@@ -65,7 +66,14 @@ internal sealed record GltfMaterial(string Name, Vector4 Color, int Image)
 
     /// <summary>Materiał innego modelu z gry, z którego pochodzi ten. Nie trafia do pliku .glb.</summary>
     public GameMaterial? Game { get; init; }
+
+    /// <summary>Zmiany pól, których glTF nie zna. Nie trafiają do pliku .glb.</summary>
+    public MaterialFinish? Finish { get; init; }
 }
+
+/// <param name="Gloss">Maska połysku, gdy część ma go dostać.</param>
+/// <param name="SpecFactor">Ostrość odblasku w takiej postaci, w jakiej zapisuje ją gra.</param>
+internal sealed record MaterialFinish(KitFinish Fields, TextureImage? Gloss, float SpecFactor);
 
 /// <param name="Number">Miejsce na liście materiałów tamtego modelu.</param>
 /// <param name="IsRepainted">Obrazu nie ma w plikach gry, bo zmieniono jego kolory albo jest z moda, więc materiał potrzebuje własnej tekstury.</param>

@@ -503,6 +503,19 @@ internal static class StartupSmoke
             Find<Button>(samples).First().RaiseEvent(new(ButtonBase.ClickEvent));
         if (!await WaitFor(() => session.Kits.Load(out _) is [{ Parts: var parts }] && parts.Count(part => part is { IsPainted: true, Dyes.Count: 1 }) == 1))
             errors.WriteLine("Projektant modeli nie pomalował części z gry.");
+        // Gotowy materiał zmienia tę samą kopię, a zakładka kawałków czeka na wskazanie ich na modelu.
+        var tabs = Find<TabControl>(view).First(control => control.Name == "PartTabs");
+        tabs.SelectedIndex = 3;
+        var finishes = Find<ItemsControl>(view).First(list => list.Name == "FinishItems");
+        if (!await WaitFor(() => finishes.IsVisible && Find<Button>(finishes).Any()))
+            errors.WriteLine("Projektant modeli nie pokazał materiału części.");
+        else
+            Find<Button>(finishes).First(button => button.Content is "Metal").RaiseEvent(new(ButtonBase.ClickEvent));
+        if (!await WaitFor(() => session.Kits.Load(out _) is [{ Parts: var parts }] && parts.Count(part => part is { IsPainted: true, Dyes.Count: 1, Finish.IsOriginal: false }) == 1))
+            errors.WriteLine("Projektant modeli nie zmienił materiału części.");
+        tabs.SelectedIndex = 4;
+        if (!await WaitFor(() => Find<TextBlock>(view).First(block => block.Name == "MarkBlock").IsVisible) || IsEnabled("RemovePieceButton"))
+            errors.WriteLine("Projektant modeli nie pokazał kawałków części.");
         // Mała gra z testu ma tylko jeden szkielet, więc wybór części innych jednostek jest pusty, ale musi się otworzyć i zamknąć.
         await WaitFor(() => IsEnabled("BorrowButton"));
         Click("BorrowButton");

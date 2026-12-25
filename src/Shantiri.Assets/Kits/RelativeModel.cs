@@ -125,6 +125,8 @@ internal sealed class RelativeModel
         if (part.Meshes.Count == 0)
             throw new InvalidDataException($"Model {_source.File.Name} nie ma już trójkątów tej części.");
         open = 0;
-        return GamePiece.Embed(edge is null ? part : part with { Meshes = edge.Fit(part.Meshes, isPulled: true, out open, out _), Triangles = [] }, _source, _isCopy);
+        // Numery są z tamtego modelu, więc nic nie mówią o tym, co w tej jednostce zasłaniają dodatki.
+        part = part with { Meshes = edge is null ? part.Meshes : edge.Fit(part.Meshes, isPulled: true, out open, out _), IsFromModel = false };
+        return GamePiece.Embed(part, _source, _isCopy);
     }
 }

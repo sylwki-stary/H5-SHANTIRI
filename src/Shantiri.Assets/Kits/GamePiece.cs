@@ -15,7 +15,7 @@ internal static class GamePiece
     /// <param name="vertices">Wierzchołki każdej części modelu.</param>
     public static ReadyPart Pick(ExchangeSource source, KitMesh mesh, IReadOnlyList<ImportedVertex[]> vertices, Func<int, bool> isChosen, string name)
     {
-        var (meshes, materials, triangles) = (new List<ImportedPart>(), new List<SourceMaterial>(), new List<int[]>());
+        var (meshes, materials) = (new List<ImportedPart>(), new List<SourceMaterial>());
         foreach (var group in source.Parts.Index().GroupBy(part => part.Item.Material))
         {
             var (points, indices, chosen) = (new List<ImportedVertex>(), new List<int>(), new List<int>());
@@ -40,11 +40,10 @@ internal static class GamePiece
             }
             if (indices.Count == 0)
                 continue;
-            meshes.Add(new(name, name, meshes.Count, [.. points], [.. indices], true, points.Any(vertex => vertex.Texture2 != Vector2.Zero)));
+            meshes.Add(new(name, name, meshes.Count, [.. points], [.. indices], true, points.Any(vertex => vertex.Texture2 != Vector2.Zero)) { Numbers = [.. chosen] });
             materials.Add(source.Materials[group.Key]);
-            triangles.Add([.. chosen]);
         }
-        return new(meshes, [.. materials.Select(material => material.Look)], [.. materials.Select(material => new GltfMaterial(material.Name, Vector4.One, -1))], []) { Triangles = triangles };
+        return new(meshes, [.. materials.Select(material => material.Look)], [.. materials.Select(material => new GltfMaterial(material.Name, Vector4.One, -1))], []) { IsFromModel = true };
     }
 
     /// <summary>Dokłada obrazy z gry do materiałów, które są samą nazwą. W modzie taki materiał zostaje kopią oryginału, a nie zwykłym nowym.</summary>
@@ -75,23 +74,26 @@ internal static class GamePiece
     }
 
     /// <summary>Część z gry bez trójkątów, które zasłania jakiś dodatek.</summary>
-    public static ReadyPart Without(ReadyPart part, IReadOnlySet<int> hidden)
+    public static ReadyPart Without(ReadyPart part, IReadOnlySet<int> hidden) => !part.IsFromModel ? part : Keep(part, triangle => !hidden.Contains(triangle));
+
+    /// <summary>Część z samymi wybranymi trójkątami. Siatka, z której nic nie zostało, znika.</summary>
+    /// <param name="isKept">Dostaje numer z <see cref="ImportedPart.Numbers"/>.</param>
+    public static ReadyPart Keep(ReadyPart part, Func<int, bool> isKept)
     {
-        if (part.Triangles.Count == 0 || !part.Triangles.Any(numbers => numbers.Any(hidden.Contains)))
+        if (part.Meshes.All(mesh => mesh.Numbers.All(isKept)))
             return part;
-        int[] left = [.. part.Meshes.Index().Where(mesh => part.Triangles[mesh.Index].Any(triangle => !hidden.Contains(triangle))).Select(mesh => mesh.Index)];
+        int[] left = [.. part.Meshes.Index().Where(mesh => mesh.Item.Numbers.Any(isKept)).Select(mesh => mesh.Index)];
         return part with
         {
             Meshes = [.. left.Select(number =>
             {
                 var mesh = part.Meshes[number];
-                var indices = mesh.Indices.Chunk(3).Where((_, triangle) => !hidden.Contains(part.Triangles[number][triangle])).SelectMany(corners => corners).ToArray();
+                var indices = mesh.Indices.Chunk(3).Where((_, triangle) => isKept(mesh.Numbers[triangle])).SelectMany(corners => corners).ToArray();
                 int[] used = [.. indices.Distinct().Order()];
                 var places = used.Index().ToDictionary(vertex => vertex.Item, vertex => vertex.Index);
-                return mesh with { Vertices = [.. used.Select(vertex => mesh.Vertices[vertex])], Indices = [.. indices.Select(vertex => places[vertex])] };
+                return mesh with { Vertices = [.. used.Select(vertex => mesh.Vertices[vertex])], Indices = [.. indices.Select(vertex => places[vertex])], Numbers = [.. mesh.Numbers.Where(isKept)] };
             })],
             Looks = [.. left.Select(number => part.Looks[number])],
-            Triangles = [.. left.Select(number => part.Triangles[number].Where(triangle => !hidden.Contains(triangle)).ToArray())],
         };
     }
 }

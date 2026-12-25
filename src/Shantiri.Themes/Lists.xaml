@@ -271,7 +271,8 @@
         <ControlTemplate TargetType="TabControl">
           <DockPanel>
             <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1">
-              <TabPanel IsItemsHost="True" />
+              <!-- Nie przestawia rzędów po kliknięciu, tak jak robi to TabPanel. -->
+              <WrapPanel IsItemsHost="True" KeyboardNavigation.TabIndex="1" />
             </Border>
             <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
               <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent" />
