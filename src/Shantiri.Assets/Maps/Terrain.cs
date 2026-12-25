@@ -28,7 +28,7 @@ internal sealed class Terrain
 
     private readonly float[] _heights;
     private readonly byte[] _levels, _ramps, _rivers, _cragVariants;
-    private readonly bool[] _covered, _solid;
+    private readonly bool[] _covered, _dry, _solid;
     private readonly GroundPoint[] _nodes;
 
     private Terrain(TaggedBlock file, bool isUnderground)
@@ -50,7 +50,7 @@ internal sealed class Terrain
                let tile = layer.Find(3)?.Find(3) is { } link ? System.Text.Encoding.Latin1.GetString(link.Data).TrimEnd('\0') : ""
                select new TerrainLayer(ReadArray<byte>(layer.Find(2), corners) ?? new byte[corners], tile),
         ];
-        (_covered, _solid) = (new bool[Width * Height], new bool[NodeWidth * NodeHeight]);
+        (_covered, _dry, _solid) = (new bool[Width * Height], new bool[Width * Height], new bool[NodeWidth * NodeHeight]);
         _nodes = CreateNodes();
     }
 
@@ -91,14 +91,20 @@ internal sealed class Terrain
         return (_cragVariants[at] != 0, _cragVariants[at + 1]);
     }
 
-    /// <summary>Grunt w tym polu rysuje obiekt, który na nim stoi, na przykład wejście do kopalni.</summary>
-    public void Cover(int x, int y)
+    /// <summary>To pole rysuje obiekt, który na nim stoi, na przykład wejście do kopalni.</summary>
+    /// <param name="isWater">Obiekt z WaterBased zastępuje taflę morza, a każdy inny grunt i skały.</param>
+    // H5-Render: docs/engine/14a-terrain-functions.md §3, VA 00A42A20; docs/pseudocode/terrain.md §3 (covered i covered2)
+    public void Cover(int x, int y, bool isWater)
     {
         if (x >= 0 && y >= 0 && x < Width && y < Height)
-            _covered[y * Width + x] = true;
+            (isWater ? _dry : _covered)[y * Width + x] = true;
     }
 
+    /// <summary>W tym polu nie ma gruntu ani skał.</summary>
     public bool IsCovered(int x, int y) => _covered[y * Width + x];
+
+    /// <summary>W tym polu nie ma tafli morza.</summary>
+    public bool IsDry(int x, int y) => _dry[y * Width + x];
 
     /// <summary>W tym polu stoi ściana, bo sąsiednie narożniki mają różne poziomy i nie ma zjazdu.</summary>
     // H5-Render: docs/engine/14a-terrain-functions.md §4, VA 00B6DF40

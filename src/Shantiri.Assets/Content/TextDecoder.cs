@@ -25,6 +25,13 @@ internal static class TextDecoder
         return new(encoding.GetString(file, start, file.Length - start), name);
     }
 
+    /// <summary>Tekst z pliku .txt. Podgląd czyta każde kodowanie, a gra tylko jedno.</summary>
+    // H5-Render: docs/engine/03f-missing-files.md, VA 004C7352
+    public static TextContent ReadGameText(byte[] file) => Read(file) with
+    {
+        Problem = file is [0xFF, 0xFE, ..] ? null : "Gra czyta teksty tylko w UTF-16 ze znacznikiem FF FE na początku. Ten plik potraktuje tak, jakby go nie było.",
+    };
+
     private static bool IsUtf8(byte[] file)
     {
         try

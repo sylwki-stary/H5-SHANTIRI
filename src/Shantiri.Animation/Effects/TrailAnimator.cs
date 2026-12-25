@@ -66,11 +66,11 @@ internal static class TrailAnimator
             if (c.AsSpan().SequenceEqual(d))
                 continue;
             var length = Math.Max(Vector3.Distance(b[0], c[0]), Vector3.Distance(b[^1], c[^1]));
-            var rows = (int)Math.Clamp(MathF.Round(20 * length), 2, maxRows);
+            var rows = (int)Math.Clamp(20 * length, 2, maxRows);
             for (var row = 0; row < rows && alphas.Count < maxRows; row++)
             {
                 var t = row / (rows - 1f);
-                var alpha = (byte)Math.Clamp(MathF.Round((float.Lerp(GetTime(i - 1), GetTime(i), t) - now + fade) * 255 / fade), 0, 255);
+                var alpha = (byte)Math.Clamp((float.Lerp(GetTime(i - 1), GetTime(i), t) - now + fade) * 255 / fade, 0, 255);
                 if (alpha == 0)
                     continue;
                 alphas.Add(alpha);

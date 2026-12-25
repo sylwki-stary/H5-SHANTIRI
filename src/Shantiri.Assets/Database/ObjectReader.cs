@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using Shantiri.Assets.Files;
 using Shantiri.Core;
@@ -28,13 +29,14 @@ internal sealed class ObjectReader(Func<string, ResourceFile?> findFile)
     /// <summary>Dzieli odwołanie na ścieżkę od korzenia gry, identyfikator obiektu i część od znaku #.</summary>
     /// <returns>Pusta ścieżka oznacza ten sam plik.</returns>
     // H5-Render: docs/pseudocode/xdb.md, VA 00B9D3A0, 00B9EA00 i 009EB500. Człon ".." nie jest skracany.
+    // Z dwóch ukośników na początku jeden zdejmuje złożenie ścieżki, a drugi otwarcie pliku. Trzeci już zostaje. docs/engine/03-database.md §1, VA 009DF2E0
     public static (string Path, string? Id, string Fragment) SplitLink(string href, ResourceFile file)
     {
         var hash = href.LastIndexOf('#');
         var (path, fragment) = hash < 0 ? (href, "") : (href[..hash], href[hash..]);
         path = path.Replace('\\', '/');
         if (path.Length > 0)
-            path = path[0] == '/' ? path[1..] : file.Folder.Length == 0 ? path : $"{file.Folder}/{path}";
+            path = path[0] == '/' ? path[(path.StartsWith("//", StringComparison.Ordinal) && !path.StartsWith("///", StringComparison.Ordinal) ? 2 : 1)..] : file.Folder.Length == 0 ? path : $"{file.Folder}/{path}";
         return (path, Between(fragment, "id(", ")"), fragment);
     }
 
@@ -58,7 +60,8 @@ internal sealed class ObjectReader(Func<string, ResourceFile?> findFile)
     internal static string GetBinFolder(XmlNode node) => node.Name switch
     {
         "Geometry" => "Geometries",
-        "AIGeometry" => "AIGeometries",
+        // Bryła z pustym pudełkiem nigdy nie ma pliku. H5-Render: docs/engine/03f-missing-files.md §3
+        "AIGeometry" => IsEmptyBox(node.Children.FirstOrDefault(child => child.Name == "AABBHalfSize")) ? "" : "AIGeometries",
         "Skeleton" => "Skeletons",
         "BasicSkelAnim" => "Animations",
         "Particle" => "Effects",
@@ -68,6 +71,9 @@ internal sealed class ObjectReader(Func<string, ResourceFile?> findFile)
         "Sound" => node.Children.Any(child => child is { Name: "NeedLocalization", Text: "true" or "1" }) ? "SoundsLoc" : "Sounds",
         _ => "",
     };
+
+    private static bool IsEmptyBox(XmlNode? half) => half is { Children.Count: > 0 } && half.Children.All(side =>
+        float.TryParse(side.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) && number == 0);
 
     /// <summary>
     /// Czy pole ma ścieżkę źródła, z którego twórcy gry przygotowali plik: sceny z programu graficznego albo jej ustawień.

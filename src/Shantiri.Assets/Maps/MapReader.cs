@@ -12,8 +12,10 @@ internal sealed class MapReader(ResourceLibrary library)
     // Tyle trwa pasek odtwarzania mapy. Sama mapa nie ma długości, a jej ruch i tak się powtarza.
     private const float Duration = 60;
 
-    // Kamera mapy bierze liczby z ustawień gry, których badania nie podają. Te są dobrane na oko.
-    private const float CameraDistance = 45, CameraPitch = -50, CameraFieldOfView = 35;
+    // Kamera mapy bierze liczby z pliku autoexec_a2.cfg, którego badania nie widziały. Pole widzenia i granice (odległość od 10 do 70,
+    // pochylenie od -55 do -30) podają tylko poradniki graczy, więc są prawdopodobne. Odległość i pochylenie w tych granicach wybrał podgląd.
+    // H5-Render: docs/pseudocode/camera-motion.md (mission_camera_limits)
+    private const float CameraDistance = 45, CameraPitch = -50, CameraFieldOfView = 50;
 
     private const string SeaMaterial = "_(Material)/dev/Test/Malkovsky/Water.(Material).xdb", MirrorMaterial = "_(Material)/dev/ReflectiveWater.xdb",
         SurfMaterial = "_(Material)/dev/Test/Malkovsky/Surf.(Material).xdb";
@@ -44,7 +46,7 @@ internal sealed class MapReader(ResourceLibrary library)
         var objects = ReadObjects(source, terrain, looks, underground ? 1 : 0);
         foreach (var item in objects)
             foreach (var (x, y) in item.Holes)
-                terrain.Cover(x, y);
+                terrain.Cover(x, y, item.IsWaterBased);
         terrain.MarkSolidSides();
 
         var tiles = ReadTiles(terrain);
@@ -100,9 +102,10 @@ internal sealed class MapReader(ResourceLibrary library)
     }
 
     /// <param name="Turn">Obrót w radianach.</param>
-    /// <param name="Holes">Pola, na których grunt rysuje sam obiekt.</param>
+    /// <param name="Holes">Pola, na których grunt albo morze rysuje sam obiekt.</param>
     private sealed record MapObject(MapLook Look, Matrix4x4 Place, float Turn, IReadOnlyList<(int X, int Y)> Holes, IReadOnlyList<PointLight> Lights)
     {
+        public bool IsWaterBased { get; init; }
         public Vector4? Outline { get; init; }
         public ResourceField? Sound { get; init; }
         public SceneObject? Source { get; init; }
@@ -196,7 +199,10 @@ internal sealed class MapReader(ResourceLibrary library)
                let light = new ResourceObject("Light", default, null, item.Fields)
                where light.Number("Radius") > 0
                select new PointLight(Vector3.Transform(light.Vector("Pos"), matrix), light.Number("Radius"), light.Vector("Color")) { IsStill = true },
-        ]);
+        ])
+        {
+            IsWaterBased = shared.Flag("WaterBased"),
+        };
     }
 
     /// <summary>Pochyla obiekt razem ze zboczem.</summary>

@@ -26,27 +26,29 @@ internal readonly record struct RainDrop(EffectPicture Picture, Vector3 Position
 
     /// <summary>Krople w jednej chwili. Zależą tylko od czasu i miejsca kamery.</summary>
     /// <param name="pictures">Obrazki kropel. Pusty nie rysuje swoich.</param>
-    /// <param name="seconds">Sekundy od początku deszczu. Przez pierwszą gra nie pokazuje nic, a potem od razu wszystko.</param>
+    /// <param name="seconds">Sekundy od początku deszczu. Przez pierwszą gra nie pokazuje nic, a potem od razu prawie wszystko.</param>
     // H5-Render: docs/pseudocode/rain.md §2, VA 004748C0 i 00BF4AB0
     public static IReadOnlyList<RainDrop> Create(IReadOnlyList<EffectPicture?> pictures, Vector3 eye, float seconds)
     {
-        if (pictures.Count == 0 || seconds < 1.024f)
+        // Między pierwszą a drugą chwilą przez błąd zaokrąglenia w grze brakuje co 64. kropli.
+        var many = ((int)(seconds * 1000) >> 10) switch { <= 0 => 0, 1 => 63, _ => 64 };
+        if (pictures.Count == 0 || many == 0)
             return [];
         var time = seconds * 97.65625f;
         var lift = (eye.Z - 40) * -2;
-        var (centerX, centerY) = ((int)MathF.Round(2 * (eye.X - 0.1f * lift)), (int)MathF.Round(2 * (eye.Y - 0.2f * lift)));
+        var (centerX, centerY) = ((int)(2 * (eye.X - 0.1f * lift)), (int)(2 * (eye.Y - 0.2f * lift)));
         var drops = new List<RainDrop>((2 * Reach + 1) * (2 * Reach + 1));
         for (var y = centerY - Reach; y <= centerY + Reach; y++)
             for (var x = centerX - Reach; x <= centerX + Reach; x++)
             {
                 var phase = ((Noise[(y + x * x) & 31] + 13 * y + 172 * x) & 0xFFFF) + time;
-                var number = (int)MathF.Round(phase / DropTime);
-                if (pictures[(number & 3) % pictures.Count] is not { } picture)
+                var number = (int)(phase * (double)0.005f); // float 0.005 jest odrobinę za mały, tak jak w grze
+                if ((number & 63) >= many || pictures[(number & 3) % pictures.Count] is not { } picture)
                     continue;
-                var fall = phase - DropTime * number; // od -100 do 100
+                var fall = phase - DropTime * number; // od 0 do 200
                 var height = 40 - 0.5f * fall;
                 var position = new Vector3(0.5f * x + 0.1f * fall + Scatter(-59) / 256f, 0.5f * y + 0.2f * fall + Scatter(67) / 256f,
-                    height + 60 * MathF.Round((eye.Z - height) / 60) + Scatter(-127) * 0.078125f);
+                    height + 60 * MathF.Truncate((eye.Z - height) / 60) + Scatter(-127) * 0.078125f);
                 var direction = new Vector3(0.2f * (Noise[(x * x) & 31] & 31) / 31 - 0.3f, 0.2f * (Noise[((y + x) * y) & 31] & 31) / 31 - 0.5f, 1);
                 var side = Vector3.Cross(position - eye, Vector3.UnitZ);
                 if (side != Vector3.Zero)

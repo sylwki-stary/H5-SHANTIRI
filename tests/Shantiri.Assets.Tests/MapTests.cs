@@ -148,6 +148,30 @@ public sealed class MapTests : IDisposable
     }
 
     [Fact]
+    public void Object_on_the_water_replaces_the_sea_and_any_other_the_ground()
+    {
+        AddMaterials();
+        ModelTests.AddTriangle(_game);
+        AddText("model.xdb", "<Model><Materials><Item href=\"#n:inline(Material)\" id=\"m\"><Material/></Item></Materials><Geometry href=\"/geometry.xdb#xpointer(/Geometry)\"/></Model>");
+        const string holes = "<Model href=\"/model.xdb#xpointer(/Model)\"/><holeTiles><Item><x>0</x><y>0</y></Item></holeTiles>";
+        AddText("mine.xdb", $"<AdvMapMineShared>{holes}</AdvMapMineShared>");
+        AddText("whirl.xdb", $"<AdvMapBuildingShared><WaterBased>true</WaterBased>{holes}</AdvMapBuildingShared>");
+
+        Assert.Equal((16 * 4, 16 * 4), CountTriangles(""));
+        Assert.Equal((15 * 4, 16 * 4), CountTriangles(Object(1, "mine", "<x>1</x><y>1</y><z>0</z>")));
+        Assert.Equal((16 * 4, 15 * 4), CountTriangles(Object(1, "whirl", "<x>1</x><y>1</y><z>0</z>")));
+
+        (int Ground, int Sea) CountTriangles(string objects)
+        {
+            AddMap(Fill((_, _) => 8), objects);
+            var parts = Read().Scene!.Props[0].Model.Parts;
+            return (Count(part => part.Material.Alpha == MaterialAlpha.OverlayWithDepth), Count(part => part.Material.Kind == MaterialKind.AnimatedWater));
+
+            int Count(Func<ModelPart, bool> isWanted) => parts.Where(isWanted).Sum(part => part.Mesh.Indices.Length / 3);
+        }
+    }
+
+    [Fact]
     public void Every_object_knows_its_place_on_the_list_and_its_name()
     {
         AddMaterials();

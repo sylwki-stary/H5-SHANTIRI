@@ -81,7 +81,7 @@ internal static class TerrainTiles
         }
     }
 
-    // H5-Render: docs/pseudocode/water-sky.md §8, VA 00883680. Założenie: krycie w środku pola to średnia z rogów.
+    // H5-Render: docs/engine/14a-terrain-functions.md §10, VA 00883680, 00884260 (róg) i 008843D0 (środek)
     private static void AddSea(GroundMesher mesher, Terrain terrain, ModelMaterial material, int left, int bottom)
     {
         var (vertices, indices) = (new List<MeshVertex>(), new List<int>());
@@ -90,26 +90,28 @@ internal static class TerrainTiles
             {
                 var (a, b, c, d) = terrain.GetLevels(x, y);
                 int[] depth = [Depth(a), Depth(b), Depth(c), Depth(d)];
-                if (terrain.IsCovered(x, y) || depth.Max() == 0)
+                if (terrain.IsDry(x, y) || depth.Max() == 0)
                     continue;
                 var first = vertices.Count;
-                Add(x, y, depth[0]);
-                Add(x + 1, y, depth[1]);
-                Add(x + 1, y + 1, depth[2]);
-                Add(x, y + 1, depth[3]);
-                Add(x + 0.5f, y + 0.5f, depth.Sum() / 4);
+                AddCorner(x, y, depth[0]);
+                AddCorner(x + 1, y, depth[1]);
+                AddCorner(x + 1, y + 1, depth[2]);
+                AddCorner(x, y + 1, depth[3]);
+                Add(x + 0.5f, y + 0.5f, depth.Sum() / 4, new(MathF.Sin(x + 0.5f) * MathF.Sin(y + 0.5f), 1.1f));
                 for (var i = 0; i < 4; i++)
                     indices.AddRange([first + i, first + (i + 1) % 4, first + 4]);
             }
         if (vertices.Count > 0)
             mesher.Add([.. vertices], [.. indices], material);
 
-        static int Depth(int level) => Math.Clamp((int)MathF.Round((Terrain.GroundLevel - level) * 15.9375f), 0, 255);
+        static int Depth(int level) => Math.Clamp((int)((Terrain.GroundLevel - level) * 15.9375f), 0, 255);
 
-        void Add(float x, float y, int depth)
+        void AddCorner(int x, int y, int depth) => Add(x, y, depth, GroundMesher.FindSwing(new Vector2(x, y) * 2));
+
+        void Add(float x, float y, int depth, Vector2 swing)
         {
             var place = new Vector2(x, y) * 2;
-            vertices.Add(new(new(place, Terrain.SeaHeight), Vector3.UnitZ, new((x - left) / PatchSide, (y - bottom) / PatchSide), GroundMesher.FindSwing(place),
+            vertices.Add(new(new(place, Terrain.SeaHeight), Vector3.UnitZ, new((x - left) / PatchSide, (y - bottom) / PatchSide), swing,
                 (uint)depth << 24 | 0xFFFFFF));
         }
     }

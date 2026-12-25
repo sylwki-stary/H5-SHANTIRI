@@ -55,6 +55,8 @@ internal sealed record ContentPreview(TextureImage? Texture, string Facts, IRead
                 facts.Add(Describe(content));
                 rows.Add(new($"Zawartość: {ResourceText.Kind(part.Kind).ToLowerInvariant()}", part.Path, 0, false));
                 rows.AddRange(CreateRows(content));
+                if (content is TextContent { Problem: { } unread })
+                    problems.Add(unread);
             }
             catch (Exception e) when (IsReadProblem(e))
             {

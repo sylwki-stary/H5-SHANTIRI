@@ -122,6 +122,19 @@ public sealed class GameFileReaderTests : IDisposable
     }
 
     [Fact]
+    public void Streamed_archive_is_explained()
+    {
+        Patch(_game.AddArchive("data/data.pak", ("a.txt", "abc", GameFixture.Old)), bytes =>
+        {
+            bytes[6] |= 8;
+            bytes.AsSpan(0x12, 8).Clear();
+        });
+        var library = _game.Load();
+
+        Assert.Contains("strumieniowo", Assert.Throws<InvalidDataException>(() => library.ReadContent(library.GetFile("a.txt")!)).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Archives_in_data_are_not_resources_themselves()
     {
         _game.AddArchive("data/a.pak", ("x.txt", "x", GameFixture.Old));

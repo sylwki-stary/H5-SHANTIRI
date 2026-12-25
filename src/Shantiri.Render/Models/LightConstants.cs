@@ -73,6 +73,27 @@ internal sealed record LightConstants(Vector3 ToSun, Vector3 Ambient, Vector3 Li
         static float Divide(float range) => 1 / (range == 0 ? 0.001f : range);
     }
 
+    /// <summary>Kolor mgły przy tym kierunku patrzenia. Panorama daje obrót w poziomie płynnie, a pochylenie skokami.</summary>
+    /// <param name="forward">Kierunek patrzenia o długości 1.</param>
+    // H5-Render: docs/pseudocode/particle-shading.md §3, VA 00B740C3
+    public static Vector3 FindFogColor(SceneFog fog, Vector3 forward)
+    {
+        if (fog.Panorama is not { } image)
+            return fog.Color;
+        var angle = MathF.Atan2(-forward.Y, forward.X);
+        var column = (angle < 0 ? angle + MathF.Tau : angle) / MathF.Tau * (image.Width - 1);
+        var slope = MathF.PI / 2 - MathF.Atan2(forward.Z, new Vector2(forward.X, forward.Y).Length());
+        // Granice chronią przed zaokrągleniem na samym brzegu obrazka.
+        var (x, y) = (Math.Clamp((int)column, 0, image.Width - 1), Math.Clamp((int)(slope / MathF.PI * (image.Height - 1)), 0, image.Height - 1));
+        return Vector3.Lerp(Read(x), Read(Math.Min(x + 1, image.Width - 1)), column - x);
+
+        Vector3 Read(int at)
+        {
+            var pixel = image.Pixels.AsSpan((y * image.Width + at) * 4);
+            return new Vector3(pixel[2], pixel[1], pixel[0]) / 255;
+        }
+    }
+
     /// <summary>Światła efektów padają na część ruszaną kośćmi z jednej strony, tak jakby cała była w swoim środku.</summary>
     /// <param name="half">Połowa pudełka wokół części.</param>
     // H5-Render: docs/pseudocode/lighting.md §4, VA 00CF9880. Założenie: promień części to promień kuli wokół jej pudełka.

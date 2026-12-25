@@ -65,6 +65,9 @@ internal static class ZipArchiveReader
             throw new InvalidDataException("Położenie pliku wychodzi poza archiwum.");
         var header = Read(file, localHeader, LocalHeaderSize);
         var (packedSize, size) = (U32(header, 0x12), U32(header, 0x16));
+        // H5-Render: docs/engine/02-files.md §2 (zera w archiwum pisanym strumieniowo)
+        if ((U16(header, 0x06) & 8) != 0 && packedSize == 0 && size == 0)
+            throw new InvalidDataException("Archiwum zapisano strumieniowo, więc przed plikiem nie ma jego rozmiaru. Gra otwiera taki plik jako pusty. Spakuj archiwum innym programem.");
         var start = localHeader + LocalHeaderSize + U16(header, 0x1A) + U16(header, 0x1C);
         if (start + packedSize > length || packedSize > int.MaxValue || size > int.MaxValue)
             throw new InvalidDataException("Dane pliku wychodzą poza archiwum.");

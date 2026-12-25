@@ -21,8 +21,11 @@ public sealed class EffectAnimatorTests
         Assert.Equal([0, 0.5f, 3, 5], new[] { -3, 5, 15f, 25 }.Select(frame => KeySampler.Read(numbers, frame)));
         // Światło po ostatnim kluczu idzie dalej.
         Assert.Equal(7, KeySampler.Read(numbers, 25, clamps: false), 0.001f);
-        Assert.Equal([0, 0, 7], new[] { 0, 9.9f, 10 }.Select(frame => KeySampler.Read(new KeyTrack<ushort>([0, 10, 20], [0, 7, 9]), frame)));
+        // Obrazek zmienia się dopiero w klatce po kluczu, bo gra obcina klatkę pomniejszoną o połowę.
+        Assert.Equal([0, 0, 0, 7], new[] { 0, 9.9f, 10, 10.5f }.Select(frame => KeySampler.Read(new KeyTrack<ushort>([0, 10, 20], [0, 7, 9]), frame)));
         Assert.Equal(0xFF7F0000, KeySampler.Read(new KeyTrack<uint>([0, 10], [0xFF000000, 0xFFFF0000]), 5));
+        // Pierwsza waga to 0,7 · 16384 = 11468,8. Gra odcina ułamek, więc wychodzi 103, a nie 104.
+        Assert.Equal(103u, KeySampler.Read(new KeyTrack<uint>([0, 10], [148, 0]), 3));
     }
 
     [Fact]

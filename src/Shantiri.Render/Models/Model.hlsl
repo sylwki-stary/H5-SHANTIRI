@@ -192,10 +192,11 @@ float4 ReadShadow(float2 place)
     return lerp(float4(1, 1, 1, 0), tex2Dlod(Shadows, float4(place, 0, 0)), all(abs(place - 0.5) < 0.5) ? 1 : 0);
 }
 
-// Chmury mnożą kolor mapy cienia, a jej wysokości nie zmieniają. H5-Render: docs/engine/10b-device-code.md, VA 00A46910 (PS36, VS7)
+// Chmury mnożą kolor mapy cienia, a jej wysokości nie zmieniają. Ich obraz leży na mapie na krzyż: pierwsza współrzędna biegnie wzdłuż V.
+// H5-Render: docs/engine/10b-device-code.md, VA 00A46910 (PS36, VS7); docs/pseudocode/shadows.md §1, VA 00C463BA
 float3 ReadTransparency(float2 place)
 {
-    return ReadShadow(place).rgb * tex2D(CloudShadows, place * CloudPlace.xy + CloudPlace.zw).rgb;
+    return ReadShadow(place).rgb * tex2D(CloudShadows, place.yx * CloudPlace.xy + CloudPlace.zw).rgb;
 }
 
 float FindBlocked(Pixel p)
@@ -312,7 +313,10 @@ float4 FindLightmapped(Pixel p)
 {
     p = AddLightmap(p);
     p.shade.rgb = p.lit; // Cienie są już w obrazie, więc mapa cienia nic tu nie zmienia.
-    return FindPlain(p);
+    // Krycie zanikającej części jest tylko w kolorze, więc część zasłania tło od początku i rozjaśnia się od czerni.
+    // H5-Render: docs/pseudocode/materials.md („Jak wygląda część w trakcie zanikania”), program PS17
+    float4 t = tex2D(Texture, Move(p.uv));
+    return float4(Shine(p, t).rgb, t.a);
 }
 
 // Mgła zmienia sam kolor. H5-Render: docs/pseudocode/materials.md (mieszanie i mgła), VA 009ADE70

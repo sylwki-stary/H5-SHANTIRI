@@ -140,7 +140,7 @@ internal sealed class SceneReader(ResourceLibrary library)
                 return (null, root.Items("musics").FirstOrDefault(item => Part(item, "ID")?.Text == "MAIN_MENU_MUSIC_ID") is { } menu ? Part(menu, "Music") : null);
             var race = TryRead(() => library.ReadObject(root.Find("TableRaceMusic")))?.Items("objects").FirstOrDefault(row => Part(row, "race")?.Text == town);
             if (race is not null && Part(race, "musicInfo") is { } info)
-                return (Part(info, "TownAmbientSoundSet"), Part(info, "TownMusic"));
+                return (source.Find("AmbientSound"), Part(info, "TownMusic"));
         }
         return (source.Find("AmbientSound"), source.Find("Music"));
     }

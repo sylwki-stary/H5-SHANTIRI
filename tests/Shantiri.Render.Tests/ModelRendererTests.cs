@@ -282,16 +282,30 @@ public sealed class ModelRendererTests
         // Dwa punkty odległe o 50 jednostek wzdłuż osi mapy cienia mają w tej osi ten sam obraz. Osie nie są do siebie prostopadłe.
         var (axisU, axisV) = (Vector3.Normalize(new(shadow.RowU.X, shadow.RowU.Y, shadow.RowU.Z)), Vector3.Normalize(new(shadow.RowV.X, shadow.RowV.Y, shadow.RowV.Z)));
 
-        Assert.Equal(Find(default, 0).X + 1, Find(axisU * 50, 0).X, 0.001f);
-        Assert.Equal(Find(default, 0).Y + 1, Find(axisV * 50, 0).Y, 0.001f);
+        Assert.Equal(Find(default, 0).X + 1, Find(axisV * 50, 0).X, 0.001f);
+        Assert.Equal(Find(default, 0).Y + 1, Find(axisU * 50, 0).Y, 0.001f);
         Assert.InRange(Vector2.Distance(Find(default, 0) + new Vector2(0.4f, 0.2f), Find(default, 10)), 0, 0.001f);
         Assert.InRange(Vector2.Distance(Vector2.Zero, Find(default, 0)), 0, 0.001f);
 
         Vector2 Find(Vector3 point, float seconds)
         {
             var place = shadow.FindCloudPlace(seconds);
-            return new Vector2(Vector4.Dot(shadow.RowU, new(point, 1)), Vector4.Dot(shadow.RowV, new(point, 1))) * new Vector2(place.X, place.Y) + new Vector2(place.Z, place.W);
+            return new Vector2(Vector4.Dot(shadow.RowV, new(point, 1)), Vector4.Dot(shadow.RowU, new(point, 1))) * new Vector2(place.X, place.Y) + new Vector2(place.Z, place.W);
         }
+    }
+
+    [Fact]
+    public void Fog_takes_its_color_from_the_panorama()
+    {
+        // Trzy kolumny: niebieska, zielona i czerwona. Górny wiersz to patrzenie w niebo, a dolny jest czarny.
+        var panorama = new TextureImage(3, 2, [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, .. new byte[12]]);
+        var fog = new SceneFog(new(0.5f), 0, 1, 0, 1) { Panorama = panorama };
+
+        Assert.Equal(new(0.5f), LightConstants.FindFogColor(fog with { Panorama = null }, Vector3.UnitX));
+        Assert.Equal(Vector3.UnitZ, LightConstants.FindFogColor(fog, Vector3.UnitX));
+        Assert.InRange(Vector3.Distance(new(0, 0.5f, 0.5f), LightConstants.FindFogColor(fog, -Vector3.UnitY)), 0, 0.001f); // ćwierć obrotu to pół kolumny
+        Assert.InRange(Vector3.Distance(new(0.5f, 0.5f, 0), LightConstants.FindFogColor(fog, Vector3.UnitY)), 0, 0.001f);
+        Assert.Equal(Vector3.Zero, LightConstants.FindFogColor(fog, -Vector3.UnitZ));
     }
 
     [Fact]
@@ -300,15 +314,19 @@ public sealed class ModelRendererTests
         var picture = CreatePicture([255, 255, 255, 255]);
         var eye = new Vector3(100, 60, 40);
 
-        Assert.Empty(RainDrop.Create([picture], eye, 1));
+        Assert.Empty(RainDrop.Create([picture], eye, 1.02f));
+        // W drugiej chwili brakuje jeszcze co 64. kropli.
+        Assert.InRange(RainDrop.Create([picture], eye, 1.5f).Count, 81 * 81 * 0.9f, 81 * 81 - 1);
+        Assert.Equal(81 * 81, RainDrop.Create([picture], eye, 2.05f).Count);
         Assert.Empty(RainDrop.Create([], eye, 5));
         var drops = RainDrop.Create([picture, picture, null, picture], eye, 5);
         var later = RainDrop.Create([picture, picture, null, picture], eye, 5.01f);
 
         // Pusty obrazek nie rysuje swojej czwartej części z 81 na 81 pól.
         Assert.InRange(drops.Count, 81 * 81 * 0.6f, 81 * 81 * 0.9f);
-        Assert.All(drops, drop => Assert.InRange(Vector2.Distance(new(eye.X, eye.Y), new(drop.Position.X, drop.Position.Y)), 0, 60));
-        Assert.All(drops, drop => Assert.InRange(MathF.Abs(drop.Position.Z - eye.Z), 0, 45));
+        Assert.All(drops, drop => Assert.InRange(Vector2.Distance(new(eye.X, eye.Y), new(drop.Position.X, drop.Position.Y)), 0, 75));
+        // Krople są poniżej oka, na odcinku 60 jednostek z rozrzutem do 10.
+        Assert.All(drops, drop => Assert.InRange(drop.Position.Z - eye.Z, -70, 10));
         // Kropla spada pół jednostki na każdy krok czasu, a w sekundzie jest ich niecałe sto.
         Assert.Equal(-0.488f, later[0].Position.Z - drops[0].Position.Z, 0.01f);
 
@@ -375,8 +393,8 @@ public sealed class ModelRendererTests
 
         var moved = SpriteQuads.MoveToCamera(new(4, 1, 7), area, view);
 
-        // Najbliższe kopie komórki, liczone w układzie nagrania.
-        Assert.InRange(Vector3.Distance(new(104, 41, 7), moved), 0, 0.001f);
+        // Kopie o całe komórki bliżej środka, liczone w układzie nagrania. W osi X następna byłaby bliżej, ale za środkiem.
+        Assert.InRange(Vector3.Distance(new(94, 41, 7), moved), 0, 0.001f);
     }
 
     [Fact]
@@ -511,8 +529,17 @@ public sealed class ModelRendererTests
         // Dodawanie do tła, które ma 51 w każdym kolorze.
         Assert.Equal((151, 51, 51), Draw(new() { Texture = texture, Alpha = MaterialAlpha.Transparent, IsAdditive = true }));
 
-        // Zanikanie: ćwierć koloru ściany i trzy czwarte tła. Przy połowie wychodzi 125,5, a karty różnie to zaokrąglają.
-        Assert.Equal((88, 38, 38), Draw(new() { Texture = texture, IsSelfLit = true }, new([], [0.25f])));
+        // Zanikanie: krycie działa na kolor i jeszcze raz przy mieszaniu, więc z 200 zostaje 12,5, a z tła 38,25.
+        var fading = Draw(new() { Texture = texture, IsSelfLit = true }, new([], [0.25f]));
+        Assert.InRange(fading.Blue, 50, 51);
+        Assert.Equal((38, 38), (fading.Green, fading.Red));
+        // Część z dziurami pojawia się dopiero wtedy, gdy krycie przekroczy próg testu.
+        Assert.Equal((51, 51, 51), Draw(new() { Texture = texture, IsSelfLit = true, Alpha = MaterialAlpha.Test }, new([], [0.4f])));
+        Assert.InRange(Draw(new() { Texture = texture, IsSelfLit = true, Alpha = MaterialAlpha.Test }, new([], [0.5f])).Blue, 75, 76);
+        // Część z gotowym światłem zasłania tło od początku i rozjaśnia się od czerni.
+        var baked = Draw(new() { Texture = texture, IsSelfLit = true }, new([], [0.25f]), new([new(1, 1, [0, 0, 0, 255])], false, false));
+        Assert.InRange(baked.Blue, 0, 51);
+        Assert.Equal((0, 0), (baked.Green, baked.Red));
         // Ściana niewidoczna i ściana, którą kość wyniosła poza obraz.
         Assert.Equal((51, 51, 51), Draw(new() { Texture = texture }, new([], [0])));
         Assert.Equal((51, 51, 51), Draw(new() { Texture = texture }, new([Matrix4x4.CreateTranslation(50, 0, 0)], [1])));
@@ -553,19 +580,19 @@ public sealed class ModelRendererTests
             Sprites = [new(new(CreatePicture([80, 80, 80, cover]).Texture, takesLightColor), new(0, y, 0), new(2, 2), default, 0, color, 0, 0, 0)],
         };
 
-        (int Blue, int Green, int Red) Draw(ModelMaterial material, ModelPose? pose = null)
+        (int Blue, int Green, int Red) Draw(ModelMaterial material, ModelPose? pose = null, ModelTexture? lightmap = null)
         {
-            var image = renderer.Draw(CreateWall(material), new(light with { Particles = new(0.125f) }, Camera, 64, 32, new(0.2f), pose));
+            var image = renderer.Draw(CreateWall(material, lightmap), new(light with { Particles = new(0.125f) }, Camera, 64, 32, new(0.2f), pose));
             Assert.Equal((64, 32), (image.Width, image.Height));
             Assert.Equal(51, image.Pixels[0]);
             var middle = (16 * 64 + 32) * 4;
             return (image.Pixels[middle], image.Pixels[middle + 1], image.Pixels[middle + 2]);
         }
 
-        static ModelContent CreateWall(ModelMaterial material)
+        static ModelContent CreateWall(ModelMaterial material, ModelTexture? lightmap = null)
         {
             MeshVertex[] corners = [Corner(-1, -1), Corner(1, -1), Corner(1, 1), Corner(-1, 1)];
-            return new("test", [new(new(corners, [0, 1, 2, 0, 2, 3], new SkinWeights[4]), material)], new(-1, 0, -1), new(1, 0, 1), []);
+            return new("test", [new(new(corners, [0, 1, 2, 0, 2, 3], new SkinWeights[4]), material) { Lightmap = lightmap }], new(-1, 0, -1), new(1, 0, 1), []);
         }
 
         static MeshVertex Corner(float x, float z) => new(new(x, 0, z), -Vector3.UnitY, default, default, uint.MaxValue);
@@ -617,6 +644,9 @@ public sealed class ModelRendererTests
         Assert.Equal((200, 0, 0), Draw([water, Wall(wall with { IsSelfLit = true }, 3, 1.75f)], camera: camera));
         Assert.Equal((51, 51, 51), Draw([water], camera: camera));
 
+        // Na mapie przygody woda odbija tylko wirtualne niebo i kolor tła.
+        Assert.Equal((51, 51, 51), Draw([water, Wall(wall with { IsSelfLit = true }, 3, 1.75f)], camera: camera, isScene: true, isMap: true));
+
         // Niebo jest za wszystkim, choć leży bliżej. Smuga za bronią jest rysowana razem z modelem.
         var sky = new ModelMaterial { Texture = Flat(0, 200, 0), Kind = MaterialKind.Sky, Alpha = MaterialAlpha.Overlay, CastsShadow = false };
         Assert.Equal((0, 200, 0), Draw([Wall(sky, -1, 0)]));
@@ -624,9 +654,9 @@ public sealed class ModelRendererTests
         var trail = wall with { IsSelfLit = true, CastsShadow = false };
         Assert.Equal((200, 0, 0), Draw([Wall(sky, 0, 0)], new([], [1]) { Trails = [Wall(trail, -1, 0)] }));
 
-        (int Blue, int Green, int Red) Draw(ModelPart[] parts, ModelPose? pose = null, SceneLight? light = null, SceneCamera? camera = null, bool isScene = false)
+        (int Blue, int Green, int Red) Draw(ModelPart[] parts, ModelPose? pose = null, SceneLight? light = null, SceneCamera? camera = null, bool isScene = false, bool isMap = false)
         {
-            var model = new ModelContent("test", parts, new(-1, 0, -1), new(1, 0, 1), []) { Scene = isScene ? new([], [], Camera, null) : null };
+            var model = new ModelContent("test", parts, new(-1, 0, -1), new(1, 0, 1), []) { Scene = isScene ? new([], [], Camera, null) { IsMap = isMap } : null };
             var image = renderer.Draw(model, new(light ?? DefaultLight(), camera ?? Camera, 64, 32, new(0.2f), pose));
             var middle = (16 * 64 + 32) * 4;
             return (image.Pixels[middle], image.Pixels[middle + 1], image.Pixels[middle + 2]);

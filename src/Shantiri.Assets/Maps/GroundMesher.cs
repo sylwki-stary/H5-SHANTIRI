@@ -8,11 +8,13 @@ namespace Shantiri.Assets.Maps;
 internal sealed record GroundLayer(byte[] Mask, ModelMaterial Material, bool IsWater);
 
 /// <summary>Skąd pochodzi kawałek gruntu. Liczba jest jego miejscem w kolejności rysowania warstwy.</summary>
+// H5-Render: docs/engine/14a-terrain-functions.md §4, VA 00B6DF40
 internal enum GroundSource
 {
-    Crag = 1,
+    /// <summary>Także rzeka.</summary>
+    Tiles = 1,
     Object = 2,
-    Tiles = 3,
+    Crag = 3,
 }
 
 /// <summary>Kładzie płaskie siatki na terenie i dzieli je między warstwy gruntu, które przechodzą jedna w drugą.</summary>
@@ -81,7 +83,7 @@ internal sealed class GroundMesher(Terrain terrain, IReadOnlyList<GroundLayer> l
                 if (((water[indices[i]].Color | water[indices[i + 1]].Color | water[indices[i + 2]].Color) & 0xFF000000) != 0)
                     seen.AddRange(indices.AsSpan(i, 3));
             if (seen.Count > 0)
-                GetLayer(k, GroundSource.Crag, vertices[0].Position).Add(water, [.. seen]);
+                GetLayer(k, GroundSource.Tiles, vertices[0].Position).Add(water, [.. seen]);
         }
     }
 

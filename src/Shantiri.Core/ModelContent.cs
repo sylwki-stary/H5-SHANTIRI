@@ -88,10 +88,13 @@ public sealed record ModelMaterial
     /// <summary>Krycie zapisane w wierzchołkach też się liczy, na przykład przy brzegu wody.</summary>
     public bool UsesVertexAlpha { get; init; }
 
+    /// <summary>Niebo, które widać także w odbiciu na mapie przygody.</summary>
+    public bool IsVirtualSky { get; init; }
+
     /// <summary>Powiększenie obrazu nieba.</summary>
     public float Zoom { get; init; } = 1;
 
-    /// <summary>Wysokość tafli, która odbija otoczenie. Zero oznacza środek jej siatki.</summary>
+    /// <summary>Wysokość tafli, która odbija otoczenie. Zero oznacza średnią wysokość jej wierzchołków.</summary>
     public float WaterLevel { get; init; }
 
     /// <summary>Woda jest na mapie, więc płynie. Na pojedynczym modelu stoi.</summary>

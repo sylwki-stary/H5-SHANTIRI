@@ -289,7 +289,7 @@ internal sealed class ResourceLibrary : IResourceLibrary
     public ResourceContent? ReadContent(ResourceFile file, int textureSize)
     {
         Func<byte[], ResourceContent>? read = file.Extension == ".dds" ? bytes => DdsReader.Read(bytes, textureSize)
-            : file.Extension is ".txt" or ".lua" or ".xdb" ? TextDecoder.Read
+            : file.Extension == ".txt" ? TextDecoder.ReadGameText : file.Extension is ".lua" or ".xdb" ? TextDecoder.Read
             : SoundReader.IsSoundFile(file) ? SoundReader.Read
             : IsInside(file.Folder, "bin/Geometries") ? GeometryReader.Read
             : IsInside(file.Folder, "bin/Skeletons") ? GrannyReader.ReadSkeleton

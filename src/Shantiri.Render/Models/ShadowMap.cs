@@ -67,14 +67,17 @@ internal sealed record ShadowProjection(Vector4 RowU, Vector4 RowV, float Height
         }
     }
 
-    /// <summary>Powiększenie i przesunięcie, które zamienia miejsce na mapie cienia na miejsce w obrazie chmur.</summary>
-    // H5-Render: index/historical_reports/SHANTIRI_NATIVE_DEEP_04_2026-12-11.md §8, VA 00C463BA
+    /// <summary>
+    /// Powiększenie i przesunięcie, które zamienia miejsce na mapie cienia na miejsce w obrazie chmur. Pierwsza współrzędna obrazu
+    /// liczy się z V, a druga z U.
+    /// </summary>
+    // H5-Render: docs/pseudocode/shadows.md §1, VA 00C463BA
     public Vector4 FindCloudPlace(float seconds)
     {
-        const float density = 0.02f, speedU = 2, speedV = 1, period = 100;
+        const float density = 0.02f, speedV = 2, speedU = 1, period = 100;
         var time = seconds % period;
         var (sizeU, sizeV) = (1 / new Vector3(RowU.X, RowU.Y, RowU.Z).Length(), 1 / new Vector3(RowV.X, RowV.Y, RowV.Z).Length());
-        return new(sizeU * density, sizeV * density, (time * speedU - RowU.W * sizeU) * density, (time * speedV - RowV.W * sizeV) * density);
+        return new(sizeV * density, sizeU * density, (time * speedV - RowV.W * sizeV) * density, (time * speedU - RowU.W * sizeU) * density);
     }
 
     // H5-Render: docs/pseudocode/shadows.md §3, VA 00471F60. Dla jednego modelu mapa obejmuje jego pudełko.
