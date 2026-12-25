@@ -181,6 +181,69 @@ public sealed class KitTests : IDisposable
     }
 
     [Fact]
+    public void Placed_part_goes_to_the_game_where_it_was_put()
+    {
+        AddHat();
+        var before = GetPart(_kit);
+        _kit = _kit.WithPlace("p1", new(X: 1, Z: 2, TurnZ: 90, SizeX: 2));
+
+        var after = GetPart(_kit);
+        // Szeroki na 3 kapelusz ma teraz 6 na 3, a po obrocie 3 na 6. Środek przesunął się o (1, 0, 2).
+        Assert.Equal((new(-0.5f, -3, 7.4f), new(2.5f, 3, 7.6f)), Round(GetBox(after.Vertices.Select(vertex => vertex.Position))));
+        Assert.Equal(before.Skin.Select(skin => skin.Bones), after.Skin.Select(skin => skin.Bones));
+        Assert.All(after.Vertices, vertex => Assert.Equal(1, vertex.Normal.Length(), 1e-2f));
+        Assert.Equal(new Vector3(1, 0, 7.5f), Assert.Single(_workshop.Show(_kit, _kit.Look).Pieces, piece => piece.Part == "p1").Center);
+        // W modzie jest to, co na podglądzie, a plik części w zestawie zostaje taki, jaki był.
+        Assert.Equal(GetTriangles(_workshop.Show(_kit, _kit.Look).Model), GetTriangles(Read(_workshop.Compose(_kit, _kit.Look).Library, Model)));
+        Assert.Equal(GetTriangles(_workshop.ShowPart(_kit.WithPlace("p1", new()), null, "p1").Model), GetTriangles(new("", [new(before, new())], default, default, [])));
+    }
+
+    [Fact]
+    public void Edge_of_a_placed_head_stays_on_the_cut()
+    {
+        Save(CreateColumn(0, [(HeadStart, 1), (4, 2), (6, 1)], z => z > 3.5f ? [new(3, 1)] : [new(2, 1)]));
+        AddPart("Głowa", isPulled: false, out _);
+        _kit = _kit.WithPlace("p1", new(X: 0.5f, Z: 1, Size: 1.5f, Pull: 0.5f));
+
+        var after = Read(_workshop.Compose(_kit, _kit.Look).Library, Model);
+        Assert.Equal(GetEdge(after.Parts[0].Mesh), GetEdge(after.Parts[2].Mesh));
+        Assert.True(after.Max.Z > 6.5f);
+    }
+
+    [Fact]
+    public void Part_moves_to_the_body_until_it_touches_it()
+    {
+        // Płytka wisi obok tułowia, a miecz jest z drugiej strony i nie należy do ciała.
+        Save(CreateBox("Plate", 0, new(-3, 0, 2.5f), new(0.2f, 0.4f, 0.4f), _ => [new(2, 1)]));
+        AddPart(null, isPulled: false, out _);
+        _kit = _kit.WithPlace("p1", _workshop.Snug(_kit, "p1"));
+
+        var place = _kit.FindPart("p1")!.Place;
+        Assert.InRange(place.X, 1.5f, 2.2f);
+        Assert.Equal((1, 0, 0, 0), (place.Size, place.Pull, place.TurnX, place.TurnZ));
+        // Dosunięta część dalej już nie idzie.
+        Assert.InRange(Vector3.Distance(place.Move, _workshop.Snug(_kit, "p1").Move), 0, 0.1f);
+    }
+
+    [Fact]
+    public void Pressed_shell_lies_on_the_body_and_what_stands_out_stays()
+    {
+        // Pancerz wokół tułowia, trochę od niego większy, z kolcem, który ma sterczeć.
+        const float loose = 1.15f;
+        var shell = CreateColumn(0, [(1.6f, loose), (2, loose), (2.4f, loose), (2.8f, loose)], _ => [new(2, 1)]);
+        var spike = new ImportedVertex(new(-3, 0, 2.2f), -Vector3.UnitX, Vector2.Zero, Vector2.Zero, [new(2, 1)]);
+        Save(shell with { Vertices = [.. shell.Vertices, spike], Indices = [.. shell.Indices, 6, shell.Vertices.Length, 10] });
+        AddPart(null, isPulled: false, out _);
+
+        var half = GetPart(_kit.WithPlace("p1", new(Pull: 0.5f))).Vertices;
+        var full = GetPart(_kit.WithPlace("p1", new(Pull: 1))).Vertices;
+
+        Assert.All(full.Where(vertex => vertex.Position.X > -2), vertex => Assert.InRange(new Vector2(vertex.Position.X, vertex.Position.Y).Length(), 1, 1.08f));
+        Assert.All(half.Where(vertex => vertex.Position.X > -2), vertex => Assert.InRange(new Vector2(vertex.Position.X, vertex.Position.Y).Length(), 1.05f, loose));
+        Assert.Contains(full, vertex => Vector3.Distance(vertex.Position, spike.Position) < 1e-3f);
+    }
+
+    [Fact]
     public void Look_is_saved_in_the_mod_and_can_be_taken_back()
     {
         AddHat();
@@ -257,6 +320,12 @@ public sealed class KitTests : IDisposable
         Assert.Equal(2, loaded.Combinations);
         Assert.True(loaded.WithoutPart(loaded.Parts[0].Id).Look.IsOriginal);
     }
+
+    private MeshPart GetPart(ModelKit kit) => Assert.Single(_workshop.ShowPart(kit, null, "p1").Model.Parts).Mesh;
+
+    private static (Vector3 Min, Vector3 Max) GetBox(IEnumerable<Vector3> places) => (places.Aggregate(Vector3.Min), places.Aggregate(Vector3.Max));
+
+    private static (Vector3, Vector3) Round((Vector3 Min, Vector3 Max) box) => (Vector3.Round(box.Min * 100) / 100, Vector3.Round(box.Max * 100) / 100);
 
     private string FindSlot(string name) => _kit.Slots.Single(slot => slot.Name == name).Id;
 

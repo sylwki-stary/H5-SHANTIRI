@@ -55,6 +55,7 @@ internal sealed class CutEdge
     }
 
     public int Count => _points.Length;
+    public IReadOnlyList<Vector3> Places => [.. _points.Select(point => point.Position)];
 
     /// <summary>Ile punktów krawędzi ma wierzchołek którejś z tych części.</summary>
     public int CountMatches(IEnumerable<ImportedPart> parts) => FindMatches(parts).Count;

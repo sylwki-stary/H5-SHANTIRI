@@ -45,6 +45,12 @@ public sealed class ModelViewport : FrameworkElement
         new((sender, e) => ((ModelViewport)sender).Cursor = (bool)e.NewValue ? Cursors.Pen : Cursors.SizeAll));
     public static readonly DependencyProperty SubjectProperty = Register<string>(nameof(Subject), _ => { });
     public static readonly DependencyProperty ReachProperty = DependencyProperty.Register(nameof(Reach), typeof(float), typeof(ModelViewport));
+    public static readonly DependencyProperty PlacedProperty = Register<PlaceTarget>(nameof(Placed), view =>
+    {
+        if (view._handle is null)
+            view._hover = null;
+        view.InvalidateVisual();
+    });
     private static readonly DependencyPropertyKey ProblemKey = DependencyProperty.RegisterReadOnly(
         nameof(Problem), typeof(string), typeof(ModelViewport), new(""));
     public static readonly DependencyProperty ProblemProperty = ProblemKey.DependencyProperty;
@@ -56,6 +62,9 @@ public sealed class ModelViewport : FrameworkElement
     private Point _mouse, _pressed;
     private bool _isClick, _isStroke, _isFinding;
     private Point? _brush; // Najnowsze miejsce pędzla, którego model jeszcze nie sprawdził.
+    private PlaceGizmo? _gizmo; // Uchwyty z ostatniego rysowania. Pociągnięcie liczy się od tych, które złapano.
+    private (PlaceGizmo Gizmo, int Axis)? _handle;
+    private int? _hover;
     private WriteableBitmap? _image;
     private string? _shownSubject;
     private bool _isDrawing, _isOutdated, _isTicking;
@@ -93,6 +102,9 @@ public sealed class ModelViewport : FrameworkElement
     /// <summary>Lewy przycisk myszy maluje po modelu. Obraca wtedy prawy, a przesuwa środkowy.</summary>
     public bool IsPainting { get => (bool)GetValue(IsPaintingProperty); set => SetValue(IsPaintingProperty, value); }
 
+    /// <summary>Część, przy której widać uchwyty do ustawiania, albo null. Poza uchwytami mysz działa tak jak zawsze.</summary>
+    public PlaceTarget? Placed { get => (PlaceTarget?)GetValue(PlacedProperty); set => SetValue(PlacedProperty, value); }
+
     /// <summary>
     /// Co przedstawia model. Gdy nowy model przedstawia to samo co poprzedni, na przykład po zmianie w edytorze, kamera zostaje na miejscu.
     /// Bez tej wartości każdy nowy model ustawia kamerę od nowa. W XAML musi być przed modelem.
@@ -110,8 +122,11 @@ public sealed class ModelViewport : FrameworkElement
     /// <summary>Kliknięto pojedynczy model albo pędzel przeszedł po nim. Podaje ten model, numer części i jej trójkąta.</summary>
     public event Action<ModelContent, int, int>? PartPicked;
 
-    /// <summary>Puszczono przycisk, który malował.</summary>
+    /// <summary>Puszczono przycisk, który malował albo ciągnął uchwyt.</summary>
     public event Action? Painted;
+
+    /// <summary>Uchwyt przeciągnięto dalej. Zmiana liczy się od miejsca, w którym go złapano.</summary>
+    public event Action<PlaceDrag>? PlaceDragged;
 
     /// <summary>Czy obraz ma barwy z tury ducha.</summary>
     public bool IsGhostTurn { get => (bool)GetValue(IsGhostTurnProperty); set => SetValue(IsGhostTurnProperty, value); }
@@ -149,6 +164,20 @@ public sealed class ModelViewport : FrameworkElement
             Place(scene.Camera);
         else
             Place(new(Model is { } model ? (model.Min + model.Max) / 2 : default, 0, StartYaw, StartPitch, FieldOfView));
+        Redraw();
+    }
+
+    /// <summary>Przybliża część, przy której widać uchwyty.</summary>
+    public void ShowPlaced()
+    {
+        if (_gizmo is not { } gizmo || Placed is not { } target || Model is not { Scene: null } model)
+            return;
+        var (min, max) = (new Vector3(float.MaxValue), new Vector3(float.MinValue));
+        foreach (var vertex in target.Parts.SelectMany(part => model.Parts[part].Mesh.Vertices))
+            (min, max) = (Vector3.Min(min, vertex.Position), Vector3.Max(max, vertex.Position));
+        const float space = 1.6f; // Wokół części ma być widać ciało.
+        _target = gizmo.Center;
+        _zoom = Math.Clamp(Math.Max(Vector3.Distance(model.Min, model.Max) / 2, _reach) / Math.Max(1e-3f, Vector3.Distance(min, max) / 2 * space), 1, MaxZoom);
         Redraw();
     }
 
@@ -194,11 +223,29 @@ public sealed class ModelViewport : FrameworkElement
         context.DrawRectangle(Background, null, new(RenderSize));
         if (_image is not null)
             context.DrawImage(_image, new(RenderSize));
+        _gizmo = Placed is { } target && Model is { } model && _image is not null ? PlaceGizmo.Create(target, model, FindPose(model), FindCamera(), RenderSize) : null;
+        _gizmo?.Draw(context, _handle?.Axis ?? _hover, key => (Brush)FindResource(key));
+    }
+
+    private void Hover(int? handle)
+    {
+        if (handle == _hover)
+            return;
+        _hover = handle;
+        Cursor = handle is null ? IsPainting ? Cursors.Pen : Cursors.SizeAll : Cursors.Hand;
+        InvalidateVisual();
     }
 
     protected override void OnMouseDown(MouseButtonEventArgs e)
     {
         Focus();
+        if (e.ChangedButton == MouseButton.Left && _gizmo is { } gizmo && gizmo.Find(e.GetPosition(this)) is { } axis)
+        {
+            (_handle, _pressed, _isClick) = ((gizmo, axis), e.GetPosition(this), false);
+            CaptureMouse();
+            e.Handled = true;
+            return;
+        }
         if (e.ClickCount == 2 && e.ChangedButton == MouseButton.Left && !IsPainting)
             ResetCamera();
         _mouse = _pressed = e.GetPosition(this);
@@ -214,6 +261,12 @@ public sealed class ModelViewport : FrameworkElement
     {
         if (e.LeftButton == MouseButtonState.Released && e.RightButton == MouseButtonState.Released && e.MiddleButton == MouseButtonState.Released)
             ReleaseMouseCapture();
+        if (_handle is not null && e.ChangedButton == MouseButton.Left)
+        {
+            _handle = null;
+            Painted?.Invoke();
+            InvalidateVisual();
+        }
         if (_isStroke && e.ChangedButton == MouseButton.Left)
         {
             _isStroke = false;
@@ -276,9 +329,18 @@ public sealed class ModelViewport : FrameworkElement
 
     protected override void OnMouseMove(MouseEventArgs e)
     {
-        if (!IsMouseCaptured)
-            return;
         var position = e.GetPosition(this);
+        if (!IsMouseCaptured)
+        {
+            Hover(_gizmo?.Find(position));
+            return;
+        }
+        if (_handle is { } handle)
+        {
+            _mouse = position;
+            PlaceDragged?.Invoke(handle.Gizmo.Drag(handle.Axis, _pressed, position));
+            return;
+        }
         var (x, y) = ((float)(position.X - _mouse.X), (float)(position.Y - _mouse.Y));
         _mouse = position;
         if (x == 0 && y == 0)
@@ -293,6 +355,24 @@ public sealed class ModelViewport : FrameworkElement
             Move(x, y);
         else if ((IsPainting ? e.RightButton : e.LeftButton) == MouseButtonState.Pressed)
             Turn(-x * DegreesPerPixel, -y * DegreesPerPixel);
+    }
+
+    protected override void OnMouseLeave(MouseEventArgs e)
+    {
+        base.OnMouseLeave(e);
+        if (_handle is null)
+            Hover(null);
+    }
+
+    /// <summary>Inne okno może zabrać mysz w połowie ruchu.</summary>
+    protected override void OnLostMouseCapture(MouseEventArgs e)
+    {
+        base.OnLostMouseCapture(e);
+        if (_handle is null)
+            return;
+        _handle = null;
+        Painted?.Invoke();
+        InvalidateVisual();
     }
 
     protected override void OnMouseWheel(MouseWheelEventArgs e)

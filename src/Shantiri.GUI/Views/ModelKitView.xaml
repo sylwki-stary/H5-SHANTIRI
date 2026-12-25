@@ -25,6 +25,21 @@
         </DockPanel>
       </DataTemplate>
 
+      <DataTemplate x:Key="PlaceRow">
+        <StackPanel Margin="0,0,0,6">
+          <StackPanel Orientation="Horizontal">
+            <Border Width="8" Height="8" CornerRadius="4" Margin="0,0,6,0" VerticalAlignment="Center" views:ThemeColor.Key="{Binding Color}" Visibility="{Binding HasColor, Converter={StaticResource ShowWhen}}" />
+            <TextBlock Text="{Binding Name}" Style="{DynamicResource Caption}" />
+          </StackPanel>
+          <DockPanel>
+            <TextBlock DockPanel.Dock="Right" Text="{Binding Unit}" Width="14" Style="{DynamicResource Secondary}" VerticalAlignment="Center" Margin="4,0,0,0" />
+            <TextBox DockPanel.Dock="Right" Text="{Binding Text}" Width="58" KeyDown="UseOnEnter" Margin="8,0,0,0" AutomationProperties.Name="{Binding Name, StringFormat={}{0}: wartość}" />
+            <Slider Minimum="{Binding Minimum}" Maximum="{Binding Maximum}" Value="{Binding Value}" SmallChange="{Binding Step}" LargeChange="{Binding LargeStep}"
+                    IsMoveToPointEnabled="True" VerticalAlignment="Center" AutomationProperties.Name="{Binding Name}" />
+          </DockPanel>
+        </StackPanel>
+      </DataTemplate>
+
       <Style x:Key="ResultText" TargetType="TextBlock" BasedOn="{StaticResource OptionalText}">
         <Setter Property="Foreground" Value="{DynamicResource SuccessText}" />
         <Style.Triggers>
@@ -185,6 +200,7 @@
             <views:ModelViewport x:Name="Viewport" Subject="{Binding Subject}" Model="{Binding Model}" Pose="{Binding Pose}" IsPainting="{Binding IsPainting, Mode=OneWay}"
                                  Light="{Binding Lighting.Light}" SharpTextures="{Binding SharpTextures, Mode=OneWay}"
                                  Renderer="{Binding Renderer}" Background="{DynamicResource FrameBackground}" PartPicked="Pick" Painted="EndStroke"
+                                 Placed="{Binding PlaceTarget}" PlaceDragged="DragPart"
                                  AutomationProperties.Name="Składany model" FocusVisualStyle="{DynamicResource FocusFrameInside}" />
             <TextBlock Text="{Binding Problem}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="12" />
             <TextBlock Text="{Binding Problem, ElementName=Viewport}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="12" />
@@ -212,6 +228,33 @@
               <TextBlock Text="Nazwa części" Style="{DynamicResource Caption}" Margin="0,0,0,2" />
               <TextBox Text="{Binding PartNewName}" AutomationProperties.Name="Nazwa części" />
               <Button Content="Usuń część z zestawu" Click="RemovePart" HorizontalAlignment="Left" Margin="0,8,0,0" />
+            </StackPanel>
+
+            <TextBlock Text="{Binding PlaceHint}" Style="{StaticResource OptionalText}" Margin="0,8,0,0" />
+            <StackPanel Visibility="{Binding CanPlace, Converter={StaticResource ShowWhen}}" Margin="0,16,0,0">
+              <WrapPanel>
+                <ToggleButton x:Name="PlaceToggle" Content="Dopasuj położenie" IsChecked="{Binding IsPlacing}" MinHeight="30" Margin="0,0,8,0"
+                              ToolTip="Przesuń, obróć, powiększ albo dociśnij część do ciała. Plik części się nie zmieni." />
+                <Button Content="Przybliż" Click="ShowPlaced" Visibility="{Binding IsPlacing, Converter={StaticResource ShowWhen}}" ToolTip="Pokazuje tę część z bliska" />
+              </WrapPanel>
+              <StackPanel Visibility="{Binding IsPlacing, Converter={StaticResource ShowWhen}}" Margin="0,12,0,0">
+                <WrapPanel Margin="0,0,0,8">
+                  <RadioButton Content="Przesuń" IsChecked="{Binding IsMoving}" GroupName="PlaceTool" Margin="0,0,16,4" />
+                  <RadioButton x:Name="TurnTool" Content="Obróć" IsChecked="{Binding IsTurning}" GroupName="PlaceTool" Margin="0,0,16,4" />
+                  <RadioButton Content="Zmień wielkość" IsChecked="{Binding IsSizing}" GroupName="PlaceTool" Margin="0,0,0,4" />
+                </WrapPanel>
+                <ItemsControl x:Name="PlaceItems" ItemsSource="{Binding ToolRows}" ItemTemplate="{StaticResource PlaceRow}" Focusable="False" />
+                <TextBlock Text="Procenty to część wysokości modelu." Style="{DynamicResource Caption}" Visibility="{Binding IsMoving, Converter={StaticResource ShowWhen}}" />
+                <StackPanel Visibility="{Binding CanPull, Converter={StaticResource ShowWhen}}" Margin="0,12,0,0">
+                  <TextBlock Text="Przyleganie do ciała" Style="{DynamicResource Strong}" Margin="0,0,0,6" />
+                  <Button x:Name="SnugButton" Content="Dosuń do ciała" Click="Snug" HorizontalAlignment="Left" Margin="0,0,0,8" Visibility="{Binding CanSnug, Converter={StaticResource ShowWhen}}"
+                          ToolTip="Przesuwa całą część, aż dotknie ciała. Kształtu nie zmienia, więc nadaje się do twardych rzeczy, na przykład kapelusza." />
+                  <ContentControl Content="{Binding PullRow}" ContentTemplate="{StaticResource PlaceRow}" Focusable="False" />
+                  <TextBlock Text="Dociskanie wygina i spłaszcza to, co leży blisko ciała. Dobre dla ubrań, pasów i pancerza. Mocno dociśniętą część ciało może w ruchu przebić, więc sprawdź ją z animacją." Style="{DynamicResource Caption}" TextWrapping="Wrap" />
+                </StackPanel>
+                <TextBlock Text="{Binding EdgeHint}" Style="{StaticResource OptionalText}" Margin="0,8,0,0" />
+                <Button x:Name="ResetPlaceButton" Content="Wróć do położenia z pliku" Click="ResetPlace" IsEnabled="{Binding CanResetPlace}" HorizontalAlignment="Left" Margin="0,12,0,0" />
+              </StackPanel>
             </StackPanel>
 
             <TextBlock Text="Cały model" Style="{DynamicResource SectionHeading}" Margin="0,20,0,4" />

@@ -1,0 +1,57 @@
+using System.ComponentModel;
+using System.Globalization;
+using Shantiri.Core;
+
+namespace Shantiri.GUI.Views;
+
+/// <summary>Jedna wartość położenia części: suwak i liczba.</summary>
+/// <param name="color">Klucz koloru uchwytu na podglądzie, który robi to samo, albo null.</param>
+/// <param name="limit">Najmniejsza i największa wartość, jaką można wpisać. Suwak ma węższy zakres.</param>
+internal sealed class PlaceRow(string name, string? color, string unit, double minimum, double maximum, double step, (double Minimum, double Maximum) limit,
+    Func<double> read, Action<double> write) : INotifyPropertyChanged
+{
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public string Name { get; } = name;
+    public string? Color { get; } = color;
+    public bool HasColor => Color is not null;
+    public string Unit { get; } = unit;
+    public double Minimum { get; } = minimum;
+    public double Maximum { get; } = maximum;
+    public double Step { get; } = step;
+    public double LargeStep { get; } = step * 10;
+
+    public double Value
+    {
+        get => read();
+        set
+        {
+            var next = Math.Round(Math.Clamp(value, limit.Minimum, limit.Maximum), 2);
+            if (double.IsFinite(value) && Math.Abs(next - read()) > 0.004)
+                write(next);
+        }
+    }
+
+    public string Text
+    {
+        get => (Math.Round(read(), 1) + 0.0).ToString("0.#", CultureInfo.CurrentCulture);
+        set
+        {
+            // Po samym wejściu w pole i wyjściu z niego wartość ma zostać dokładna.
+            if (value != Text && double.TryParse(value.Replace(',', '.').Trim('%', '°', ' '), NumberStyles.Float, CultureInfo.InvariantCulture, out var number))
+                Value = number;
+            Refresh();
+        }
+    }
+
+    public void Refresh() => PropertyChanged?.Invoke(this, new(null));
+}
+
+/// <summary>Wygląd razem z położeniem części, czyli to, do czego wraca „Cofnij”.</summary>
+internal sealed record KitWork(KitLook Look, IReadOnlyDictionary<string, KitPlace> Places)
+{
+    public static KitWork Read(ModelKit kit) => new(kit.Look, kit.Parts.ToDictionary(part => part.Id, part => part.Place));
+
+    /// <summary>Części dodane później zostają bez zmian.</summary>
+    public ModelKit Put(ModelKit kit) => kit with { Look = Look, Parts = [.. kit.Parts.Select(part => Places.TryGetValue(part.Id, out var place) ? part with { Place = place } : part)] };
+}
