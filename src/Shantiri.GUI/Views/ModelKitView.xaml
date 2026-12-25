@@ -128,7 +128,12 @@
         </DockPanel>
 
         <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0" Visibility="{Binding IsCompose, Converter={StaticResource ShowWhen}}">
-          <TextBlock Text="{Binding TilesTitle}" Style="{DynamicResource Strong}" Margin="0,0,0,6" />
+          <DockPanel Margin="0,0,0,6">
+            <Button DockPanel.Dock="Right" Content="Otwórz folder" Click="OpenPartsFolder" Margin="8,0,0,0" ToolTip="{Binding PartsFolder, StringFormat=Tu leżą części tego zestawu: {0}}" />
+            <Button DockPanel.Dock="Right" x:Name="AddFilesButton" Content="Dodaj części…" Click="AddFiles" IsEnabled="{Binding CanAddFiles}" Margin="8,0,0,0"
+                    ToolTip="Wskaż jeden albo kilka plików .glb. Program rozpozna miejsce każdej części i zapisze ją w swoim folderze. Pliki możesz też przeciągnąć na okno." />
+            <TextBlock Text="{Binding TilesTitle}" Style="{DynamicResource Strong}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+          </DockPanel>
           <ListBox x:Name="TileItems" ItemsSource="{Binding Tiles}" SelectedItem="{Binding SelectedTile}" MaxHeight="262" ScrollViewer.CanContentScroll="False"
                    ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Części do wyboru" PreviewMouseLeftButtonUp="ToggleClicked" KeyDown="ToggleWithKey">
             <ListBox.ItemsPanel>

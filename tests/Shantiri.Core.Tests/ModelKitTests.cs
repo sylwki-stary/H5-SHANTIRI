@@ -90,6 +90,22 @@ public sealed class ModelKitTests : IDisposable
     }
 
     [Fact]
+    public void New_part_is_kept_in_the_folder_of_the_kit()
+    {
+        var store = new ModelKitStore(_folder.Path);
+        var kit = store.AddPart(store.Add(Kit), "Kaptur", "head", 7, [1, 2, 3], out var part);
+        store.Save(kit);
+
+        Assert.Equal(("Kaptur 2", "head", "Kaptur 2.glb", 7), (part.Name, part.Slot, part.File, part.Triangles));
+        Assert.Equal([1, 2, 3], File.ReadAllBytes(Path.Combine(store.GetFolder(kit), part.File)));
+        Assert.Equal(part, Assert.Single(store.Load(out _)).FindPart(part.Id));
+        // Ten sam plik drugi raz już jest, ale na innym miejscu to inna część.
+        Assert.Equal(part, store.FindSame(kit, "head", [1, 2, 3]));
+        Assert.Null(store.FindSame(kit, null, [1, 2, 3]));
+        Assert.Null(store.FindSame(kit, "head", [1, 2, 4]));
+    }
+
+    [Fact]
     public void Damaged_kit_is_reported_and_left_alone()
     {
         var store = new ModelKitStore(_folder.Path);

@@ -57,6 +57,20 @@ public sealed class ModelKitStore(string folder)
         return free;
     }
 
+    /// <summary>Zapisuje plik nowej części w folderze zestawu i dopisuje ją do opisu. Sam opis trafia na dysk dopiero przez <see cref="Save"/>.</summary>
+    /// <param name="slot">Miejsce części albo null, gdy to dodatek.</param>
+    public ModelKit AddPart(ModelKit kit, string name, string? slot, int triangles, byte[] content, out KitPart part)
+    {
+        name = kit.FindFreeName(name);
+        part = new(Guid.NewGuid().ToString("N")[..8], name, slot, FindFreeFile(kit, name), triangles);
+        WriteFile(kit, part.File, content);
+        return kit with { Parts = [.. kit.Parts, part] };
+    }
+
+    /// <summary>Część na to samo miejsce, której plik ma dokładnie taką treść, albo null.</summary>
+    public KitPart? FindSame(ModelKit kit, string? slot, byte[] content) => kit.Parts.FirstOrDefault(part =>
+        part.Slot == slot && new FileInfo(Path.Combine(GetFolder(kit), part.File)) is { Exists: true } file && file.Length == content.Length && File.ReadAllBytes(file.FullName).AsSpan().SequenceEqual(content));
+
     /// <summary>Nazwa, którą przyjmie dysk.</summary>
     public static string Clean(string name, string empty) =>
         new string([.. name.Select(c => c < ' ' || "<>:\"/\\|?*".Contains(c) ? '_' : c)]).Trim(' ', '.') is { Length: > 0 } clean ? clean : empty;

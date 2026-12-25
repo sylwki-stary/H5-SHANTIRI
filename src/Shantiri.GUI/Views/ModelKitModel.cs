@@ -41,7 +41,7 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
     private string? _tile; // Ostatnio wybrana część miejsca z dodatkami.
     private byte[]? _strokeStart;
     private int _opening, _checking, _pictureVersion;
-    private bool _isShowing, _isOutdated, _isFilling, _isSaving;
+    private bool _isShowing, _isOutdated, _isFilling, _isSaving, _isAdding;
     private IReadOnlyList<string> _mods = [];
     private string? _importPath;
     private DateTime _importTime;
@@ -221,7 +221,7 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
         }
     }
 
-    public string CombinationsText => _kit is null ? "" : _kit.Parts.Count == 0 ? "Zestaw ma na razie tylko części z gry. Nowe dodasz na zakładce Zestaw."
+    public string CombinationsText => _kit is null ? "" : _kit.Parts.Count == 0 ? "Zestaw ma na razie tylko części z gry. Gotowe pliki dodasz przyciskiem „Dodaj części”, a nowe zaczniesz robić na zakładce Zestaw."
         : $"Możliwe kombinacje z tego zestawu: {_kit.Combinations:N0}";
 
     // Zaznaczona część
@@ -289,12 +289,12 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
         }
     }
 
-    public string SaveHint => !IsReady ? "" : _isSaving ? "Trwa zapis." : _session.GameFolder is not { IsReady: true } game ? "Najpierw wskaż folder gry."
+    public string SaveHint => !IsReady ? "" : _isSaving ? "Trwa zapis." : _isAdding ? "Trwa dodawanie części." : _session.GameFolder is not { IsReady: true } game ? "Najpierw wskaż folder gry."
         : game.FindModPath(ModName) is null ? "Wpisz nazwę moda, która może być nazwą pliku."
         : _library is not { HasLinks: true } ? "Trwa odczyt powiązań między plikami. Zapis będzie możliwy za chwilę."
         : _kit!.Look.IsOriginal ? "To jest wygląd z gry, więc nie ma czego zapisywać. Wybierz inną część." : "";
     public bool CanSave => IsReady && SaveHint.Length == 0;
-    public bool CanRestore => IsReady && _mods.Count > 0 && !_isSaving;
+    public bool CanRestore => IsReady && _mods.Count > 0 && !_isSaving && !_isAdding;
     public string RestoreHint => _mods.Count == 0 ? "Żaden mod zapisany w SHANTIRI nie zmienia tego modelu."
         : $"Usuwa zmiany tego modelu z: {string.Join(", ", _mods.Select(Path.GetFileName))}. Gra znów czyta oryginalne pliki. Zestaw i warianty zostają.";
 
@@ -1002,7 +1002,7 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
         }
         var checking = ++_checking;
         _importPath = path;
-        ImportName = kit.FindFreeName(Path.GetFileNameWithoutExtension(path));
+        ImportName = kit.FindFreeName(Path.GetFileNameWithoutExtension(path).Replace('_', ' '));
         SlotChoice[] slots = [.. kit.Slots.Select(slot => new SlotChoice(slot.Id, slot.Name)), new(null, "Dodatek na model")];
         Fill(nameof(ImportSlot), nameof(ImportSlots), () => ImportSlots = slots);
         try
@@ -1067,11 +1067,10 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
     {
         if (!CanAdd || _check is not { } check || _kit is not { } kit)
             return;
-        var name = kit.FindFreeName(ImportName);
-        var part = new KitPart(Guid.NewGuid().ToString("N")[..8], name, check.Slot, _session.Kits.FindFreeFile(kit, name), check.Triangles);
+        KitPart part;
         try
         {
-            _session.Kits.WriteFile(kit, part.File, check.Content);
+            kit = _session.Kits.AddPart(kit, ImportName, check.Slot, check.Triangles, check.Content, out part);
         }
         catch (Exception e) when (IsDiskProblem(e))
         {
@@ -1079,17 +1078,121 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
             Refresh();
             return;
         }
-        _looks.Add(kit.Look);
-        Change(kit with
-        {
-            Parts = [.. kit.Parts, part],
-            Look = part.IsAddition ? kit.Look.Toggle(part.Id) : kit.Look.Choose(part.Slot!, part.Id),
-        });
-        (_slot, _tile) = (part.Slot, part.IsAddition ? part.Id : null);
         ClearImport();
+        Wear(kit, part);
+    }
+
+    /// <summary>Od razu pokazuje nową część na modelu.</summary>
+    private void Wear(ModelKit kit, KitPart part)
+    {
+        _looks.Add(kit.Look);
+        Change(kit with { Look = part.IsAddition ? kit.Look.Toggle(part.Id) : kit.Look.Choose(part.Slot!, part.Id) });
+        (_slot, _tile) = (part.Slot, part.IsAddition ? part.Id : null);
         Page = KitPage.Compose;
-        Result = $"Część „{name}” jest w zestawie i od razu na modelu.";
+        (Result, HasFailed) = ($"Część „{part.Name}” jest w folderze zestawu i od razu na modelu.", false);
         Refresh();
+    }
+
+    /// <summary>Folder w katalogu programu, w którym leżą części otwartego zestawu.</summary>
+    public string? PartsFolder => _kit is null ? null : _session.Kits.GetFolder(_kit);
+
+    public bool CanAddFiles => IsReady && !_isAdding && !_isSaving;
+
+    /// <summary>
+    /// Dodaje do zestawu wskazane pliki i wszystkie pliki .glb ze wskazanych folderów. Jedną część od razu widać na modelu. Gdy jest ich więcej,
+    /// wygląd zostaje, bo części mogą się wykluczać. Pojedynczy plik, przy którym jest coś do wyboru albo do poprawienia, otwiera krok „Dodaj część do zestawu”.
+    /// </summary>
+    public async void AddFiles(IReadOnlyList<string> paths)
+    {
+        if (!CanAddFiles || _workshop is not { } workshop || _kit is not { } start)
+            return;
+        (_isAdding, Result, HasFailed) = (true, "Czytam pliki.", false);
+        Refresh();
+        var (selected, isPulled, added, problems) = (_slot, IsPulled, new List<KitPart>(), new List<string>());
+        string? open = null;
+        try
+        {
+            string[] files = await Task.Run(() => paths.SelectMany(path => Directory.Exists(path)
+                ? Directory.EnumerateFiles(path, "*.glb").Order(StringComparer.CurrentCultureIgnoreCase) : Enumerable.Repeat(path, 1)).ToArray());
+            if (files.Length == 0)
+                problems.Add("We wskazanym folderze nie ma plików .glb.");
+            foreach (var (number, path) in files.Index())
+            {
+                var file = Path.GetFileName(path);
+                if (files.Length > 1)
+                    Result = $"Czytam pliki: {number + 1} z {files.Length}.";
+                PropertyChanged?.Invoke(this, new(nameof(Result)));
+                try
+                {
+                    if (!path.EndsWith(".glb", StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("Program czyta pliki .glb.");
+                    var check = await Task.Run(() => workshop.Check(start, path, workshop.GuessSlot(start, path), isPulled));
+                    if (_workshop != workshop || _kit is not { } kit)
+                        return; // W tym czasie otwarto inny zestaw. Dodane części są już zapisane.
+                    if (files.Length == 1 && (!check.CanAdd || check.OpenPoints > 0 || check.Slot is null && selected is not null))
+                    {
+                        open = path;
+                        break;
+                    }
+                    if (!check.CanAdd)
+                        throw new InvalidDataException(string.Join(' ', check.Notes.Where(note => note.IsProblem).Select(note => note.Text)));
+                    if (_session.Kits.FindSame(kit, check.Slot, check.Content) is { } same)
+                    {
+                        problems.Add($"{file}: ta część już jest w zestawie jako „{same.Name}”.");
+                        continue;
+                    }
+                    kit = _session.Kits.AddPart(kit, Path.GetFileNameWithoutExtension(path).Replace('_', ' '), check.Slot, check.Triangles, check.Content, out var part);
+                    added.Add(part);
+                    if (check.OpenPoints > 0)
+                        problems.Add($"{file}: brzeg części nie domyka się w {ResourceText.Count(check.OpenPoints, "punkcie", "punktach", "punktach")}.");
+                    if (files.Length == 1)
+                        Wear(kit, part);
+                    else
+                        Change(kit);
+                }
+                catch (Exception e) when (IsDiskProblem(e))
+                {
+                    problems.Add($"{file}: {e.Message}");
+                }
+            }
+        }
+        catch (Exception e) when (IsDiskProblem(e))
+        {
+            problems.Add(e.Message);
+        }
+        finally
+        {
+            _isAdding = false;
+            Result = "";
+            if (open is null && _workshop == workshop)
+                ShowAdded(added, problems);
+            Refresh();
+        }
+        if (open is not null)
+            Use(open);
+    }
+
+    private void ShowAdded(List<KitPart> added, List<string> problems)
+    {
+        if (added.Count > 0)
+        {
+            if (added.All(part => part.Slot != _slot))
+                (_slot, _tile) = (added[0].Slot, null);
+            Page = KitPage.Compose;
+            ShowRows();
+        }
+        var places = added.GroupBy(part => part.Slot).Select(group => $"{_kit?.Slots.FirstOrDefault(slot => slot.Id == group.Key)?.Name ?? "Dodatki"}: {string.Join(", ", group.Select(part => part.Name))}.");
+        string[] lines =
+        [
+            .. added.Count switch
+            {
+                0 => ["Nie dodano żadnej części."],
+                1 when problems.Count == 0 => [$"Część „{added[0].Name}” jest w folderze zestawu i od razu na modelu."],
+                _ => places.Prepend($"Nowe części w folderze zestawu: {added.Count}."),
+            },
+            .. problems,
+        ];
+        (Result, HasFailed) = (string.Join('\n', lines), added.Count == 0);
     }
 
     private void Fail(string text)

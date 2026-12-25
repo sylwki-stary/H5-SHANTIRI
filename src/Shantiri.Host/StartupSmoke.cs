@@ -403,6 +403,15 @@ internal static class StartupSmoke
         await Task.Delay(100);
         if (session.Kits.Load(out _) is not [{ Parts.Count: 1, Variants: [{ Look.Additions.Count: 1 }] }])
             errors.WriteLine("Projektant modeli nie zapamiętał części albo wariantu.");
+        // Ten sam plik wskazany w składaniu sam trafia na swoje miejsce, a drugi raz już się nie dodaje.
+        for (var i = 0; i < 2; i++)
+        {
+            await WaitFor(() => IsEnabled("AddFilesButton"));
+            view.Add([Path.GetDirectoryName(path)!]);
+        }
+        await WaitFor(() => IsEnabled("AddFilesButton"));
+        if (session.Kits.Load(out _) is not [{ Parts: [{ Slot: null }, { Slot: not null } own] }] || !File.Exists(Path.Combine(session.Kits.GetFolder(kit), own.File)))
+            errors.WriteLine("Projektant modeli nie dodał pliku wskazanego w składaniu.");
         await WaitFor(() => IsEnabled("SaveButton"));
         Click("SaveButton");
         await WaitForMods(1);

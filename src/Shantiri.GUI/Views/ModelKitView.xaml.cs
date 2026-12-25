@@ -177,17 +177,37 @@ public partial class ModelKitView : UserControl, IResourceView, IStateView
 
     private void OpenExportFolder(object sender, RoutedEventArgs e)
     {
-        if (Model.ExportPath is not { } path)
-            return;
+        if (Model.ExportPath is { } path)
+            Explore($"/select,\"{path}\"", path);
+    }
+
+    private void OpenPartsFolder(object sender, RoutedEventArgs e)
+    {
+        if (Model.PartsFolder is { } path)
+            Explore($"\"{path}\"", path);
+    }
+
+    private void Explore(string arguments, string path)
+    {
         try
         {
-            using var process = Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
+            using var process = Process.Start(new ProcessStartInfo("explorer.exe", arguments) { UseShellExecute = true });
         }
         catch (Exception problem) when (problem is Win32Exception or IOException)
         {
-            MessageBox.Show(_window!, $"Nie otwarto folderu. Plik jest tutaj: {path}", ProductInfo.Name, MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(_window!, $"Nie otwarto folderu. Pliki są tutaj: {path}", ProductInfo.Name, MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
+
+    private void AddFiles(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Title = "Wskaż nowe części", Filter = "Modele z Blendera|*.glb", Multiselect = true };
+        if (dialog.ShowDialog(_window) == true)
+            Add(dialog.FileNames);
+    }
+
+    /// <summary>Dodaje do otwartego zestawu części z tych plików i folderów.</summary>
+    public void Add(IReadOnlyList<string> paths) => Model.AddFiles(paths);
 
     private void ChooseFile(object sender, RoutedEventArgs e)
     {
@@ -205,7 +225,12 @@ public partial class ModelKitView : UserControl, IResourceView, IStateView
     private void UseDropped(object sender, DragEventArgs e)
     {
         if (e.Data.GetData(DataFormats.FileDrop) is string[] { Length: > 0 } files)
-            Use(files[0]);
+        {
+            if (Model.IsImport && files.Length == 1 && !Directory.Exists(files[0]))
+                Use(files[0]);
+            else
+                Add(files);
+        }
         e.Handled = true;
     }
 

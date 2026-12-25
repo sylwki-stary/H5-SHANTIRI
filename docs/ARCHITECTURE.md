@@ -172,6 +172,7 @@ Mniejsze tematy są folderami w module, na przykład `Render/Lighting`, a nie os
 - **Krawędź.** `CutEdge` zna punkty na linii cięcia, ich normalne i wagi kości. Część, która ma tam te same punkty, zamyka się bez szpary i nie rozchodzi w ruchu. Drobne przesunięcia `PartReader` dociąga, a punkty, które zostały bez pary, zgłasza.
 - **Dodatki.** Część, która leży na modelu, nie ma krawędzi do sprawdzenia. Bez kości rusza się w całości z najbliższą.
 - **Rozpoznanie miejsca.** `GuessSlot` patrzy kolejno na nazwę obiektu, na kość, której używa tylko osobna siatka, i na punkty wspólne z krawędzią.
+- **Dodawanie.** Pliki `.glb` można wskazać albo upuścić na okno od razu w składaniu, także kilka naraz i całe foldery. Program kopiuje je do folderu zestawu, więc oryginał z Blendera nie jest już potrzebny. Pojedynczy plik, przy którym trzeba coś wybrać albo poprawić, otwiera krok „Dodaj część do zestawu”. Tego samego pliku program nie dodaje dwa razy.
 - **Składanie.** `ModelWorkshop.Compose` układa wybrane części w scenę i oddaje ją tej samej ścieżce, co import z `Wymiany modeli`. Dlatego model złożony z samych części z gry nie zmienia żadnego pliku, a wierzchołki części, których nikt nie ruszał, zostają co do bajtu.
 - **Zapis.** Wygląd zastępuje w modzie model jednostki pod jego ścieżką z gry. „Przywróć oryginał” usuwa go z moda.
 
