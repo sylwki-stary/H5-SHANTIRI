@@ -4,18 +4,21 @@ using Shantiri.Core;
 namespace Shantiri.Assets.Kits;
 
 /// <summary>
-/// Proponuje podział modelu na miejsca. Trójkąt trafia tam, gdzie kości, z którymi porusza się najmocniej. Osobna siatka, na przykład broń, jest
-/// miejscem w całości.
+/// Proponuje podział modelu na miejsca. Trójkąt trafia tam, gdzie kości, z którymi porusza się najmocniej. Osobna siatka jest
+/// miejscem w całości, tak samo broń i tarcza, które mają własną kość.
 /// </summary>
 // To nie jest odtworzenie silnika: gra nie zna podziału na części ciała. Nazwy kości są umową grafików gry, więc użytkownik może poprawić wynik.
 internal static class CutPlanner
 {
-    public const string Torso = "torso", Head = "head", LeftArm = "arm-left", RightArm = "arm-right", Legs = "legs", Wings = "wings", Tail = "tail";
+    public const string Torso = "torso", Head = "head", LeftArm = "arm-left", RightArm = "arm-right", Legs = "legs", Wings = "wings", Tail = "tail",
+        Weapon = "weapon", Shield = "shield";
 
     private static readonly (string Id, string Name)[] Body =
     [
         (Head, "Głowa"), (Torso, "Tułów"), (LeftArm, "Lewa ręka"), (RightArm, "Prawa ręka"), (Legs, "Nogi"), (Wings, "Skrzydła"), (Tail, "Ogon"),
     ];
+
+    private static readonly (string Id, string Name)[] Held = [(Weapon, "Broń"), (Shield, "Tarcza")];
 
     // Początki słów, bo w nazwach z gry bywają skróty, na przykład L_Thig u Chłopa.
     private static readonly (string Slot, string[] Words)[] BoneWords =
@@ -37,7 +40,7 @@ internal static class CutPlanner
         for (var triangle = 0; triangle < mesh.Count; triangle++)
             body[triangle] = mesh.GetWeights(triangle).GroupBy(weight => bones[weight.Bone], weight => weight.Weight).MaxBy(group => group.Sum())?.Key ?? Torso;
         var meshes = source.Parts.Index().GroupBy(part => part.Item.Mesh, part => part.Index).ToArray();
-        var weapons = meshes.Length > 1 ? JoinWeapons(source, mesh, body) : [];
+        var weapons = JoinWeapons(source, mesh, body, meshes.Length > 1);
         Settle(mesh, body);
 
         var names = new UniqueNames();
@@ -46,30 +49,49 @@ internal static class CutPlanner
             if (weapons.Contains(group.Key) || meshes.Length > 1 && triangles.GroupBy(triangle => body[triangle]).Count(slot => slot.Count() >= SmallShare * triangles.Length) < 2)
                 whole.Add(group.Key, new(GetId(group.Key), names.Add(DescribeMesh(source.Parts[group.First()].Name)), IsWhole: true));
 
+        var used = Enumerable.Range(0, mesh.Count).Where(triangle => !whole.ContainsKey(mesh.GetMesh(triangle))).ToLookup(triangle => body[triangle]);
         KitSlot[] slots =
         [
-            .. Body.Where(slot => Enumerable.Range(0, mesh.Count).Any(triangle => !whole.ContainsKey(source.Parts[mesh.PartOf[triangle]].Mesh) && body[triangle] == slot.Id))
-                .Select(slot => new KitSlot(slot.Id, slot.Name)),
+            .. Body.Where(slot => used.Contains(slot.Id)).Select(slot => new KitSlot(slot.Id, slot.Name)),
+            // Broń zwykle nie styka się z ciałem, więc nie ma krawędzi cięcia, choć leży w jego siatce.
+            .. Held.Where(slot => used.Contains(slot.Id)).Select(slot =>
+                new KitSlot(slot.Id, names.Add(slot.Name), IsWhole: used[slot.Id].All(triangle => mesh.Neighbors[triangle].All(other => body[other] == slot.Id)))),
             .. whole.Values,
         ];
         return (slots, [.. Enumerable.Range(0, mesh.Count).Select(triangle =>
             (byte)Array.FindIndex(slots, slot => slot.Id == (whole.TryGetValue(source.Parts[mesh.PartOf[triangle]].Mesh, out var own) ? own.Id : body[triangle])))]);
     }
 
-    /// <summary>Do osobnej siatki broni dokłada to, co w innych siatkach rusza się razem z nią, na przykład owijki na drzewcu.</summary>
+    /// <summary>
+    /// Oddziela od ciała to, co rusza się z kością broni albo tarczy. Gdy ta broń ma osobną siatkę, trafia tam też to, co należy do niej w innych
+    /// siatkach, na przykład owijki na drzewcu.
+    /// </summary>
+    /// <param name="hasMeshes">Model ma kilka siatek, więc broń może być jedną z nich.</param>
     /// <returns>Numery siatek broni.</returns>
-    private static HashSet<int> JoinWeapons(ExchangeSource source, KitMesh mesh, string[] slots)
+    private static HashSet<int> JoinWeapons(ExchangeSource source, KitMesh mesh, string[] slots, bool hasMeshes)
     {
+        var held = FindHeld(source.Skeleton);
         int[] bones = [.. Enumerable.Range(0, mesh.Count).Select(triangle => mesh.GetWeights(triangle).GroupBy(weight => weight.Bone, weight => weight.Weight).MaxBy(group => group.Sum())?.Key ?? -1)];
         var weapons = new Dictionary<int, int>();
-        foreach (var triangles in Enumerable.Range(0, mesh.Count).GroupBy(mesh.GetMesh))
+        foreach (var triangles in hasMeshes ? Enumerable.Range(0, mesh.Count).GroupBy(mesh.GetMesh) : [])
             if (triangles.CountBy(triangle => bones[triangle]).MaxBy(bone => bone.Value) is { Key: >= 0 } main && main.Value > (1 - SmallShare) * triangles.Count()
                 && BoneNames.IsWeapon(source.Skeleton!.Bones[main.Key].Name))
-                weapons.TryAdd(main.Key, triangles.Key);
+                weapons.TryAdd(held[main.Key], triangles.Key);
         for (var triangle = 0; triangle < mesh.Count; triangle++)
-            if (weapons.TryGetValue(bones[triangle], out var weapon))
-                slots[triangle] = GetId(weapon);
+            if (bones[triangle] >= 0 && held[bones[triangle]] is >= 0 and var bone)
+                slots[triangle] = weapons.TryGetValue(bone, out var weapon) ? GetId(weapon)
+                    : source.Skeleton!.Bones[bone].Name.Contains("shield", StringComparison.OrdinalIgnoreCase) ? Shield : Weapon;
         return [.. weapons.Values];
+    }
+
+    /// <summary>Dla każdej kości numer kości broni albo tarczy, z którą się rusza, czyli jej samej albo nadrzędnej. Kości ciała mają -1.</summary>
+    private static int[] FindHeld(SkeletonContent? skeleton)
+    {
+        var held = new List<int>();
+        foreach (var bone in skeleton?.Bones ?? [])
+            held.Add(BoneNames.IsWeapon(bone.Name) ? held.Count
+                : bone.Parent < 0 || BoneWords.Any(entry => entry.Words.Any(word => bone.Name.Contains(word, StringComparison.OrdinalIgnoreCase))) ? -1 : held[bone.Parent]);
+        return [.. held];
     }
 
     /// <summary>Znacznik miejsca, które jest osobną siatką.</summary>

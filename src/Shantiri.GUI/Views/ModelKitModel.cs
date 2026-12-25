@@ -693,7 +693,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
 
     public string CutHint => _kit is null ? "" : IsCutLocked ? "Linie są zablokowane, bo zestaw ma już nowe części, które się na nich kończą. Po przesunięciu linii przestałyby pasować."
         : Slot is null ? "Dodatki nie należą do oryginalnego ciała. Wybierz inne miejsce z lewej."
-        : Slot.IsWhole ? $"„{Slot.Name}” to w modelu osobna siatka, więc nie trzeba jej wycinać."
+        : Slot.IsWhole ? $"„{Slot.Name}” to w modelu osobna rzecz, która nie łączy się z ciałem, więc nie trzeba jej wycinać."
         : $"Maluj po modelu. Trójkąty pod pędzlem przejdą do miejsca „{Slot.Name}”. Inne miejsce wybierzesz z lewej.";
 
     /// <summary>Wielkość pędzla od 0 do 1.</summary>

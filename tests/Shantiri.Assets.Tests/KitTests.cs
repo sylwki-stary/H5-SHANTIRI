@@ -907,6 +907,59 @@ public sealed class KitTests : IDisposable
     }
 
     [Fact]
+    public void Weapon_and_shield_in_the_mesh_of_the_body_are_separate_places()
+    {
+        const string brute = "Units/Brute.(Model).xdb";
+        _game.AddText(brute, $"""
+            <Model><Materials><Item href="Rock.(Material).xdb#xpointer(/Material)"/></Materials>
+            <Geometry href="#n:inline(Geometry)" id="brute1"><Geometry><uid>{Id}a</uid><NumMeshes>1</NumMeshes>
+              <MaterialQuantities><Item>1</Item></MaterialQuantities><MeshNames><Item>BodyShape</Item></MeshNames></Geometry></Geometry>
+            <Skeleton href="#n:inline(Skeleton)" id="brute2"><Skeleton><uid>{Id}b</uid></Skeleton></Skeleton></Model>
+            """);
+        // Drzewce trzyma osobna kość pod mieczem, a kolec na plecach (spike) to nie pika (pike).
+        var body = Join(CreateColumn(0, [(0, 1), (1, 1), (2, 1), (HeadStart, 1), (4, 1), (5, 0.5f)], z => [new(z < 1.5f ? 1 : z < 3.5f ? 2 : 3, 1)]),
+            CreateBox("Sword", 0, new(3, 0, 2), Vector3.One, _ => [new(4, 1)]), CreateBox("Grip", 0, new(3, 0, 3), Vector3.One / 2, _ => [new(5, 1)]),
+            CreateBox("Shield", 0, new(-3, 0, 2), Vector3.One, _ => [new(6, 1)]), CreateBox("Spike", 0, new(0, 3, 2), Vector3.One, _ => [new(7, 1)]));
+        _game.Game.AddLoose($"bin/Geometries/{Id}a", GeometryWriter.Write(Envelope(Block(2, [])), new Dictionary<(int, int), GamePart>(),
+            [PartBuilder.Build(body, [], [.. Enumerable.Repeat(-1, body.Indices.Length)], true, out _)]));
+        _game.Game.AddLoose($"bin/Skeletons/{Id}b", GrannyWriter.WriteSkeleton(null, new("Brute",
+        [
+            new("Root", -1, Place(0, 0, 0), Matrix4x4.Identity),
+            new("L_Leg", 0, Place(0, 0, 0), Matrix4x4.Identity),
+            new("Spine", 0, Place(0, 0, 2), Matrix4x4.CreateTranslation(0, 0, -2)),
+            new("Head", 2, Place(0, 0, 2), Matrix4x4.CreateTranslation(0, 0, -4)),
+            new("Sword", 0, Place(3, 0, 2), Matrix4x4.CreateTranslation(-3, 0, -2)),
+            new("Grip", 4, Place(0, 0, 1), Matrix4x4.CreateTranslation(-3, 0, -3)),
+            new("Shield", 2, Place(-3, 0, 0), Matrix4x4.CreateTranslation(3, 0, -2)),
+            new("Spike", 2, Place(0, 3, 0), Matrix4x4.CreateTranslation(0, -3, -2)),
+        ])));
+        var game = _game.Load();
+        var kit = _store.Add(_designer.CreateKit(game, game.GetFile(brute)!, "Osiłek"));
+
+        Assert.Equal([("Głowa", false), ("Tułów", false), ("Nogi", false), ("Broń", true), ("Tarcza", true)], kit.Slots.Select(slot => (slot.Name, slot.IsWhole)));
+        Assert.Equal([18, 16 + 12, 8, 24, 12], kit.Slots.Select(slot => kit.CountTriangles(slot.Id)));
+
+        // Bez broni zostaje całe ciało, a broń pasuje na miejsce broni, która u innej jednostki ma osobną siatkę.
+        var workshop = _designer.Open(game, kit, _store.GetFolder(kit));
+        var without = Read(workshop.Compose(kit, new KitLook().Choose(kit.Slots[3].Id, KitLook.None)).Library, brute);
+        Assert.Equal(18 + 28 + 8 + 12, without.Parts.Sum(part => part.Mesh.Indices.Length) / 3);
+        Assert.Equal((FindSlot("Broń"), 24), _designer.Open(game, _kit, _store.GetFolder(_kit)).FindParts(_kit, brute).Where(part => part.Part.Name.StartsWith("Broń", StringComparison.Ordinal))
+            .Select(part => (part.Part.Slot, part.Part.Triangles)).Single());
+        Assert.Equal(kit.Slots[3].Id, workshop.FindParts(kit, Model).Single(part => part.Part.Name.StartsWith("Broń", StringComparison.Ordinal)).Part.Slot);
+
+        static ImportedPart Join(params ImportedPart[] parts)
+        {
+            var (vertices, indices) = (new List<ImportedVertex>(), new List<int>());
+            foreach (var part in parts)
+            {
+                indices.AddRange(part.Indices.Select(index => index + vertices.Count));
+                vertices.AddRange(part.Vertices);
+            }
+            return parts[0] with { Vertices = [.. vertices], Indices = [.. indices] };
+        }
+    }
+
+    [Fact]
     public void Nearest_place_of_a_dense_body_is_the_same_as_checked_one_by_one()
     {
         var random = new Random(5);
