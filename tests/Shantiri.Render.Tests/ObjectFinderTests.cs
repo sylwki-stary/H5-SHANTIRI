@@ -27,6 +27,22 @@ public class ObjectFinderTests
     }
 
     [Fact]
+    public void Part_and_triangle_of_a_single_model_can_be_found()
+    {
+        var (near, far) = (Wall().Parts[0], Move(Wall().Parts[0], 5));
+        var model = Wall() with { Parts = [far, near] };
+
+        Assert.Equal((1, 0), ObjectFinder.Find(model, Camera, null, new(0.05f, -0.05f), 1));
+        Assert.Equal((1, 1), ObjectFinder.Find(model, Camera, null, new(-0.05f, 0.05f), 1));
+        Assert.Null(ObjectFinder.Find(model, Camera, null, new(0.5f, 0), 1));
+        // Część, którą klip chowa, niczego nie zasłania.
+        Assert.Equal(0, ObjectFinder.Find(model, Camera, new([], [1, 0]), new(0.01f, 0), 1)?.Part);
+    }
+
+    private static ModelPart Move(ModelPart part, float y) =>
+        part with { Mesh = part.Mesh with { Vertices = [.. part.Mesh.Vertices.Select(vertex => vertex with { Position = vertex.Position + new Vector3(0, y, 0) })] } };
+
+    [Fact]
     public void Size_turn_and_side_of_the_wall_matter()
     {
         var place = Matrix4x4.CreateScale(3) * Matrix4x4.CreateRotationZ(0.5f) * Matrix4x4.CreateTranslation(4, 0, 0);

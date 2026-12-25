@@ -1,0 +1,95 @@
+using System.Numerics;
+
+namespace Shantiri.Core;
+
+/// <summary>
+/// Tnie modele jednostek na części i składa z nich nowe wyglądy. Implementuje to moduł Assets. Każda metoda czyta pliki, więc wołaj ją poza
+/// wątkiem okna. Gdy czegoś nie da się zrobić, przyczyna jest w treści <see cref="InvalidDataException"/>.
+/// </summary>
+public interface IModelDesigner
+{
+    /// <summary>Model, który pokazuje ten obiekt, na przykład postać, albo null, gdy nie da się go pociąć.</summary>
+    ResourceFile? FindModel(IResourceLibrary library, ResourceFile file);
+
+    /// <summary>Zestaw z cięciem zaproponowanym według kości.</summary>
+    ModelKit CreateKit(IResourceLibrary library, ResourceFile model, string name);
+
+    /// <summary>Otwiera zestaw do pracy.</summary>
+    /// <param name="folder">Folder z plikami części.</param>
+    IModelWorkshop Open(IResourceLibrary library, ModelKit kit, string folder);
+}
+
+/// <summary>Otwarty model jednej jednostki. Zestaw podaje się przy każdym wywołaniu, bo zmienia się podczas pracy.</summary>
+public interface IModelWorkshop
+{
+    /// <summary>Plik modelu w grze.</summary>
+    ResourceFile Model { get; }
+
+    /// <summary>Wzór siatki, dla której jest ten warsztat. Zestaw z innym nie pasuje.</summary>
+    string Shape { get; }
+
+    /// <summary>Model złożony z wybranych części.</summary>
+    /// <param name="spread">Jak daleko rozsunąć części, od 0 do 1.</param>
+    KitView Show(ModelKit kit, KitLook look, float spread = 0);
+
+    /// <summary>Oryginał z miejscami w różnych kolorach.</summary>
+    /// <param name="colors">Kolory miejsc, od 0 do 1. Gdy jest ich mniej niż miejsc, powtarzają się.</param>
+    KitView ShowCut(ModelKit kit, IReadOnlyList<Vector3> colors, float spread = 0);
+
+    /// <summary>Sama część, na przykład na kafelek.</summary>
+    /// <param name="slot">Miejsce albo null, gdy to dodatek.</param>
+    /// <param name="part">Znacznik własnej części albo null, gdy chodzi o część z gry.</param>
+    KitView ShowPart(ModelKit kit, string? slot, string? part);
+
+    /// <summary>Przenosi do innego miejsca trójkąty wokół wskazanego.</summary>
+    /// <param name="triangle">Numer trójkąta modelu.</param>
+    /// <param name="brush">Wielkość pędzla: 0 to jeden trójkąt, a 1 to dziesiąta część wielkości modelu.</param>
+    /// <returns>Nowa wartość <see cref="ModelKit.Cut"/>.</returns>
+    byte[] Paint(ModelKit kit, int triangle, float brush, int slot);
+
+    /// <summary>Zapisuje plik dla edytora grafiki: szkielet, część do przerobienia i reszta ciała jako wzór.</summary>
+    /// <param name="slot">Miejsce, na które powstaje część, albo null, gdy to będzie dodatek.</param>
+    /// <param name="path">Plik .glb. Istniejący zastępuje.</param>
+    void Export(ModelKit kit, string? slot, string path);
+
+    /// <summary>Czyta część z pliku .glb i sprawdza, czy pasuje do szkieletu i do krawędzi cięcia. Niczego nie zapisuje.</summary>
+    /// <param name="slot">Miejsce, dla którego jest część, albo null, gdy to dodatek.</param>
+    /// <param name="isPulled">Dociąga krawędź części do krawędzi cięcia.</param>
+    PartCheck Check(ModelKit kit, string path, string? slot, bool isPulled);
+
+    /// <summary>Miejsce, do którego krawędzi pasuje część z tego pliku, albo null, gdy wygląda na dodatek.</summary>
+    string? GuessSlot(ModelKit kit, string path);
+
+    /// <summary>Składa pliki gry z wybranych części. Zapisuje je <see cref="IModelExchange.Save"/>.</summary>
+    ModelImport Compose(ModelKit kit, KitLook look);
+}
+
+/// <param name="Pieces">Skąd jest każda część modelu, w tej samej kolejności co <see cref="ModelContent.Parts"/>.</param>
+public sealed record KitView(ModelContent Model, IReadOnlyList<KitPiece> Pieces)
+{
+    public int Triangles => Model.Parts.Sum(part => part.Mesh.Indices.Length / 3);
+
+    /// <summary>Kości, z którymi poruszają się te części, od najważniejszej. Podaje je tylko <see cref="IModelWorkshop.ShowPart"/>.</summary>
+    public IReadOnlyList<string> Bones { get; init; } = [];
+}
+
+/// <param name="Slot">Miejsce albo null, gdy to dodatek.</param>
+/// <param name="Part">Znacznik własnej części albo null, gdy część jest z gry.</param>
+/// <param name="Triangles">Numery trójkątów modelu z gry. Puste dla własnej części.</param>
+public sealed record KitPiece(string? Slot, string? Part, int[] Triangles);
+
+/// <summary>Wynik sprawdzenia części z edytora.</summary>
+/// <param name="View">Oryginał z tą częścią na miejscu.</param>
+/// <param name="Bones">Kości, z którymi się porusza.</param>
+/// <param name="Textures">Tekstury razem z rozmiarem.</param>
+/// <param name="EdgePoints">Ile punktów ma krawędź cięcia. Zero, gdy część żadnej nie ma.</param>
+/// <param name="OpenPoints">Ile z nich nie ma odpowiednika w części, więc zostałaby tam szpara.</param>
+public sealed record PartCheck(KitView View, string? Slot, int Triangles, IReadOnlyList<string> Bones, IReadOnlyList<string> Textures,
+    int EdgePoints, int OpenPoints, IReadOnlyList<ImportNote> Notes)
+{
+    /// <summary>Część gotowa do zapisania w folderze zestawu.</summary>
+    public required byte[] Content { get; init; }
+
+    /// <summary>Szpara nie przeszkadza w dodaniu, bo część może też wchodzić pod sąsiednią albo na nią zachodzić.</summary>
+    public bool CanAdd => Notes.All(note => !note.IsProblem);
+}

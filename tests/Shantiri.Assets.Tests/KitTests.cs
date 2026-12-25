@@ -1,0 +1,335 @@
+using System.Numerics;
+using Shantiri.Assets.Content;
+using Shantiri.Assets.Exchange;
+using Shantiri.Assets.Kits;
+using Shantiri.Core;
+using Xunit;
+using static Shantiri.Assets.Tests.ContentTests;
+using static Shantiri.Assets.Tests.ExchangeFixture;
+
+namespace Shantiri.Assets.Tests;
+
+/// <summary>Cięcie modelu na części i składanie. Jednostka to słup z czterech pięter: nogi, tułów i głowa, a obok miecz jako osobna siatka.</summary>
+public sealed class KitTests : IDisposable
+{
+    private const string Unit = "Units/Guard.(Character).xdb", Model = "Units/Guard.(Model).xdb";
+    private const string Geometry = "bin/Geometries/" + Id + "7", Skeleton = "bin/Skeletons/" + Id + "8";
+    private const string Id = "00000000-0000-0000-0000-00000000000";
+    private const float HeadStart = 3;
+
+    private readonly ExchangeFixture _game = new();
+    private readonly ModelDesigner _designer = new(new LinearAnimator());
+    private readonly ModelKitStore _store;
+    private readonly IResourceLibrary _library;
+    private ModelKit _kit;
+    private IModelWorkshop _workshop;
+
+    public KitTests()
+    {
+        _game.AddText(Unit, "<Character><Model href=\"Guard.(Model).xdb#xpointer(/Model)\"/></Character>");
+        _game.AddText(Model, $"""
+            <Model ObjectRecordID="5"><Materials>
+              <Item href="#n:inline(Material)" id="cloth"><Material><Texture href="Cloth.xdb#xpointer(/Texture)"/></Material></Item>
+              <Item href="Rock.(Material).xdb#xpointer(/Material)"/>
+            </Materials>
+            <Geometry href="#n:inline(Geometry)" id="mesh"><Geometry><uid>{Id}7</uid><NumMeshes>2</NumMeshes>
+              <MaterialQuantities><Item>1</Item><Item>1</Item></MaterialQuantities><MeshNames><Item>BodyShape</Item><Item>SwordShape</Item></MeshNames></Geometry></Geometry>
+            <Skeleton href="#n:inline(Skeleton)" id="bones"><Skeleton><uid>{Id}8</uid></Skeleton></Skeleton></Model>
+            """);
+        var body = PartBuilder.Build(CreateColumn(0, [(0, 1), (1, 1), (2, 1), (HeadStart, 1), (4, 1), (5, 0.5f)], z => [new(z < 1.5f ? 1 : z < 3.5f ? 2 : 3, 1)]), [], [.. Enumerable.Repeat(-1, 5 * 24 + 6)], true, out _);
+        var sword = PartBuilder.Build(CreateBox("SwordShape", 1, new(3, 0, 2), Vector3.One, _ => [new(4, 1)]), [], [.. Enumerable.Repeat(-1, 36)], true, out _);
+        _game.Game.AddLoose(Geometry, GeometryWriter.Write(Envelope(Block(2, [])), new Dictionary<(int, int), GamePart>(), [body, sword]));
+        _game.Game.AddLoose(Skeleton, GrannyWriter.WriteSkeleton(null, new("Guard",
+        [
+            new("Root", -1, Place(0, 0, 0), Matrix4x4.Identity),
+            new("L_Leg", 0, Place(0, 0, 0), Matrix4x4.Identity),
+            new("Spine", 0, Place(0, 0, 2), Matrix4x4.CreateTranslation(0, 0, -2)),
+            new("Head", 2, Place(0, 0, 2), Matrix4x4.CreateTranslation(0, 0, -4)),
+            new("Sword", 0, Place(3, 0, 2), Matrix4x4.CreateTranslation(-3, 0, -2)),
+        ])));
+        _library = _game.Load();
+        _store = new(Path.Combine(_game.Game.Path, "Kits"));
+        _kit = _store.Add(_designer.CreateKit(_library, _designer.FindModel(_library, _library.GetFile(Unit)!)!, "Strażnik"));
+        _workshop = _designer.Open(_library, _kit, _store.GetFolder(_kit));
+    }
+
+    public void Dispose() => _game.Dispose();
+
+    private string File => Path.Combine(_game.Game.Path, "Czesc.glb");
+
+    [Fact]
+    public void Bones_decide_the_first_cut_and_a_separate_mesh_is_a_whole_place()
+    {
+        Assert.Equal([("Głowa", false), ("Tułów", false), ("Nogi", false), ("Broń", true)], _kit.Slots.Select(slot => (slot.Name, slot.IsWhole)));
+        Assert.Equal([18, 16, 8, 12], Enumerable.Range(0, 4).Select(slot => _kit.Cut.Count(value => value == slot)));
+        Assert.Equal(Model, _kit.Model);
+    }
+
+    [Fact]
+    public void All_original_parts_together_are_the_original()
+    {
+        var import = _workshop.Compose(_kit, new());
+
+        Assert.Empty(import.Files);
+        Assert.All(import.Changes, change => Assert.Equal(ModelChangeState.Same, change.State));
+        Assert.Equal(GetTriangles(Read(_library, Model)), GetTriangles(_workshop.Show(_kit, new()).Model));
+    }
+
+    [Fact]
+    public void Empty_place_removes_only_its_triangles_and_keeps_the_rest_byte_for_byte()
+    {
+        var import = _workshop.Compose(_kit, new KitLook().Choose(FindSlot("Głowa"), KitLook.None));
+
+        Assert.True(import.CanSave);
+        var (before, after) = (Read(_library, Model), Read(import.Library, Model));
+        Assert.Equal(before.Parts[0].Mesh.Indices.Length / 3 - _kit.Cut.Count(slot => slot == 0), after.Parts[0].Mesh.Indices.Length / 3);
+        Assert.Subset(before.Parts[0].Mesh.Vertices.ToHashSet(), after.Parts[0].Mesh.Vertices.ToHashSet());
+        Assert.Equal(before.Parts[1].Mesh.Vertices, after.Parts[1].Mesh.Vertices);
+    }
+
+    [Fact]
+    public void Removed_mesh_leaves_no_triangles()
+    {
+        var import = _workshop.Compose(_kit, new KitLook().Choose(FindSlot("Broń"), KitLook.None));
+
+        Assert.True(import.CanSave);
+        Assert.Equal("BodyShape", Assert.Single(Read(import.Library, Model).Parts).MeshName);
+    }
+
+    [Fact]
+    public void Part_exported_for_the_editor_comes_back_as_its_own_place()
+    {
+        foreach (var slot in _kit.Slots)
+        {
+            _workshop.Export(_kit, slot.Id, File);
+            var check = _workshop.Check(_kit, File, slot.Id, isPulled: false);
+
+            Assert.Equal(slot.Id, _workshop.GuessSlot(_kit, File));
+            Assert.Equal((0, true, slot.IsWhole), (check.OpenPoints, check.CanAdd, check.EdgePoints == 0));
+            Assert.Equal(_kit.Cut.Count(value => _kit.Slots[value] == slot), check.Triangles);
+            Assert.Empty(check.Notes);
+        }
+    }
+
+    [Fact]
+    public void Part_moved_only_by_the_weapon_bone_replaces_the_weapon()
+    {
+        _workshop.Export(_kit, FindSlot("Broń"), File);
+        var scene = GltfReader.Read(System.IO.File.ReadAllBytes(File));
+        System.IO.File.WriteAllBytes(File, GltfWriter.Write(scene with { Nodes = [.. scene.Nodes.Select(node => node.Name == "Bron" ? node with { Name = "Kosa" } : node)] }));
+
+        Assert.Equal(FindSlot("Broń"), _workshop.GuessSlot(_kit, File));
+    }
+
+    [Fact]
+    public void New_head_closes_on_the_cut_and_goes_to_the_game()
+    {
+        Save(CreateColumn(0, [(HeadStart, 1), (4, 2), (6, 1)], z => z > 3.5f ? [new(3, 1)] : [new(2, 1)]));
+        AddPart("Głowa", isPulled: false, out var check);
+
+        Assert.Equal((4, 0), (check.EdgePoints, check.OpenPoints));
+        var import = _workshop.Compose(_kit, _kit.Look);
+        var after = Read(import.Library, Model);
+
+        Assert.True(import.CanSave);
+        Assert.Equal(["BodyShape", "SwordShape", "Czesc"], after.Parts.Select(part => part.MeshName));
+        Assert.Equal(6, after.Max.Z);
+        Assert.Equal(GetTriangles(_workshop.Show(_kit, _kit.Look).Model), GetTriangles(after));
+        // Materiał z pliku z gry nie dostał kopii: część wskazuje ten sam obraz.
+        Assert.DoesNotContain(import.Files.Keys, path => path.EndsWith(".dds", StringComparison.Ordinal));
+        Assert.Equal(after.Parts[0].Material.Texture!.Levels[0].Pixels, after.Parts[2].Material.Texture!.Levels[0].Pixels);
+        // Na linii cięcia obie części mają te same punkty i wagi, więc nie rozejdą się w ruchu.
+        var (head, rest) = (GetEdge(after.Parts[2].Mesh), GetEdge(after.Parts[0].Mesh));
+        Assert.Equal(4, head.Count);
+        Assert.Equal(rest, head);
+    }
+
+    [Theory]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(7)]
+    public void Pulled_edge_has_no_gap_even_with_another_number_of_points(int sides)
+    {
+        Save(CreateColumn(0, [(HeadStart + 0.1f, 1.02f), (4, 1), (5, 0.5f)], _ => [new(3, 1)], sides));
+
+        Assert.InRange(_workshop.Check(_kit, File, FindSlot("Głowa"), isPulled: false).OpenPoints, 1, 4);
+        AddPart("Głowa", isPulled: true, out var check);
+
+        Assert.Equal(0, check.OpenPoints);
+        var after = Read(_workshop.Compose(_kit, _kit.Look).Library, Model);
+        Assert.Equal(GetEdge(after.Parts[0].Mesh), GetEdge(after.Parts[2].Mesh));
+        Assert.All(FindRim(after.Parts[2].Mesh), place => Assert.Equal(HeadStart, place.Z));
+    }
+
+    [Fact]
+    public void Addition_lies_on_top_and_takes_its_own_texture()
+    {
+        // Strażnik ma dwa materiały z gry, więc słoma jest trzecim materiałem.
+        Save(CreateBox("Hat", 2, new(0, 0, 5.5f), new(3, 3, 0.2f), _ => []), scene => scene with
+        {
+            Materials = [.. scene.Materials, new("Straw", Vector4.One, scene.Images.Count)], Images = [.. scene.Images, new("Straw", PngFile.Write(Paint(32, 32, 120, 90, 30)))],
+        });
+        Assert.Null(_workshop.GuessSlot(_kit, File));
+        AddPart(null, isPulled: false, out var check);
+
+        Assert.Equal((12, 0, "Head"), (check.Triangles, check.EdgePoints, Assert.Single(check.Bones)));
+        Assert.Contains("porusza się w całości z „Head”", Assert.Single(check.Notes).Text, StringComparison.Ordinal);
+        var (before, after) = (Read(_library, Model), Read(_workshop.Compose(_kit, _kit.Look).Library, Model));
+        Assert.Equal(before.Parts.Count + 1, after.Parts.Count);
+        Assert.Equal(before.Parts[0].Mesh.Vertices, after.Parts[0].Mesh.Vertices);
+        Assert.Equal(32, after.Parts[2].Material.Texture!.Levels[0].Width);
+    }
+
+    [Fact]
+    public void Look_is_saved_in_the_mod_and_can_be_taken_back()
+    {
+        AddHat();
+        var import = _workshop.Compose(_kit, _kit.Look);
+        _game.Exchange.Save(import, _game.Mod, ImportTarget.Everywhere);
+
+        var (library, content) = _game.Open(Unit);
+        Assert.Equal(3, content.Parts.Count);
+        // Nowy warsztat nadal zaczyna od oryginału z gry, a nie od tego, co jest w modzie.
+        var workshop = _designer.Open(library, _kit, _store.GetFolder(_kit));
+        Assert.True(workshop.Compose(_kit, _kit.Look).IsInGame);
+        Assert.Empty(workshop.Compose(_kit, new()).Files);
+
+        // Drugi wygląd zastępuje pierwszy, zamiast się do niego dokładać.
+        _game.Exchange.Save(workshop.Compose(_kit, new KitLook().Choose(FindSlot("Broń"), KitLook.None)), _game.Mod, ImportTarget.Everywhere);
+        (library, content) = _game.Open(Unit);
+        Assert.Single(content.Parts);
+
+        _game.Exchange.Restore(library, library.GetFile(Model)!);
+        Assert.Equal(2, _game.Open(Unit).Content.Parts.Count);
+    }
+
+    [Fact]
+    public void Brush_moves_triangles_but_never_a_separate_mesh()
+    {
+        var (head, torso, sword) = (0, 1, _kit.Slots.Count - 1);
+        var one = _workshop.Paint(_kit, Array.IndexOf(_kit.Cut, (byte)head), 0, torso);
+        Assert.Equal(1, _kit.Cut.Zip(one).Count(pair => pair.First != pair.Second));
+
+        var all = _workshop.Paint(_kit, Array.IndexOf(_kit.Cut, (byte)head), 100, torso);
+        Assert.Equal([torso, sword], all.Distinct().Select(slot => (int)slot).Order());
+        Assert.Equal(_kit.Cut, _workshop.Paint(_kit, Array.IndexOf(_kit.Cut, (byte)sword), 1, torso));
+    }
+
+    [Fact]
+    public void Spread_parts_do_not_change_the_result()
+    {
+        var (still, spread) = (_workshop.Show(_kit, new()), _workshop.Show(_kit, new(), 1));
+
+        Assert.Equal(still.Triangles, spread.Triangles);
+        Assert.True(spread.Model.Max.Z > still.Model.Max.Z);
+        Assert.Equal(_kit.Slots.Count, spread.Pieces.Select(piece => piece.Slot).Distinct().Count());
+    }
+
+    [Fact]
+    public void Kit_for_another_mesh_is_refused()
+    {
+        var error = Assert.Throws<InvalidDataException>(() => _workshop.Show(_kit with { Shape = "inny" }, new()));
+        Assert.Contains("inny niż ten, dla którego powstał zestaw", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void File_with_only_the_pattern_has_no_part()
+    {
+        _workshop.Export(_kit, null, File);
+        Assert.Contains("nie ma nowej części", Assert.Throws<InvalidDataException>(() => _workshop.Check(_kit, File, null, false)).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Kit_comes_back_from_the_disk()
+    {
+        AddHat();
+        _kit = _kit.WithVariant("Żniwiarz");
+        _store.Save(_kit);
+
+        var loaded = Assert.Single(_store.Load(out var problems));
+        Assert.Empty(problems);
+        Assert.Equal((_kit.Name, _kit.Shape, _kit.Folder), (loaded.Name, loaded.Shape, loaded.Folder));
+        Assert.Equal(_kit.Cut, loaded.Cut);
+        Assert.True(loaded.Look.IsSame(_kit.Look));
+        Assert.True(Assert.Single(loaded.Variants).Look.IsSame(_kit.Look));
+        Assert.Equal(_workshop.Show(_kit, _kit.Look).Triangles, _workshop.Show(loaded, loaded.Look).Triangles);
+        Assert.False(loaded.IsCutLocked);
+        Assert.Equal(2, loaded.Combinations);
+        Assert.True(loaded.WithoutPart(loaded.Parts[0].Id).Look.IsOriginal);
+    }
+
+    private string FindSlot(string name) => _kit.Slots.Single(slot => slot.Name == name).Id;
+
+    private void AddHat()
+    {
+        Save(CreateBox("Hat", 0, new(0, 0, 5.5f), new(3, 3, 0.2f), _ => [new(3, 1)]));
+        AddPart(null, isPulled: false, out _);
+    }
+
+    private void AddPart(string? slot, bool isPulled, out PartCheck check)
+    {
+        check = _workshop.Check(_kit, File, slot is null ? null : FindSlot(slot), isPulled);
+        Assert.True(check.CanAdd);
+        var part = new KitPart("p1", "Czesc", check.Slot, "p1.glb", check.Triangles);
+        _store.WriteFile(_kit, part.File, check.Content);
+        _kit = _kit with { Parts = [part] };
+        _kit = _kit with { Look = part.IsAddition ? new KitLook().Toggle(part.Id) : new KitLook().Choose(part.Slot!, part.Id) };
+    }
+
+    /// <summary>Robi to, co użytkownik w edytorze: do pliku z wzorem dodaje swoją część.</summary>
+    private void Save(ImportedPart part, Func<GltfScene, GltfScene>? edit = null)
+    {
+        _workshop.Export(_kit, null, File);
+        var scene = GltfReader.Read(System.IO.File.ReadAllBytes(File));
+        var changed = scene with
+        {
+            Nodes = [.. scene.Nodes, new(part.Node, 0, GltfTransform.Identity, scene.Meshes.Count, part.Vertices.Any(vertex => vertex.Skin.Length > 0) ? 0 : -1)],
+            Meshes = [.. scene.Meshes, new(part.Node, [PartReader.ToPrimitive(part, part.Material)])],
+        };
+        System.IO.File.WriteAllBytes(File, GltfWriter.Write(edit?.Invoke(changed) ?? changed));
+    }
+
+    /// <summary>Bryła z obręczy jedna nad drugą, u góry zamknięta. Wierzchołki obręczy są wspólne dla obu pięter.</summary>
+    private static ImportedPart CreateColumn(int material, (float Z, float Radius)[] rings, Func<float, GltfInfluence[]> getSkin, int sides = 4)
+    {
+        var (vertices, indices) = (new List<ImportedVertex>(), new List<int>());
+        foreach (var (z, radius) in rings)
+            for (var side = 0; side < sides; side++)
+            {
+                var (y, x) = MathF.SinCos(side * MathF.Tau / sides);
+                vertices.Add(new(new(x * radius, y * radius, z), new(x, y, 0), new((float)side / sides, z / 8), Vector2.Zero, getSkin(z)));
+            }
+        for (var ring = 0; ring + 1 < rings.Length; ring++)
+            for (var side = 0; side < sides; side++)
+            {
+                var (a, b) = (ring * sides + side, ring * sides + (side + 1) % sides);
+                indices.AddRange([a, b, b + sides, a, b + sides, a + sides]);
+            }
+        for (var side = 1; side + 1 < sides; side++)
+            indices.AddRange([(rings.Length - 1) * sides, (rings.Length - 1) * sides + side, (rings.Length - 1) * sides + side + 1]);
+        return new("BodyShape", "BodyShape", material, [.. vertices], [.. indices], true, false);
+    }
+
+    private static List<string> GetTriangles(ModelContent model) => [.. model.Parts.SelectMany(part => part.Mesh.Indices.Chunk(3).Select(triangle =>
+        string.Join(' ', triangle.Select(index => $"{part.Mesh.Vertices[index]} {part.Mesh.Skin[index]}").Order(StringComparer.Ordinal)))).Order(StringComparer.Ordinal)];
+
+    private static HashSet<(Vector3, SkinWeights)> GetEdge(MeshPart mesh)
+    {
+        var rim = FindRim(mesh);
+        return [.. mesh.Vertices.Zip(mesh.Skin).Where(vertex => vertex.First.Position.Z == HeadStart && rim.Contains(vertex.First.Position)).Select(vertex => (vertex.First.Position, vertex.Second))];
+    }
+
+    /// <summary>Miejsca na krawędziach, które mają trójkąt tylko z jednej strony.</summary>
+    private static HashSet<Vector3> FindRim(MeshPart mesh)
+    {
+        var edges = new Dictionary<(Vector3, Vector3), int>();
+        foreach (var triangle in mesh.Indices.Chunk(3))
+            for (var i = 0; i < 3; i++)
+            {
+                var (a, b) = (mesh.Vertices[triangle[i]].Position, mesh.Vertices[triangle[(i + 1) % 3]].Position);
+                var key = edges.ContainsKey((b, a)) ? (b, a) : (a, b);
+                edges[key] = edges.GetValueOrDefault(key) + 1;
+            }
+        return [.. edges.Where(edge => edge.Value == 1).SelectMany(edge => new[] { edge.Key.Item1, edge.Key.Item2 })];
+    }
+}

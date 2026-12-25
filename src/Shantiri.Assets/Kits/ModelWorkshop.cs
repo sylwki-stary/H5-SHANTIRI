@@ -1,0 +1,355 @@
+using System.Numerics;
+using Shantiri.Assets.Exchange;
+using Shantiri.Assets.Files;
+using Shantiri.Core;
+
+namespace Shantiri.Assets.Kits;
+
+/// <summary>
+/// Składa model z części. Punktem wyjścia jest zawsze oryginał z gry: złożony wygląd to scena, w której zamiast wymienionych trójkątów są siatki
+/// użytkownika. Do plików gry zamienia ją ten sam importer co modele z Blendera, więc nietknięte trójkąty zachowują bajty z gry.
+/// </summary>
+internal sealed class ModelWorkshop : IModelWorkshop
+{
+    // Rozsunięte części mają być osobno, ale nadal w obrazie.
+    private const float SpreadDistance = 0.22f;
+    private const float BrushSize = 0.1f;
+
+    private readonly ResourceLibrary _game, _clean;
+    private readonly IReadOnlyDictionary<string, byte[]> _original;
+    private readonly ExchangeSource _source;
+    private readonly KitMesh _mesh;
+    private readonly string _folder;
+    private readonly IAnimator _animator;
+    private readonly Func<byte[], TextureImage>? _decode;
+    private readonly float _size;
+    private readonly Lazy<GltfScene> _scene;
+    private readonly Lock _lock = new();
+    private readonly Dictionary<(ModelMaterial, Vector3), ModelMaterial> _tints = [];
+    private readonly Dictionary<string, (DateTime Time, ReadyPart Part)> _ready = [];
+
+    public ModelWorkshop(ResourceLibrary game, string model, string folder, IAnimator animator, Func<byte[], TextureImage>? decode)
+    {
+        (_game, _folder, _animator, _decode) = (game, folder, animator, decode);
+        _clean = ModelExchange.FindOriginal(game);
+        Model = game.GetFile(model) ?? throw new InvalidDataException($"Gra nie ma już modelu {model}, dla którego powstał ten zestaw.");
+        // Ruchu części nie zmieniają, więc klipy zostają z gry bez czytania.
+        _source = ModelExchange.ReadGame(_clean, _clean.GetFile(model) ?? Model, out _original, _ => false);
+        _mesh = new(_source.Parts);
+        _size = Math.Max(1e-3f, Vector3.Distance(_source.Content.Min, _source.Content.Max));
+        _scene = new(() => new ModelExporter(_source, animator).Export().Scene);
+    }
+
+    public ResourceFile Model { get; }
+    public string Shape => _mesh.Shape;
+
+    public KitView Show(ModelKit kit, KitLook look, float spread = 0) => Build(kit, look, spread, null);
+
+    public KitView ShowCut(ModelKit kit, IReadOnlyList<Vector3> colors, float spread = 0)
+    {
+        var view = Build(kit, new(), spread, null);
+        var numbers = kit.Slots.Index().ToDictionary(slot => slot.Item.Id, slot => slot.Index);
+        return view with { Model = view.Model with { Parts = [.. view.Model.Parts.Zip(view.Pieces, (part, piece) => part with { Material = Tint(part.Material, colors[numbers[piece.Slot!] % colors.Count]) })] } };
+    }
+
+    /// <summary>Kolor miejsca z jasnością tekstury, żeby było widać, gdzie kończy się twarz, a zaczyna kaptur.</summary>
+    private ModelMaterial Tint(ModelMaterial material, Vector3 color)
+    {
+        lock (_lock)
+        {
+            if (_tints.TryGetValue((material, color), out var known))
+                return known;
+            var image = material.Texture?.Levels[0] ?? new(16, 16, [.. Enumerable.Repeat<byte>(128, 16 * 16 * 4)]);
+            var pixels = new byte[image.Pixels.Length];
+            for (var i = 0; i < pixels.Length; i += 4)
+            {
+                var light = 0.45f + (image.Pixels[i] + image.Pixels[i + 1] + image.Pixels[i + 2]) / (3 * 255f);
+                (pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]) = (Scale(color.Z * light), Scale(color.Y * light), Scale(color.X * light), 255);
+            }
+            return _tints[(material, color)] = new() { Texture = (material.Texture ?? new([image], true, true)) with { Levels = [new(image.Width, image.Height, pixels)] }, IsTwoSided = material.IsTwoSided, IsDynamic = material.IsDynamic };
+        }
+
+        static byte Scale(float value) => (byte)Math.Clamp(value * 255, 0, 255);
+    }
+
+    public KitView ShowPart(ModelKit kit, string? slot, string? part)
+    {
+        CheckShape(kit);
+        var view = Finish(part is not null ? CreateOwn(slot, part, Load(kit, part), Vector3.Zero) : CreateOriginal(kit, FindSlot(kit, slot), Vector3.Zero));
+        return view with { Bones = NameBones(view.Model.Parts.SelectMany(shown => shown.Mesh.Skin).SelectMany(ModelExporter.ReadInfluences)) };
+    }
+
+    private string[] NameBones(IEnumerable<GltfInfluence> influences) => _source.Skeleton is not { } skeleton ? []
+        : [.. influences.GroupBy(influence => influence.Joint, influence => influence.Weight).OrderByDescending(bone => bone.Sum()).Select(bone => skeleton.Bones[bone.Key].Name)];
+
+    public byte[] Paint(ModelKit kit, int triangle, float brush, int slot)
+    {
+        CheckShape(kit);
+        if (kit.Slots[kit.Cut[triangle]].IsWhole || kit.Slots[slot].IsWhole)
+            return kit.Cut;
+        var (center, radius) = (_mesh.GetCenter(triangle), brush * BrushSize * _size);
+        var cut = (byte[])kit.Cut.Clone();
+        // Tylko po powierzchni, żeby pędzel na brzuchu nie malował pleców.
+        var waiting = new Queue<int>([triangle]);
+        var seen = new HashSet<int> { triangle };
+        while (waiting.TryDequeue(out var next))
+        {
+            cut[next] = (byte)slot;
+            foreach (var other in _mesh.Neighbors[next])
+                if (Vector3.Distance(_mesh.GetCenter(other), center) <= radius && !kit.Slots[kit.Cut[other]].IsWhole && seen.Add(other))
+                    waiting.Enqueue(other);
+        }
+        return cut;
+    }
+
+    public void Export(ModelKit kit, string? slot, string path)
+    {
+        CheckShape(kit);
+        // W edytorze przydają się też animacje, bo na nich widać, czy część dobrze się zgina.
+        var source = ModelExchange.ReadGame(_clean, _source.File, out _);
+        var scene = new ModelExporter(source, _animator).Export().Scene;
+        var (nodes, meshes, names) = (scene.Nodes.Where(node => node.Mesh < 0).ToList(), new List<GltfMesh>(), new UniqueNames());
+        foreach (var (number, item) in kit.Slots.Index())
+            foreach (var group in _source.Parts.Index().GroupBy(part => part.Item.Mesh))
+            {
+                GltfPrimitive[] parts = [.. group.Select(part => Pick(ModelExporter.CreatePart(part.Item), FindTriangles(kit, number, part.Index))).Where(part => part.Indices.Length > 0)];
+                if (parts.Length == 0)
+                    continue;
+                var name = names.Add((item.Id == slot ? "" : PartReader.Pattern) + ModelEdits.Clean(item.Name));
+                nodes.Add(new(name, 0, GltfTransform.Identity, meshes.Count, scene.Skins.Count > 0 && parts.Any(part => part.Skin.Length > 0) ? 0 : -1));
+                meshes.Add(new(name, parts));
+            }
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+        File.WriteAllBytes(path, GltfWriter.Write(scene with { Nodes = nodes, Meshes = meshes }));
+    }
+
+    public string? GuessSlot(ModelKit kit, string path)
+    {
+        CheckShape(kit);
+        var meshes = PartReader.ReadMeshes(_source, ReadScene(path), out _);
+        if (kit.Slots.FirstOrDefault(slot => meshes.Any(mesh => MaterialImporter.IsNameOf(mesh.Node, ModelEdits.Clean(slot.Name)))) is { } named)
+            return named.Id;
+        if (FindWhole(kit, [.. meshes.SelectMany(mesh => mesh.Vertices).SelectMany(vertex => vertex.Skin).Select(influence => influence.Joint)]) is { } whole)
+            return whole.Id;
+        const float enough = 0.5f;
+        return kit.Slots.Index().Select(slot => (slot.Item.Id, Edge: CreateEdge(kit, slot.Index))).Where(slot => slot.Edge.Count > 0)
+            .Select(slot => (slot.Id, Share: (float)slot.Edge.CountMatches(meshes) / slot.Edge.Count)).Where(slot => slot.Share >= enough).OrderByDescending(slot => slot.Share).FirstOrDefault().Id;
+    }
+
+    // Osobna siatka, na przykład broń, ma zwykle własną kość. Część, którą poruszają tylko takie kości, zastępuje tę siatkę.
+    private KitSlot? FindWhole(ModelKit kit, HashSet<int> bones)
+    {
+        var owners = Enumerable.Range(0, _mesh.Count).GroupBy(triangle => kit.Cut[triangle])
+            .Select(slot => (Slot: kit.Slots[slot.Key], Bones: slot.SelectMany(triangle => FindBones(triangle)).ToHashSet())).ToArray();
+        return bones.Count == 0 ? null : owners.FirstOrDefault(owner => owner.Slot.IsWhole && bones.IsSubsetOf(owner.Bones)
+            && !owners.Any(other => other.Slot != owner.Slot && other.Bones.Overlaps(bones))).Slot;
+    }
+
+    private IEnumerable<int> FindBones(int triangle)
+    {
+        var content = _source.Parts[_mesh.PartOf[triangle]].Content;
+        return content.Skin.Length == 0 ? [] : Enumerable.Range(0, 3).Select(corner => content.Indices[_mesh.GetLocal(triangle) * 3 + corner])
+            .SelectMany(vertex => ModelExporter.ReadInfluences(content.Skin[vertex])).Select(influence => influence.Joint);
+    }
+
+    public PartCheck Check(ModelKit kit, string path, string? slot, bool isPulled)
+    {
+        CheckShape(kit);
+        var scene = ReadScene(path);
+        var edge = slot is null ? null : CreateEdge(kit, FindSlot(kit, slot));
+        var reader = new PartReader(_source, _decode);
+        var part = reader.Read(scene, Path.GetFileNameWithoutExtension(path), edge, isPulled, out var open);
+        const string id = "nowa";
+        var look = slot is null ? new KitLook { Additions = [id] } : new KitLook().Choose(slot, id);
+        var bones = NameBones(part.Meshes.SelectMany(mesh => mesh.Vertices).SelectMany(vertex => vertex.Skin));
+        return new(Build(kit, look, 0, part), slot, part.Meshes.Sum(mesh => mesh.Indices.Length / 3), bones, reader.Textures, edge?.Count ?? 0, open, reader.Notes)
+        {
+            Content = PartReader.Write(part, _scene.Value, Path.GetFileNameWithoutExtension(path)),
+        };
+    }
+
+    public ModelImport Compose(ModelKit kit, KitLook look)
+    {
+        CheckShape(kit);
+        var scene = _scene.Value;
+        var (nodes, meshes) = (scene.Nodes.Where(node => node.Mesh < 0).ToList(), new List<GltfMesh>());
+        var (materials, images) = (scene.Materials.ToList(), scene.Images.ToList());
+        var kept = FindKept(kit, look);
+        foreach (var node in scene.Nodes.Where(node => node.Mesh >= 0))
+        {
+            // Siatki sceny są w kolejności części modelu, bo tak układa je eksport.
+            var name = scene.Meshes[node.Mesh].Name;
+            GltfPrimitive[] parts = [.. _source.Parts.Index().Where(part => part.Item.Name == name)
+                .Select(part => Pick(ModelExporter.CreatePart(part.Item), Enumerable.Range(0, part.Item.Content.Indices.Length / 3).Where(triangle => kept[kit.Cut[_mesh.GetGlobal(part.Index, triangle)]])))
+                .Where(part => part.Indices.Length > 0)];
+            if (parts.Length == 0)
+                continue;
+            nodes.Add(node with { Mesh = meshes.Count });
+            meshes.Add(new(name, parts));
+        }
+        var names = new UniqueNames();
+        foreach (var part in _source.Parts)
+            names.Add(part.Name);
+        foreach (var (_, id) in FindOwn(kit, look))
+        {
+            var (part, name) = (Load(kit, id), kit.FindPart(id)!.Name);
+            int[] numbers = [.. part.Materials.Select(AddMaterial)];
+            foreach (var (index, mesh) in part.Meshes.Index())
+            {
+                nodes.Add(new(names.Add(PartReader.NameMesh(name, index)), 0, GltfTransform.Identity, meshes.Count, scene.Skins.Count > 0 ? 0 : -1));
+                meshes.Add(new(nodes[^1].Name, [PartReader.ToPrimitive(mesh, numbers[mesh.Material])]));
+            }
+
+            int AddMaterial(GltfMaterial material)
+            {
+                if (material.Image < 0 && materials.FindIndex(known => known.Name == material.Name) is >= 0 and var known)
+                    return known;
+                materials.Add(material with { Image = material.Image < 0 ? -1 : images.Count });
+                if (material.Image >= 0)
+                    images.Add(part.Images[material.Image]);
+                return materials.Count - 1;
+            }
+        }
+        if (meshes.Count == 0)
+            throw new InvalidDataException("Model nie ma żadnej części, a gra pustego nie wczyta.");
+        // Siatka, z której nic nie zostało, znika z modelu. Animacje zostają z gry.
+        var answers = _source.Parts.ToDictionary(part => $"part:{part.Name}/{_source.Materials[part.Material].Name}", _ => 0);
+        var importer = new ModelImporter(_source, scene with { Nodes = nodes, Meshes = meshes, Materials = materials, Images = images, Animations = [] }, _animator, _decode, answers, isExact: true);
+        return ModelExchange.CreateImport(_game, _clean, Model, _original, importer);
+    }
+
+    private void CheckShape(ModelKit kit)
+    {
+        if (kit.Shape != Shape || kit.Cut.Length != _mesh.Count)
+            throw new InvalidDataException("Model w grze jest inny niż ten, dla którego powstał zestaw. Zmienił go mod albo inna wersja gry. Wyłącz ten mod albo utwórz nowy zestaw.");
+    }
+
+    private static int FindSlot(ModelKit kit, string? id) => kit.Slots.Index().FirstOrDefault(slot => slot.Item.Id == id, (Index: -1, Item: null!)).Index is >= 0 and var number ? number
+        : throw new InvalidDataException("Tego miejsca nie ma już w zestawie.");
+
+    private CutEdge CreateEdge(ModelKit kit, int slot) => new(_source, _mesh, kit.Cut, slot, _size);
+
+    private static bool[] FindKept(ModelKit kit, KitLook look) => [.. kit.Slots.Select(slot => !look.Choices.TryGetValue(slot.Id, out var choice) || choice.Length > 0 && kit.FindPart(choice) is null)];
+
+    /// <summary>Własne części wyglądu. Tych, których nie ma już w zestawie, nie bierze.</summary>
+    private static IEnumerable<(string? Slot, string Part)> FindOwn(ModelKit kit, KitLook look) =>
+        kit.Slots.Where(slot => look.Choices.ContainsKey(slot.Id) && kit.FindPart(look.Choices[slot.Id]) is not null).Select(slot => ((string?)slot.Id, look.Choices[slot.Id]))
+            .Concat(look.Additions.Where(id => kit.FindPart(id) is not null).Select(id => ((string?)null, id)));
+
+    /// <param name="tried">Część, której nie ma jeszcze w zestawie, albo null.</param>
+    private KitView Build(ModelKit kit, KitLook look, float spread, ReadyPart? tried)
+    {
+        CheckShape(kit);
+        var kept = FindKept(kit, look);
+        if (tried is not null)
+            foreach (var slot in look.Choices.Keys)
+                kept[FindSlot(kit, slot)] = false;
+        var moves = kit.Slots.Select((_, number) => spread == 0 ? Vector3.Zero : FindMove(kit, number) * spread).ToArray();
+        var pieces = new List<(ModelPart, KitPiece)>();
+        for (var slot = 0; slot < kit.Slots.Count; slot++)
+            if (kept[slot])
+                pieces.AddRange(CreateOriginal(kit, slot, moves[slot]));
+        if (tried is not null)
+            pieces.AddRange(CreateOwn(look.Choices.Keys.FirstOrDefault(), "", tried, Vector3.Zero));
+        else
+            foreach (var (slot, id) in FindOwn(kit, look))
+            {
+                var part = Load(kit, id);
+                pieces.AddRange(CreateOwn(slot, id, part, slot is not null ? moves[FindSlot(kit, slot)] : spread == 0 ? Vector3.Zero
+                    : FindMove(part.Meshes.SelectMany(mesh => mesh.Vertices).Select(vertex => vertex.Position)) * spread * 2));
+            }
+        return Finish(pieces);
+    }
+
+    private Vector3 FindMove(ModelKit kit, int slot) => FindMove(Enumerable.Range(0, _mesh.Count).Where(triangle => kit.Cut[triangle] == slot).Select(_mesh.GetCenter));
+
+    /// <summary>Dokąd odsuwa się część: od środka modelu na zewnątrz.</summary>
+    private Vector3 FindMove(IEnumerable<Vector3> places)
+    {
+        var (sum, count) = places.Aggregate((Sum: Vector3.Zero, Count: 0), (total, place) => (total.Sum + place, total.Count + 1));
+        var away = count == 0 ? Vector3.Zero : sum / count - (_source.Content.Min + _source.Content.Max) / 2;
+        return away * SpreadDistance * _size / Math.Max(away.Length(), 0.15f * _size);
+    }
+
+    private KitView Finish(IEnumerable<(ModelPart Part, KitPiece Piece)> pieces)
+    {
+        (ModelPart Part, KitPiece Piece)[] all = [.. pieces];
+        var (min, max) = (new Vector3(float.MaxValue), new Vector3(float.MinValue));
+        foreach (var vertex in all.SelectMany(piece => piece.Part.Mesh.Vertices))
+            (min, max) = (Vector3.Min(min, vertex.Position), Vector3.Max(max, vertex.Position));
+        if (all.Length == 0)
+            (min, max) = (_source.Content.Min, _source.Content.Max);
+        return new(new(Model.Name, [.. all.Select(piece => piece.Part)], min, max, []) { Skeleton = _source.Skeleton }, [.. all.Select(piece => piece.Piece)]);
+    }
+
+    private int[] FindTriangles(ModelKit kit, int slot, int part) =>
+        [.. Enumerable.Range(0, _source.Parts[part].Content.Indices.Length / 3).Where(triangle => kit.Cut[_mesh.GetGlobal(part, triangle)] == slot)];
+
+    private IEnumerable<(ModelPart, KitPiece)> CreateOriginal(ModelKit kit, int slot, Vector3 move)
+    {
+        foreach (var (index, part) in _source.Parts.Index())
+        {
+            var triangles = FindTriangles(kit, slot, index);
+            if (triangles.Length == 0)
+                continue;
+            int[] corners = [.. triangles.SelectMany(triangle => Enumerable.Range(triangle * 3, 3)).Select(corner => (int)part.Content.Indices[corner])];
+            var used = Compact(corners, out var indices);
+            var mesh = new MeshPart([.. used.Select(vertex => part.Content.Vertices[vertex]).Select(vertex => vertex with { Position = vertex.Position + move })],
+                [.. indices.Select(vertex => (ushort)vertex)], part.Content.Skin.Length == 0 ? [] : [.. used.Select(vertex => part.Content.Skin[vertex])]);
+            yield return (new(mesh, _source.Materials[part.Material].Look) { MeshName = part.Name }, new(kit.Slots[slot].Id, null, [.. triangles.Select(triangle => _mesh.GetGlobal(index, triangle))]));
+        }
+    }
+
+    private IEnumerable<(ModelPart, KitPiece)> CreateOwn(string? slot, string id, ReadyPart part, Vector3 move)
+    {
+        foreach (var (index, mesh) in part.Meshes.Index())
+        {
+            var built = PartBuilder.Build(mesh, [], [.. Enumerable.Repeat(-1, mesh.Indices.Length)], _source.Skeleton is not null, out _);
+            yield return (new(built.ToMeshPart(move), part.Looks[index]) { MeshName = PartReader.NameMesh(id, index) }, new(slot, id, []));
+        }
+    }
+
+    private ReadyPart Load(ModelKit kit, string id)
+    {
+        var part = kit.FindPart(id) ?? throw new InvalidDataException("Tej części nie ma już w zestawie.");
+        var path = Path.Combine(_folder, part.File);
+        lock (_lock)
+        {
+            var time = File.GetLastWriteTimeUtc(path);
+            if (_ready.TryGetValue(id, out var known) && known.Time == time)
+                return known.Part;
+            if (!File.Exists(path))
+                throw new InvalidDataException($"W folderze zestawu nie ma pliku części „{part.Name}” ({part.File}).");
+            var ready = new PartReader(_source, _decode).Load(File.ReadAllBytes(path));
+            _ready[id] = (time, ready);
+            return ready;
+        }
+    }
+
+    // Edytor może jeszcze trzymać otwarty plik.
+    private static GltfScene ReadScene(string path)
+    {
+        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        var content = new byte[file.Length];
+        file.ReadExactly(content);
+        return GltfReader.Read(content);
+    }
+
+    /// <summary>Wybrane trójkąty i tylko te wierzchołki, których używają.</summary>
+    private static GltfPrimitive Pick(GltfPrimitive part, IEnumerable<int> triangles)
+    {
+        var used = Compact([.. triangles.SelectMany(triangle => Enumerable.Range(triangle * 3, 3)).Select(corner => part.Indices[corner])], out var indices);
+        return new(Take(part.Positions), Take(part.Normals), Take(part.Texture), Take(part.Texture2), Take(part.Skin), indices, part.Material);
+
+        T[] Take<T>(T[] values) => values.Length == 0 ? [] : [.. used.Select(vertex => values[vertex])];
+    }
+
+    /// <summary>Używane wierzchołki w dotychczasowej kolejności i trójkąty z nowymi numerami.</summary>
+    private static int[] Compact(int[] corners, out int[] indices)
+    {
+        int[] used = [.. corners.Distinct().Order()];
+        var numbers = used.Index().ToDictionary(vertex => vertex.Item, vertex => vertex.Index);
+        indices = [.. corners.Select(corner => numbers[corner])];
+        return used;
+    }
+}

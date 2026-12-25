@@ -21,10 +21,11 @@ internal sealed class PartComparer(MeshPart original, GameVertex[] raw, float si
     /// <summary>Trójkąty, których edytor nie przechowa: z dwoma rogami w jednym miejscu.</summary>
     private int CountFlat() => Enumerable.Range(0, original.Indices.Length / 3).Count(IsFlat);
 
+    /// <param name="isExact">Liczy się każdy trójkąt, także niewidoczny.</param>
     /// <param name="triangles">Ile trójkątów z edytora jest takich samych jak w grze.</param>
     /// <param name="vertices">Dla każdego rogu z edytora wierzchołek z gry, który można przepisać bez zmian, albo -1.</param>
     /// <returns>Prawda, gdy część się nie zmieniła.</returns>
-    public bool Compare(ImportedPart part, out int triangles, out int[] vertices)
+    public bool Compare(ImportedPart part, bool isExact, out int triangles, out int[] vertices)
     {
         int[][] same = [.. part.Vertices.Select(vertex => _places.Find(vertex.Position, _samePlace).Where(index => IsSame(vertex, index, part)).ToArray())];
         // Trójkąt zapisany od najmniejszego numeru, bez zmiany kierunku. Ten sam może być w grze kilka razy.
@@ -55,7 +56,7 @@ internal sealed class PartComparer(MeshPart original, GameVertex[] raw, float si
             return false;
         // Blender pomija trójkąty, których i tak nie widać, oraz powtórzone. Ich brak nie jest zmianą.
         var count = original.Indices.Length / 3;
-        return triangles == count || count - triangles <= CountFlat() + CountRepeated();
+        return triangles == count || !isExact && count - triangles <= CountFlat() + CountRepeated();
     }
 
     private int CountRepeated() => original.Indices.Length / 3 - Enumerable.Range(0, original.Indices.Length / 3)

@@ -6,6 +6,7 @@
   <Geometry x:Key="IconObject">M12,3 l8,4.5 v9 L12,21 l-8,-4.5 v-9 z M4,7.5 l8,4.5 l8,-4.5 M12,12 v9</Geometry>
   <Geometry x:Key="IconDesigner">M3,12 h8 v8 H3 z M13,12 h8 v8 h-8 z M8,4 h8 v8 H8 z</Geometry>
   <Geometry x:Key="IconMapObject">M11,21 V4 M4,6 h13 l3,3 l-3,3 H4 z M7,21 h8</Geometry>
+  <Geometry x:Key="IconModelKit">M9.5,5.5 a2.5,2.5 0 1 0 5,0 a2.5,2.5 0 1 0 -5,0 M9,10 h6 v5 H9 z M6.5,10 v6 M17.5,10 v6 M10,17 v4 M14,17 v4</Geometry>
   <Geometry x:Key="IconSettings">M4,7 h9 M19,7 h1 M4,17 h1 M11,17 h9 M13,7 a3,3 0 1 0 6,0 a3,3 0 1 0 -6,0 M5,17 a3,3 0 1 0 6,0 a3,3 0 1 0 -6,0</Geometry>
 
   <!-- Pasek przeglądarki -->

@@ -39,7 +39,14 @@ public sealed class ModelExchange(IAnimator animator, Func<byte[], TextureImage>
         var clean = FindOriginal(game);
         // Bez zapisków, na przykład dla modelu z internetu, punktem odniesienia jest oryginał z gry, a nie model zapisany wcześniej w modzie.
         var source = IsExportOf(file, path) ? ExchangeNotes.Read(Path.ChangeExtension(path, ExchangeNotes.Extension), out original) : ReadGame(clean, file, out original);
-        var importer = new ModelImporter(source, scene, animator, decode, answers);
+        return CreateImport(game, clean, file, original, new ModelImporter(source, scene, animator, decode, answers));
+    }
+
+    /// <summary>Zmiany z importera jako model, który da się obejrzeć i zapisać.</summary>
+    /// <param name="clean">Spis z <see cref="FindOriginal"/>.</param>
+    /// <param name="original">Pliki modelu, z którymi importer porównywał scenę.</param>
+    internal static ModelImport CreateImport(ResourceLibrary game, ResourceLibrary clean, ResourceFile file, IReadOnlyDictionary<string, byte[]> original, ModelImporter importer)
+    {
         // Mod może już mieć kopie z poprzedniego zapisu, a podgląd ma pokazać to, co jest w pliku teraz.
         var ready = game.WithFiles(original).WithFiles(importer.Files);
         return new(ready.GetFile(file.Path) ?? file, ready, importer.Changes, [.. importer.Notes, .. FindConflicts(game, file, original, importer.Files.Keys)],
@@ -155,7 +162,7 @@ public sealed class ModelExchange(IAnimator animator, Func<byte[], TextureImage>
     }
 
     /// <summary>Spis, w którym nie ma niczego, co zapisały modele z edytora. To samo zostanie w grze po ich wycofaniu.</summary>
-    private static ResourceLibrary FindOriginal(ResourceLibrary game)
+    internal static ResourceLibrary FindOriginal(ResourceLibrary game)
     {
         var mods = FindMods(game).ToArray();
         var changed = new Dictionary<string, Dictionary<string, byte[]?>>(StringComparer.OrdinalIgnoreCase);
@@ -193,7 +200,7 @@ public sealed class ModelExchange(IAnimator animator, Func<byte[], TextureImage>
 
     /// <summary>Model w takim stanie, w jakim jest teraz w grze, i wszystkie pliki, z których się składa.</summary>
     /// <param name="isWanted">Wybiera animacje. Bez tego są wszystkie.</param>
-    private static ExchangeSource ReadGame(ResourceLibrary library, ResourceFile file, out IReadOnlyDictionary<string, byte[]> files, Func<string, bool>? isWanted = null)
+    internal static ExchangeSource ReadGame(ResourceLibrary library, ResourceFile file, out IReadOnlyDictionary<string, byte[]> files, Func<string, bool>? isWanted = null)
     {
         var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var source = OpenGame(library, file, used, isWanted);

@@ -164,6 +164,18 @@ Mniejsze tematy są folderami w module, na przykład `Render/Lighting`, a nie os
 - **Podgląd.** Obiekt rysuje ten sam `ModelViewport`, co wszędzie. Pola mapy dokłada `TileGround` jako drugi model.
 - **Zapis.** `MapObjectWriter` tworzy `MapObjects/Shantiri/<nazwa>/` z plikiem Shared i tekstami, a obok wpis `AdvMapObjectLink` dla edytora map. Obiekt z gry się nie zmienia. Ścieżka powstaje z nazwy projektu przy pierwszym zapisie i potem jest stała, bo mapy znają obiekt po ścieżce. Gdy zmienił się plik gry, program pyta przed zapisem, kogo ma to dotyczyć. Przy „tylko ten obiekt” zmienione pliki gałęzi i te po drodze do nich `ModelMover` przenosi do tego samego folderu, więc inne obiekty dalej używają plików gry. Przy „wszędzie” (`KeepsPaths`) zmienione pliki gry mają w modzie swoje ścieżki z gry, a do folderu obiektu idą tylko nowe. Pliki bez zmian zostają odnośnikami do gry. Zmienione pliki, do których obiekt już nie prowadzi, nie trafiają do moda, a w folderze projektu idą do `_nieuzywane`.
 
+### Projektant modeli
+
+- **Zestaw.** `ModelKit` opisuje jedną jednostkę: miejsca na części, cięcie, własne części, warianty i wygląd na podglądzie. `ModelKitStore` trzyma go w `Data/Kits/<nazwa>` jako `zestaw.json` i pliki `.glb` własnych części. Części z gry w nim nie ma, jest tylko przepis na cięcie: numer miejsca dla każdego trójkąta. Skrót siatki pilnuje, żeby przepis nie trafił na inny model.
+- **Cięcie.** `CutPlanner` dzieli model według nazw kości. Osobna siatka, na przykład broń, jest osobnym miejscem. Granice można poprawić pędzlem na podglądzie, dopóki zestaw nie ma własnej części, która kończy się na linii cięcia.
+- **Źródło.** Zestaw zawsze czyta model z plików gry, z pominięciem modów, więc zapisany wygląd nie zmienia cięcia.
+- **Krawędź.** `CutEdge` zna punkty na linii cięcia, ich normalne i wagi kości. Część, która ma tam te same punkty, zamyka się bez szpary i nie rozchodzi w ruchu. Drobne przesunięcia `PartReader` dociąga, a punkty, które zostały bez pary, zgłasza.
+- **Dodatki.** Część, która leży na modelu, nie ma krawędzi do sprawdzenia. Bez kości rusza się w całości z najbliższą.
+- **Rozpoznanie miejsca.** `GuessSlot` patrzy kolejno na nazwę obiektu, na kość, której używa tylko osobna siatka, i na punkty wspólne z krawędzią.
+- **Dodawanie.** Pliki `.glb` można wskazać albo upuścić na okno od razu w składaniu, także kilka naraz i całe foldery. Program kopiuje je do folderu zestawu, więc oryginał z Blendera nie jest już potrzebny. Pojedynczy plik, przy którym trzeba coś wybrać albo poprawić, otwiera krok „Dodaj część do zestawu”. Tego samego pliku program nie dodaje dwa razy.
+- **Składanie.** `ModelWorkshop.Compose` układa wybrane części w scenę i oddaje ją tej samej ścieżce, co import z `Wymiany modeli`. Dlatego model złożony z samych części z gry nie zmienia żadnego pliku, a wierzchołki części, których nikt nie ruszał, zostają co do bajtu.
+- **Zapis.** Wygląd zastępuje w modzie model jednostki pod jego ścieżką z gry. „Przywróć oryginał” usuwa go z moda.
+
 ### Projektant efektów
 
 Składany obiekt opisuje niezmienny `ObjectDesign`. Każda zmiana tworzy nowy opis, dlatego cofanie to powrót do poprzedniego. Efekty rozkłada na klocki `Assets`, a podgląd dostaje klocki zamiast efektu z gry. Zmiana klocka nie przerywa animacji.

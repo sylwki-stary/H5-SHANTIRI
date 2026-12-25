@@ -1,0 +1,1210 @@
+using System.ComponentModel;
+using System.IO;
+using System.Numerics;
+using Shantiri.Core;
+
+namespace Shantiri.GUI.Views;
+
+internal enum KitPage
+{
+    /// <summary>Składanie wyglądu z gotowych części.</summary>
+    Compose,
+
+    /// <summary>Podział oryginalnego modelu.</summary>
+    Cut,
+
+    /// <summary>Plik dla Blendera.</summary>
+    Export,
+
+    /// <summary>Dodawanie gotowej części do zestawu.</summary>
+    Import,
+}
+
+/// <summary>Projektant modeli: jeden otwarty zestaw części i wygląd, który się z nich składa.</summary>
+internal sealed class ModelKitModel : INotifyPropertyChanged
+{
+    private const int RememberedViews = 6;
+
+    private readonly CoreSession _session;
+    private readonly IReadOnlyList<Vector3> _colors;
+    private readonly PartPictures _pictures;
+    private readonly History<KitLook> _looks = new();
+    private readonly History<(IReadOnlyList<KitSlot> Slots, byte[] Cut)> _cuts = new();
+    private readonly Queue<KitView> _views = []; // Trójkąt wskazany w poprzednim widoku nadal da się rozpoznać.
+    private List<ModelKit> _kits;
+    private ModelKit? _kit;
+    private IModelWorkshop? _workshop;
+    private IResourceLibrary? _library;
+    private IReadOnlyList<ModelAnimation> _animations = [];
+    private KitView? _view;
+    private string? _slot; // Null to dodatki.
+    private string? _tile; // Ostatnio wybrana część miejsca z dodatkami.
+    private byte[]? _strokeStart;
+    private int _opening, _checking, _pictureVersion;
+    private bool _isShowing, _isOutdated, _isFilling, _isSaving, _isAdding;
+    private IReadOnlyList<string> _mods = [];
+    private string? _importPath;
+    private DateTime _importTime;
+    private SlotChoice? _importSlot;
+    private PartCheck? _check;
+
+    /// <param name="colors">Kolory miejsc z motywu.</param>
+    /// <param name="background">Tło miniatur.</param>
+    public ModelKitModel(CoreSession session, IReadOnlyList<Vector3> colors, Vector3 background)
+    {
+        (_session, _colors) = (session, colors);
+        _pictures = new(session.Renderer) { Background = background };
+        Player = new(session);
+        Player.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is null or nameof(AnimationPlayer.Pose))
+                PropertyChanged?.Invoke(this, new(nameof(Pose)));
+        };
+        Lighting.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName != nameof(SceneLighting.Light))
+                return;
+            _pictures.Light = Lighting.Light;
+            _pictures.Clear();
+            ShowRows();
+        };
+        Start.Created += Create;
+        _kits = [.. session.Kits.Load(out var problems)];
+        session.Messages.Report("kits", [.. problems.Select(text => new Message(MessageSeverity.Warning, text, ViewIds.ModelKit))]);
+        session.PropertyChanged += (_, _) =>
+        {
+            PropertyChanged?.Invoke(this, new(nameof(SharpTextures)));
+            if (_library != _session.Library)
+                ReadLibrary();
+        };
+        ReadLibrary();
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public ModelKitStart Start { get; } = new();
+    public AnimationPlayer Player { get; }
+    public SceneLighting Lighting { get; } = new();
+    public IModelRenderer? Renderer => _session.Renderer;
+    public bool SharpTextures => _session.SharpTextures;
+
+    // Zestaw
+
+    public IReadOnlyList<KitRow> Kits { get; private set; } = [];
+
+    public KitRow? SelectedKit
+    {
+        get => _isFilling || IsStart ? null : Kits.FirstOrDefault(row => row.Folder == _kit?.Folder);
+        set
+        {
+            if (value is not null && (value.Folder != _kit?.Folder || IsStart))
+                Open(_kits.First(kit => kit.Folder == value.Folder));
+        }
+    }
+
+    public bool HasKits => _kits.Count > 0;
+
+    /// <summary>Widać wybór jednostki dla nowego zestawu.</summary>
+    public bool IsStart { get; private set; } = true;
+    public bool IsKit => !IsStart;
+    public bool CanCloseStart => IsStart && _kit is not null;
+
+    /// <summary>Model jest wczytany.</summary>
+    public bool IsReady => IsKit && _workshop is not null;
+    public string Problem { get; private set; } = "";
+    public string About => _kit is null ? "" : $"Model: {_kit.Model}. Szkielet i animacje z gry, bez zmian.";
+
+    public KitPage Page
+    {
+        get;
+        set
+        {
+            if (value == field)
+                return;
+            field = value;
+            EndStroke();
+            if (value is KitPage.Cut && _slot is null)
+                _slot = _kit?.Slots.FirstOrDefault()?.Id;
+            Result = "";
+            ShowRows();
+            ShowView();
+            Refresh();
+        }
+    }
+
+    /// <summary>Zakładka z lewej: 0 to składanie, a 1 zestaw.</summary>
+    public int Tab
+    {
+        get => IsCompose ? 0 : 1;
+        set => Page = value == 0 ? KitPage.Compose : IsCompose ? KitPage.Cut : Page;
+    }
+
+    /// <summary>Krok na zakładce zestawu.</summary>
+    public int Step
+    {
+        get => IsCompose ? -1 : (int)Page - 1;
+        set
+        {
+            if (value >= 0 && !IsCompose)
+                Page = (KitPage)(value + 1);
+        }
+    }
+
+    public bool IsCompose => Page == KitPage.Compose;
+    public bool IsCut => Page == KitPage.Cut;
+    public bool IsExport => Page == KitPage.Export;
+    public bool IsImport => Page == KitPage.Import;
+
+    // Podgląd
+
+    /// <summary>Kamera zostaje, dopóki to ten sam zestaw.</summary>
+    public string? Subject => _kit?.Folder;
+    public ModelContent? Model => _view?.Model;
+    public ModelPose? Pose => Player.Pose;
+    public string Title => !IsReady ? "" : Page switch
+    {
+        KitPage.Compose => _kit!.Variants.FirstOrDefault(variant => variant.Look.IsSame(_kit.Look))?.Name is { } name ? $"{_kit.Name}: {name}"
+            : _kit.Look.IsOriginal ? $"{_kit.Name}, jak w grze" : $"{_kit.Name}, nowy wygląd",
+        KitPage.Import when _check is not null => $"{_kit!.Name} z nową częścią",
+        _ => $"{_kit!.Name}, podział na części",
+    };
+
+    /// <summary>Od 0 do 1.</summary>
+    public float Spread
+    {
+        get;
+        set
+        {
+            field = value;
+            ShowView();
+        }
+    }
+
+    public bool IsPainting => IsReady && IsCut && Slot is { IsWhole: false } && !_kit!.IsCutLocked;
+    public string MouseHint => IsPainting ? "Lewy przycisk maluje, prawy obraca, środkowy przesuwa, kółko zbliża." : "Kliknij część na modelu, żeby ją wybrać.";
+
+    // Miejsca i części
+
+    public IReadOnlyList<SlotRow> Slots { get; private set; } = [];
+
+    public SlotRow? SelectedSlot
+    {
+        get => _isFilling ? null : Slots.FirstOrDefault(row => row.Id == _slot);
+        set
+        {
+            if (value is null || value.Id == _slot)
+                return;
+            (_slot, _tile) = (value.Id, null);
+            EndStroke();
+            ShowRows();
+            Refresh();
+        }
+    }
+
+    private KitSlot? Slot => _kit?.Slots.FirstOrDefault(slot => slot.Id == _slot);
+    private string SlotTitle => Slot?.Name ?? "Dodatki";
+
+    public string TilesTitle => _slot is null ? "Dodatki: kliknij, żeby założyć albo zdjąć" : $"{SlotTitle}: wybierz część";
+    public IReadOnlyList<PartTile> Tiles { get; private set; } = [];
+
+    public PartTile? SelectedTile
+    {
+        get => _isFilling ? null : Tiles.FirstOrDefault(tile => _slot is null ? tile.Id == _tile : tile.IsChosen);
+        set
+        {
+            if (value is null || _kit is null)
+                return;
+            if (_slot is null)
+                return; // Dodatki zakłada kliknięcie, bo może ich być kilka naraz.
+            if (!value.IsChosen)
+                SetLook(_kit.Look.Choose(_slot, value.Id));
+        }
+    }
+
+    public string CombinationsText => _kit is null ? "" : _kit.Parts.Count == 0 ? "Zestaw ma na razie tylko części z gry. Gotowe pliki dodasz przyciskiem „Dodaj części”, a nowe zaczniesz robić na zakładce Zestaw."
+        : $"Możliwe kombinacje z tego zestawu: {_kit.Combinations:N0}";
+
+    // Zaznaczona część
+
+    private PartTile? Shown => Tiles.FirstOrDefault(tile => _slot is null ? tile.Id == _tile : tile.IsChosen);
+    private KitPart? ShownPart => _kit?.FindPart(Shown?.Id);
+    public bool HasOwnPart => ShownPart is not null;
+    public string PartName => ShownPart?.Name ?? (_slot is null ? "Dodatki" : Shown?.Id == KitLook.None ? $"{SlotTitle}: puste" : SlotTitle);
+
+    public string PartNewName
+    {
+        get => ShownPart?.Name ?? "";
+        set
+        {
+            if (ShownPart is not { } part || value.Trim().Length == 0 || value.Trim() == part.Name)
+                return;
+            Change(_kit! with { Parts = [.. _kit.Parts.Select(known => known.Id == part.Id ? known with { Name = value.Trim() } : known)] });
+            ShowRows();
+            Refresh();
+        }
+    }
+
+    public IReadOnlyList<PropertyText> PartFacts
+    {
+        get
+        {
+            if (Shown is not { Picture: { } picture } tile)
+                return _slot is null ? [new("", _kit?.Parts.Any(part => part.IsAddition) == true ? "Dodatek leży na modelu i niczego nie zastępuje. Można założyć kilka naraz."
+                    : "Dodatek, na przykład kapelusz albo naramiennik, leży na modelu i niczego nie zastępuje. Zestaw nie ma jeszcze żadnego.")] : [new("", "W tym miejscu model nie ma nic.")];
+            return
+            [
+                new("Źródło", ShownPart is { } part ? $"plik {part.File} w folderze zestawu" : "oryginalny model z gry"),
+                .. picture.IsReady && picture.Problem.Length == 0 ? (PropertyText[])[new("Trójkąty", $"{picture.Triangles:N0}"), new("Kości", CheckRow.JoinShort(picture.Bones))] : [],
+                .. picture.Problem.Length > 0 ? (PropertyText[])[new("Problem", picture.Problem)] : [],
+                .. ShownPart is null ? [] : (PropertyText[])[new("Zastępuje", ShownPart.IsAddition ? "nic, leży na modelu" : $"oryginalną część: {SlotTitle}")],
+            ];
+        }
+    }
+
+    // Cały model
+
+    public string TotalText => _view is null ? "" : $"{ResourceText.Count(_view.Triangles, "trójkąt", "trójkąty", "trójkątów")}, w grze {_kit!.Cut.Length:N0}";
+
+    public string VariantName
+    {
+        get;
+        set
+        {
+            field = value;
+            PropertyChanged?.Invoke(this, new(nameof(CanSaveVariant)));
+        }
+    } = "";
+
+    public bool CanSaveVariant => IsReady && VariantName.Trim().Length > 0;
+    public IReadOnlyList<VariantRow> Variants { get; private set; } = [];
+    public bool HasVariants => Variants.Count > 0;
+
+    public string ModName
+    {
+        get => _session.ModName;
+        set
+        {
+            _session.ModName = value;
+            Refresh();
+        }
+    }
+
+    public string SaveHint => !IsReady ? "" : _isSaving ? "Trwa zapis." : _isAdding ? "Trwa dodawanie części." : _session.GameFolder is not { IsReady: true } game ? "Najpierw wskaż folder gry."
+        : game.FindModPath(ModName) is null ? "Wpisz nazwę moda, która może być nazwą pliku."
+        : _library is not { HasLinks: true } ? "Trwa odczyt powiązań między plikami. Zapis będzie możliwy za chwilę."
+        : _kit!.Look.IsOriginal ? "To jest wygląd z gry, więc nie ma czego zapisywać. Wybierz inną część." : "";
+    public bool CanSave => IsReady && SaveHint.Length == 0;
+    public bool CanRestore => IsReady && _mods.Count > 0 && !_isSaving && !_isAdding;
+    public string RestoreHint => _mods.Count == 0 ? "Żaden mod zapisany w SHANTIRI nie zmienia tego modelu."
+        : $"Usuwa zmiany tego modelu z: {string.Join(", ", _mods.Select(Path.GetFileName))}. Gra znów czyta oryginalne pliki. Zestaw i warianty zostają.";
+
+    /// <summary>Wynik ostatniego zapisu albo innej pracy.</summary>
+    public string Result { get; private set; } = "";
+    public bool HasFailed { get; private set; }
+
+    // Cięcie
+
+    public bool IsCutLocked => _kit?.IsCutLocked == true;
+    public bool CanEditCut => IsReady && !IsCutLocked;
+
+    public string CutHint => _kit is null ? "" : IsCutLocked ? "Linie są zablokowane, bo zestaw ma już nowe części, które się na nich kończą. Po przesunięciu linii przestałyby pasować."
+        : Slot is null ? "Dodatki nie należą do oryginalnego ciała. Wybierz inne miejsce z lewej."
+        : Slot.IsWhole ? $"„{Slot.Name}” to w grze osobna siatka, więc nie trzeba jej wycinać."
+        : $"Maluj po modelu. Trójkąty pod pędzlem przejdą do miejsca „{Slot.Name}”. Inne miejsce wybierzesz z lewej.";
+
+    /// <summary>Wielkość pędzla od 0 do 1.</summary>
+    public float Brush { get; set; } = 0.25f;
+
+    public string SlotName
+    {
+        get => Slot?.Name ?? "";
+        set
+        {
+            if (Slot is not { } slot || value.Trim().Length == 0 || value.Trim() == slot.Name)
+                return;
+            Change(_kit! with { Slots = [.. _kit.Slots.Select(known => known.Id == slot.Id ? known with { Name = value.Trim() } : known)] });
+            ShowRows();
+            Refresh();
+        }
+    }
+
+    public bool HasSlot => Slot is not null;
+    public bool CanRemoveSlot => CanEditCut && Slot is { } slot && _kit!.CountTriangles(slot.Id) == 0;
+
+    // Eksport
+
+    public string ExportText => _slot is null ? "W pliku będzie całe ciało jako wzór. Zrób na nim dodatek, na przykład kapelusz albo naramiennik."
+        : $"W pliku będzie „{SlotTitle}” do przerobienia, szkielet z animacjami i reszta ciała jako wzór.";
+    public string? ExportPath { get; private set; }
+    public bool HasExport => ExportPath is not null;
+
+    // Import
+
+    public string ImportFile => _importPath is null ? "" : Path.GetFileName(_importPath);
+    public bool HasImport => _importPath is not null;
+    public string ImportProblem { get; private set; } = "";
+    public IReadOnlyList<SlotChoice> ImportSlots { get; private set; } = [];
+
+    public SlotChoice? ImportSlot
+    {
+        get => _isFilling ? null : _importSlot;
+        set
+        {
+            if (value is null || value == _importSlot)
+                return;
+            _importSlot = value;
+            ReadImport();
+        }
+    }
+
+    public bool IsPulled
+    {
+        get;
+        set
+        {
+            field = value;
+            ReadImport();
+        }
+    } = true;
+
+    public string ImportName
+    {
+        get;
+        set
+        {
+            field = value;
+            PropertyChanged?.Invoke(this, new(nameof(CanAdd)));
+        }
+    } = "";
+
+    public IReadOnlyList<CheckRow> Checks { get; private set; } = [];
+    public bool HasEdge => _check is { EdgePoints: > 0 };
+    public bool CanAdd => _check is { CanAdd: true } && ImportName.Trim().Length > 0;
+
+    // Cofanie
+
+    public bool ShowsHistory => IsCompose || IsCut;
+    public bool CanUndo => IsReady && (IsCompose ? _looks.CanUndo : IsCut && _cuts.CanUndo && !IsCutLocked);
+    public bool CanRedo => IsReady && (IsCompose ? _looks.CanRedo : IsCut && _cuts.CanRedo && !IsCutLocked);
+
+    public void Undo()
+    {
+        if (!CanUndo)
+            return;
+        if (IsCompose)
+            PutLook(_looks.Undo(_kit!.Look));
+        else
+            PutCut(_cuts.Undo((_kit!.Slots, _kit.Cut)));
+    }
+
+    public void Redo()
+    {
+        if (!CanRedo)
+            return;
+        if (IsCompose)
+            PutLook(_looks.Redo(_kit!.Look));
+        else
+            PutCut(_cuts.Redo((_kit!.Slots, _kit.Cut)));
+    }
+
+    public void Shuffle()
+    {
+        // Przy małym zestawie los łatwo trafia w to samo, a przycisk ma coś zmienić.
+        for (var i = 0; i < 20 && IsReady; i++)
+            if (_kit!.Shuffle(Random.Shared) is var look && !look.IsSame(_kit.Look))
+            {
+                SetLook(look);
+                return;
+            }
+    }
+
+    public void ShowOriginal() => SetLook(new());
+
+    /// <summary>Zakłada albo zdejmuje dodatek.</summary>
+    public void Toggle(PartTile tile)
+    {
+        if (_kit is null || _slot is not null || tile.Id is not { } id)
+            return;
+        _tile = id;
+        SetLook(_kit.Look.Toggle(id));
+    }
+
+    private void SetLook(KitLook look)
+    {
+        if (_kit is null || !IsReady || look.IsSame(_kit.Look))
+            return;
+        _looks.Add(_kit.Look);
+        PutLook(look);
+    }
+
+    private void PutLook(KitLook look)
+    {
+        Change(_kit! with { Look = look });
+        Result = "";
+        ShowRows();
+        ShowView();
+        Refresh();
+    }
+
+    private void PutCut((IReadOnlyList<KitSlot> Slots, byte[] Cut) cut)
+    {
+        Change(_kit! with { Slots = cut.Slots, Cut = cut.Cut });
+        if (Slot is null)
+            _slot = _kit!.Slots.FirstOrDefault()?.Id;
+        ForgetOriginals();
+        ShowRows();
+        ShowView();
+        Refresh();
+    }
+
+    // Zestawy
+
+    /// <summary>Otwiera zestaw tej jednostki albo proponuje utworzenie nowego.</summary>
+    public async void Show(string path)
+    {
+        if (_session.Library is not { } library || library.GetFile(path) is not { } file || _session.ModelDesigner is not { } designer)
+            return;
+        var model = await Task.Run(() => designer.FindModel(library, file));
+        if (model is not null && _kits.FirstOrDefault(kit => kit.Model.Equals(model.Path, StringComparison.OrdinalIgnoreCase)) is { } known)
+        {
+            Open(known);
+            return;
+        }
+        ShowStart();
+        Start.Select(file);
+    }
+
+    public void ShowStart()
+    {
+        IsStart = true;
+        Player.Pause();
+        Refresh();
+    }
+
+    public void CloseStart()
+    {
+        IsStart = _kit is null;
+        Refresh();
+    }
+
+    private async void Create(ResourceFile file, string name)
+    {
+        if (_session.ModelDesigner is not { } designer || _session.Library is not { } library)
+            return;
+        Start.Problem = "";
+        try
+        {
+            var kit = await Task.Run(() => _session.Kits.Add(designer.CreateKit(library,
+                designer.FindModel(library, file) ?? throw new InvalidDataException("Ta jednostka nie ma modelu, który da się pociąć."), name)));
+            _kits.Add(kit);
+            Page = KitPage.Compose;
+            Open(kit);
+        }
+        catch (Exception e) when (IsDiskProblem(e))
+        {
+            Start.Problem = $"Nie utworzono zestawu. {e.Message}";
+        }
+    }
+
+    public void Remove()
+    {
+        if (_kit is not { } kit)
+            return;
+        try
+        {
+            _session.Kits.Remove(kit);
+        }
+        catch (Exception e) when (IsDiskProblem(e))
+        {
+            Fail($"Nie usunięto zestawu. {e.Message}");
+            return;
+        }
+        _kits.RemoveAll(known => known.Folder == kit.Folder);
+        Open(_kits.FirstOrDefault());
+    }
+
+    private void ReadLibrary()
+    {
+        _library = _session.Library;
+        Lighting.Find(_library);
+        Start.Show(_library);
+        Open(_kits.FirstOrDefault(kit => kit.Folder == _kit?.Folder) ?? _kits.FirstOrDefault(), keeps: true);
+    }
+
+    /// <param name="keeps">To ten sam zestaw z nowym spisem plików, więc historia i widok zostają.</param>
+    private async void Open(ModelKit? kit, bool keeps = false)
+    {
+        var opening = ++_opening;
+        EndStroke();
+        var isSame = keeps && kit is not null && kit.Folder == _kit?.Folder;
+        var wasStart = IsStart && isSame;
+        if (!isSame)
+        {
+            _looks.Clear();
+            _cuts.Clear();
+            (_slot, _tile, _view, Result, ExportPath) = (kit?.Slots.FirstOrDefault()?.Id, null, null, "", null);
+            _views.Clear();
+            ClearImport();
+            VariantName = "";
+        }
+        (_kit, _workshop, _mods, Problem, IsStart) = (kit, null, [], "", kit is null || wasStart);
+        _pictures.Clear();
+        ShowKits();
+        ShowRows();
+        Refresh();
+        if (!isSame)
+            Player.Show(_library, null, [], null);
+        if (kit is null || _library is not { } library || _session.ModelDesigner is not { } designer)
+        {
+            Problem = kit is null ? "" : "Model pojawi się po odczytaniu plików gry.";
+            Refresh();
+            return;
+        }
+        try
+        {
+            var (workshop, animations) = await Task.Run(() =>
+            {
+                var opened = designer.Open(library, kit, _session.Kits.GetFolder(kit));
+                opened.ShowCut(kit, _colors); // Zestaw z innego modelu zgłosi się tutaj.
+                return (opened, library.FindAnimations(opened.Model, library.ReadObject(opened.Model)));
+            });
+            if (opening != _opening)
+                return;
+            (_workshop, _animations) = (workshop, animations);
+        }
+        catch (Exception e) when (IsDiskProblem(e))
+        {
+            if (opening != _opening)
+                return;
+            Problem = e.Message;
+            Refresh();
+            return;
+        }
+        _view = null;
+        ShowRows();
+        ShowView();
+        Refresh();
+        FindSaved();
+    }
+
+    private void ShowKits()
+    {
+        KitRow[] rows = [.. _kits.OrderBy(kit => kit.Name, StringComparer.CurrentCultureIgnoreCase).Select(kit => new KitRow(kit.Folder, kit.Name))];
+        if (Kits.SequenceEqual(rows))
+            return;
+        Fill(nameof(SelectedKit), nameof(Kits), () => Kits = rows);
+    }
+
+    private void Change(ModelKit kit)
+    {
+        _kits[_kits.FindIndex(known => known.Folder == kit.Folder)] = _kit = kit;
+        if (_strokeStart is not null)
+            return; // Zapisze to koniec pociągnięcia pędzla.
+        try
+        {
+            _session.Kits.Save(kit);
+            _session.Messages.Report("kitsave");
+        }
+        catch (Exception e) when (IsDiskProblem(e))
+        {
+            _session.Messages.Report("kitsave", new Message(MessageSeverity.Warning, $"Nie zapisano zestawu {kit.Name}. {e.Message}", ViewIds.ModelKit));
+        }
+    }
+
+    // Podgląd
+
+    /// <summary>Składa model w tle. Gdy w tym czasie coś się zmieni, robi to jeszcze raz, więc na końcu widać najnowszy.</summary>
+    private async void ShowView()
+    {
+        _isOutdated = true;
+        if (_isShowing)
+            return;
+        _isShowing = true;
+        try
+        {
+            while (_isOutdated && _workshop is { } workshop && _kit is { } kit)
+            {
+                _isOutdated = false;
+                var (page, spread, check) = (Page, Spread, _check);
+                KitView view;
+                try
+                {
+                    view = await Task.Run(() => page == KitPage.Compose ? workshop.Show(kit, kit.Look, spread) : page == KitPage.Import && check is not null ? check.View
+                        : workshop.ShowCut(kit, _colors, spread));
+                }
+                catch (Exception e) when (IsDiskProblem(e))
+                {
+                    if (workshop == _workshop)
+                        Fail(e.Message);
+                    continue;
+                }
+                if (workshop == _workshop)
+                    Put(view);
+            }
+        }
+        finally
+        {
+            _isShowing = false;
+        }
+    }
+
+    private void Put(KitView view)
+    {
+        var isFirst = _view is null;
+        _view = view;
+        _views.Enqueue(view);
+        if (_views.Count > RememberedViews)
+            _views.Dequeue();
+        PropertyChanged?.Invoke(this, new(nameof(Subject)));
+        PropertyChanged?.Invoke(this, new(nameof(Model)));
+        PropertyChanged?.Invoke(this, new(nameof(TotalText)));
+        if (isFirst)
+            Player.Show(_library, view.Model, _animations, Player.Selected is { Animation: not null } played ? played : FindIdle(), isSame: true);
+        else
+            Player.Swap(view.Model);
+    }
+
+    private AnimationChoice? FindIdle() => _animations.FirstOrDefault(animation => animation.Name.StartsWith("idle", StringComparison.OrdinalIgnoreCase)) is { } idle ? new(idle) : null;
+
+    /// <summary>Kliknięto model albo przeszedł po nim pędzel.</summary>
+    public void Pick(ModelContent model, int part, int triangle)
+    {
+        if (_views.LastOrDefault(view => view.Model == model) is not { } view || _kit is null || _workshop is null)
+            return;
+        var piece = view.Pieces[part];
+        if (IsPainting)
+        {
+            if (piece.Part is null)
+                Paint(piece.Triangles[triangle]);
+            return;
+        }
+        if (IsImport || piece.Slot == _slot && piece.Part == _tile)
+            return;
+        (_slot, _tile) = (piece.Slot, piece.Slot is null ? piece.Part : null);
+        ShowRows();
+        Refresh();
+    }
+
+    private void Paint(int triangle)
+    {
+        var slot = _kit!.Slots.ToList().FindIndex(known => known.Id == _slot);
+        var cut = _workshop!.Paint(_kit, triangle, Brush, slot);
+        if (cut.AsSpan().SequenceEqual(_kit.Cut))
+            return;
+        Player.Pause(); // Po ruszającym się modelu trudno malować.
+        _strokeStart ??= _kit.Cut;
+        Change(_kit with { Cut = cut });
+        ShowView();
+    }
+
+    public void EndStroke()
+    {
+        if (_strokeStart is not { } start || _kit is null)
+            return;
+        _strokeStart = null;
+        _cuts.Add((_kit.Slots, start));
+        Change(_kit);
+        ForgetOriginals();
+        ShowRows();
+        Refresh();
+    }
+
+    private void ForgetOriginals()
+    {
+        _pictureVersion++;
+        _pictures.Forget("gra:");
+        _pictures.Forget("wariant:");
+    }
+
+    // Listy
+
+    private void ShowRows()
+    {
+        var (kit, workshop) = (_kit, _workshop);
+        if (kit is null)
+        {
+            Fill(nameof(SelectedSlot), nameof(Slots), () => Slots = []);
+            Fill(nameof(SelectedTile), nameof(Tiles), () => Tiles = []);
+            Variants = [];
+            return;
+        }
+        var additions = kit.Parts.Where(part => part.IsAddition).ToArray();
+        var worn = additions.Where(part => kit.Look.Additions.Contains(part.Id)).ToArray();
+        SlotRow[] slots =
+        [
+            .. kit.Slots.Select((slot, number) =>
+            {
+                var chosen = kit.Look.Choices.GetValueOrDefault(slot.Id);
+                var count = IsCut ? $"{kit.CountTriangles(slot.Id):N0}" : $"{1 + kit.Parts.Count(part => part.Slot == slot.Id)}";
+                return new SlotRow(slot.Id, slot.Name, chosen is null ? "z gry" : chosen == KitLook.None ? "puste" : kit.FindPart(chosen)?.Name ?? "z gry",
+                    $"PartColor{number % _colors.Count + 1}", count, FindPicture(slot.Id, IsCompose ? chosen : null));
+            }),
+            new(null, "Dodatki", worn.Length == 0 ? "bez dodatków" : string.Join(", ", worn.Select(part => part.Name)), null, IsCut ? "" : $"{additions.Length}",
+                worn.Length == 0 ? null : FindPicture(null, worn[0].Id)),
+        ];
+        if (!Slots.SequenceEqual(slots))
+            Fill(nameof(SelectedSlot), nameof(Slots), () => Slots = slots);
+
+        PartTile[] tiles = _slot is null
+            ? [.. additions.Select(part => new PartTile(part.Id, part.Name, kit.Look.Additions.Contains(part.Id), FindPicture(null, part.Id)))]
+            :
+            [
+                Create(null, "Z gry"),
+                .. kit.Parts.Where(part => part.Slot == _slot).Select(part => Create(part.Id, part.Name)),
+                Create(KitLook.None, "Puste"),
+            ];
+        if (_slot is null && _tile is null)
+            _tile = worn.FirstOrDefault()?.Id;
+        if (!Tiles.SequenceEqual(tiles))
+            Fill(nameof(SelectedTile), nameof(Tiles), () => Tiles = tiles);
+
+        Variants =
+        [
+            .. workshop is null ? [] : kit.Variants.Select(variant => new VariantRow(variant.Name, Describe(kit, variant.Look), variant.Look.IsSame(kit.Look),
+                _pictures.Get($"wariant:{variant.Name}:{string.Join('|', variant.Look.Choices.Select(choice => $"{choice.Key}={choice.Value}").Order(StringComparer.Ordinal))}:{string.Join('|', variant.Look.Additions)}",
+                    () => workshop.Show(kit, variant.Look)))),
+        ];
+
+        PartTile Create(string? id, string name) => new(id, name, kit.Look.Choices.GetValueOrDefault(_slot!) == id, FindPicture(_slot, id));
+    }
+
+    private static string Describe(ModelKit kit, KitLook look)
+    {
+        string[] names = [.. look.Choices.Values.Concat(look.Additions).Select(id => kit.FindPart(id)?.Name).OfType<string>()];
+        var empty = look.Choices.Count(choice => choice.Value == KitLook.None);
+        return names.Length == 0 && empty == 0 ? "wygląd z gry" : string.Join(", ", empty == 0 ? names : [.. names, ResourceText.Count(empty, "miejsce puste", "miejsca puste", "miejsc pustych")]);
+    }
+
+    private PartPicture? FindPicture(string? slot, string? part)
+    {
+        if (_workshop is not { } workshop || _kit is not { } kit || part == KitLook.None)
+            return null;
+        var picture = _pictures.Get(part is null ? $"gra:{_pictureVersion}:{slot}" : $"część:{part}", () => workshop.ShowPart(kit, slot, part));
+        if (!picture.IsReady)
+        {
+            picture.PropertyChanged -= ShowFacts;
+            picture.PropertyChanged += ShowFacts;
+        }
+        return picture;
+    }
+
+    private void ShowFacts(object? sender, PropertyChangedEventArgs e) => PropertyChanged?.Invoke(this, new(nameof(PartFacts)));
+
+    /// <summary>Lista gubi na stałe zaznaczenie, które dostała, zanim ma jego pozycję. Dlatego najpierw je oddaje, a dostaje na końcu.</summary>
+    private void Fill(string selection, string list, Action change)
+    {
+        _isFilling = true;
+        PropertyChanged?.Invoke(this, new(selection));
+        change();
+        PropertyChanged?.Invoke(this, new(list));
+        _isFilling = false;
+        PropertyChanged?.Invoke(this, new(selection));
+    }
+
+    // Własne części i warianty
+
+    public void RemovePart()
+    {
+        if (ShownPart is not { } part)
+            return;
+        Change(_kit!.WithoutPart(part.Id));
+        // Historia mogłaby przywrócić wygląd z częścią, której już nie ma.
+        _looks.Clear();
+        _tile = null;
+        try
+        {
+            _session.Kits.DeleteFile(_kit!, part.File);
+        }
+        catch (Exception e) when (IsDiskProblem(e))
+        {
+            Fail($"Część zniknęła z zestawu, ale jej plik został na dysku. {e.Message}");
+        }
+        ShowRows();
+        ShowView();
+        Refresh();
+    }
+
+    public void SaveVariant()
+    {
+        if (!CanSaveVariant)
+            return;
+        Change(_kit!.WithVariant(VariantName));
+        VariantName = "";
+        ShowRows();
+        Refresh();
+    }
+
+    public void ShowVariant(VariantRow row)
+    {
+        if (_kit?.Variants.FirstOrDefault(variant => variant.Name == row.Name) is { } variant)
+            SetLook(variant.Look);
+    }
+
+    public void RemoveVariant(VariantRow row)
+    {
+        Change(_kit! with { Variants = [.. _kit.Variants.Where(variant => variant.Name != row.Name)] });
+        ShowRows();
+        Refresh();
+    }
+
+    public async void Save()
+    {
+        if (!CanSave || _session.Exchange is not { } exchange || _workshop is not { } workshop || _kit is not { } kit)
+            return;
+        var mod = _session.GameFolder!.FindModPath(ModName)!;
+        (_isSaving, Result, HasFailed) = (true, "", false);
+        Refresh();
+        try
+        {
+            var (import, summary) = await Task.Run(() =>
+            {
+                var composed = workshop.Compose(kit, kit.Look);
+                if (composed.Open > 0)
+                    throw new InvalidDataException(string.Join(' ', composed.Notes.Where(note => note.IsProblem).Select(note => note.Text)));
+                return (composed, exchange.Save(composed, mod, ImportTarget.Everywhere));
+            });
+            Result = $"Zapisano w UserMODs/{Path.GetFileName(mod)}: {ResourceText.Files(summary.Files.Count)}. Program odczytał je z powrotem i są takie, jak w podglądzie."
+                + (import.Users.Count == 0 ? "" : $"\nTen wygląd dostaną też inne obiekty, które używają tych plików: {string.Join(", ", import.Users.Take(5).Select(Path.GetFileNameWithoutExtension))}{(import.Users.Count > 5 ? " i inne" : "")}.");
+            _session.RefreshGameFolder();
+        }
+        catch (Exception e) when (IsDiskProblem(e))
+        {
+            Fail($"Nie zapisano moda. {e.Message}");
+        }
+        _isSaving = false;
+        Refresh();
+    }
+
+    public async void Restore()
+    {
+        if (!CanRestore || _session.Exchange is not { } exchange || _session.Library is not { } library || _workshop is not { } workshop)
+            return;
+        (_isSaving, Result, HasFailed) = (true, "", false);
+        Refresh();
+        try
+        {
+            var summary = await Task.Run(() => exchange.Restore(library, workshop.Model));
+            Result = $"Cofnięto {ResourceText.Files(summary.Files.Count)} w: {string.Join(", ", summary.Mods.Select(Path.GetFileName))}. "
+                + (summary.Others.Count == 0 ? "Jednostka ma w grze znów swój oryginalny wygląd." : $"Ten model zmieniają jeszcze: {string.Join(", ", summary.Others)}.");
+            _mods = [];
+            _session.RefreshGameFolder();
+        }
+        catch (Exception e) when (IsDiskProblem(e))
+        {
+            Fail($"Nie przywrócono oryginału. {e.Message}");
+        }
+        _isSaving = false;
+        Refresh();
+    }
+
+    private async void FindSaved()
+    {
+        if (_session.Exchange is not { } exchange || _library is not { } library || _workshop is not { } workshop)
+            return;
+        var mods = await Task.Run(() => exchange.FindSaved(library, workshop.Model));
+        if (_workshop != workshop)
+            return;
+        _mods = mods;
+        Refresh();
+    }
+
+    // Miejsca
+
+    public void AddSlot()
+    {
+        if (!CanEditCut || _kit!.Slots.Count >= byte.MaxValue)
+            return;
+        var name = "Nowe miejsce";
+        for (var number = 2; _kit.Slots.Any(slot => slot.Name == name); number++)
+            name = $"Nowe miejsce {number}";
+        var before = (_kit.Slots, _kit.Cut);
+        var kit = _kit.WithSlot(name, out var id);
+        _cuts.Add(before);
+        _slot = id;
+        PutCut((kit.Slots, kit.Cut));
+    }
+
+    public void RemoveSlot()
+    {
+        if (!CanRemoveSlot)
+            return;
+        _cuts.Add((_kit!.Slots, _kit.Cut));
+        var kit = _kit.WithoutSlot(_slot!);
+        PutCut((kit.Slots, kit.Cut));
+    }
+
+    /// <summary>Wraca do podziału, który program proponuje według kości.</summary>
+    public async void ProposeCut()
+    {
+        if (!CanEditCut || _session.ModelDesigner is not { } designer || _library is not { } library || _workshop is not { } workshop)
+            return;
+        try
+        {
+            var fresh = await Task.Run(() => designer.CreateKit(library, workshop.Model, ""));
+            if (_workshop != workshop || !CanEditCut)
+                return;
+            _cuts.Add((_kit!.Slots, _kit.Cut));
+            PutCut((fresh.Slots, fresh.Cut));
+        }
+        catch (Exception e) when (IsDiskProblem(e))
+        {
+            Fail(e.Message);
+        }
+    }
+
+    // Blender
+
+    private string ExportFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "SHANTIRI", "Części", ModelKitStore.Clean(_kit!.Name, "Zestaw"));
+
+    /// <summary>Zapisuje plik dla Blendera. Istniejącego nie rusza, bo może w nim być praca użytkownika.</summary>
+    public async Task Export()
+    {
+        if (!IsReady || _isSaving || _workshop is not { } workshop || _kit is not { } kit)
+            return;
+        (_isSaving, Result, HasFailed) = (true, "", false);
+        var (slot, name, folder) = (_slot, ModelKitStore.Clean(_slot is null ? "Dodatek" : SlotTitle, "Część"), ExportFolder);
+        Refresh();
+        try
+        {
+            ExportPath = await Task.Run(() =>
+            {
+                var path = Path.Combine(folder, $"{name}.glb");
+                for (var number = 2; File.Exists(path); number++)
+                    path = Path.Combine(folder, $"{name} {number}.glb");
+                workshop.Export(kit, slot, path);
+                return path;
+            });
+            Result = $"Zapisano plik {Path.GetFileName(ExportPath)}.";
+        }
+        catch (Exception e) when (IsDiskProblem(e))
+        {
+            Fail($"Nie zapisano pliku. {e.Message}");
+        }
+        _isSaving = false;
+        Refresh();
+    }
+
+    // Nowa część
+
+    /// <summary>Czyta plik z nową częścią i sam rozpoznaje jej miejsce.</summary>
+    public async void Use(string path)
+    {
+        if (!IsReady || _workshop is not { } workshop || _kit is not { } kit)
+            return;
+        ClearImport();
+        if (Page != KitPage.Import)
+            Page = KitPage.Import;
+        if (!path.EndsWith(".glb", StringComparison.OrdinalIgnoreCase))
+        {
+            ImportProblem = "Program czyta pliki .glb. W Blenderze zapisz część przez File, Export, glTF 2.0 (.glb).";
+            Refresh();
+            return;
+        }
+        var checking = ++_checking;
+        _importPath = path;
+        ImportName = kit.FindFreeName(Path.GetFileNameWithoutExtension(path).Replace('_', ' '));
+        SlotChoice[] slots = [.. kit.Slots.Select(slot => new SlotChoice(slot.Id, slot.Name)), new(null, "Dodatek na model")];
+        Fill(nameof(ImportSlot), nameof(ImportSlots), () => ImportSlots = slots);
+        try
+        {
+            var guess = await Task.Run(() => workshop.GuessSlot(kit, path));
+            if (checking == _checking)
+                ImportSlot = slots.First(slot => slot.Id == guess); // Wybór miejsca od razu sprawdza część.
+        }
+        catch (Exception e) when (IsDiskProblem(e))
+        {
+            if (checking == _checking)
+                (_importTime, ImportProblem) = (File.GetLastWriteTimeUtc(path), $"Nie da się użyć tego pliku. {e.Message}");
+        }
+        Refresh();
+    }
+
+    private async void ReadImport()
+    {
+        if (_importPath is not { } path || ImportSlot is not { } slot || _workshop is not { } workshop || _kit is not { } kit)
+            return;
+        var checking = ++_checking;
+        var isPulled = IsPulled;
+        PartCheck? check = null;
+        var problem = "";
+        _importTime = File.GetLastWriteTimeUtc(path);
+        try
+        {
+            check = await Task.Run(() => workshop.Check(kit, path, slot.Id, isPulled));
+        }
+        catch (Exception e) when (IsDiskProblem(e))
+        {
+            problem = $"Nie da się użyć tego pliku. {e.Message}";
+        }
+        if (checking != _checking)
+            return;
+        (_check, ImportProblem) = (check, problem);
+        Checks = check is null ? [] : [.. CheckRow.Create(check, slot.Id is null ? 0 : kit.CountTriangles(slot.Id))];
+        ShowView();
+        Refresh();
+    }
+
+    /// <summary>Po powrocie z Blendera czyta plik jeszcze raz, jeśli się zmienił.</summary>
+    public void FollowFile()
+    {
+        if (!IsImport || _importPath is not { } path || !File.Exists(path) || File.GetLastWriteTimeUtc(path) == _importTime)
+            return;
+        if (ImportSlot is null)
+            Use(path);
+        else
+            ReadImport();
+    }
+
+    private void ClearImport()
+    {
+        _checking++;
+        (_importPath, _check, ImportProblem, ImportName, Checks) = (null, null, "", "", []);
+        _importSlot = null;
+        Fill(nameof(ImportSlot), nameof(ImportSlots), () => ImportSlots = []);
+    }
+
+    public void Add()
+    {
+        if (!CanAdd || _check is not { } check || _kit is not { } kit)
+            return;
+        KitPart part;
+        try
+        {
+            kit = _session.Kits.AddPart(kit, ImportName, check.Slot, check.Triangles, check.Content, out part);
+        }
+        catch (Exception e) when (IsDiskProblem(e))
+        {
+            ImportProblem = $"Nie zapisano części w folderze zestawu. {e.Message}";
+            Refresh();
+            return;
+        }
+        ClearImport();
+        Wear(kit, part);
+    }
+
+    /// <summary>Od razu pokazuje nową część na modelu.</summary>
+    private void Wear(ModelKit kit, KitPart part)
+    {
+        _looks.Add(kit.Look);
+        Change(kit with { Look = part.IsAddition ? kit.Look.Toggle(part.Id) : kit.Look.Choose(part.Slot!, part.Id) });
+        (_slot, _tile) = (part.Slot, part.IsAddition ? part.Id : null);
+        Page = KitPage.Compose;
+        (Result, HasFailed) = ($"Część „{part.Name}” jest w folderze zestawu i od razu na modelu.", false);
+        Refresh();
+    }
+
+    /// <summary>Folder w katalogu programu, w którym leżą części otwartego zestawu.</summary>
+    public string? PartsFolder => _kit is null ? null : _session.Kits.GetFolder(_kit);
+
+    public bool CanAddFiles => IsReady && !_isAdding && !_isSaving;
+
+    /// <summary>
+    /// Dodaje do zestawu wskazane pliki i wszystkie pliki .glb ze wskazanych folderów. Jedną część od razu widać na modelu. Gdy jest ich więcej,
+    /// wygląd zostaje, bo części mogą się wykluczać. Pojedynczy plik, przy którym jest coś do wyboru albo do poprawienia, otwiera krok „Dodaj część do zestawu”.
+    /// </summary>
+    public async void AddFiles(IReadOnlyList<string> paths)
+    {
+        if (!CanAddFiles || _workshop is not { } workshop || _kit is not { } start)
+            return;
+        (_isAdding, Result, HasFailed) = (true, "Czytam pliki.", false);
+        Refresh();
+        var (selected, isPulled, added, problems) = (_slot, IsPulled, new List<KitPart>(), new List<string>());
+        string? open = null;
+        try
+        {
+            string[] files = await Task.Run(() => paths.SelectMany(path => Directory.Exists(path)
+                ? Directory.EnumerateFiles(path, "*.glb").Order(StringComparer.CurrentCultureIgnoreCase) : Enumerable.Repeat(path, 1)).ToArray());
+            if (files.Length == 0)
+                problems.Add("We wskazanym folderze nie ma plików .glb.");
+            foreach (var (number, path) in files.Index())
+            {
+                var file = Path.GetFileName(path);
+                if (files.Length > 1)
+                    Result = $"Czytam pliki: {number + 1} z {files.Length}.";
+                PropertyChanged?.Invoke(this, new(nameof(Result)));
+                try
+                {
+                    if (!path.EndsWith(".glb", StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("Program czyta pliki .glb.");
+                    var check = await Task.Run(() => workshop.Check(start, path, workshop.GuessSlot(start, path), isPulled));
+                    if (_workshop != workshop || _kit is not { } kit)
+                        return; // W tym czasie otwarto inny zestaw. Dodane części są już zapisane.
+                    if (files.Length == 1 && (!check.CanAdd || check.OpenPoints > 0 || check.Slot is null && selected is not null))
+                    {
+                        open = path;
+                        break;
+                    }
+                    if (!check.CanAdd)
+                        throw new InvalidDataException(string.Join(' ', check.Notes.Where(note => note.IsProblem).Select(note => note.Text)));
+                    if (_session.Kits.FindSame(kit, check.Slot, check.Content) is { } same)
+                    {
+                        problems.Add($"{file}: ta część już jest w zestawie jako „{same.Name}”.");
+                        continue;
+                    }
+                    kit = _session.Kits.AddPart(kit, Path.GetFileNameWithoutExtension(path).Replace('_', ' '), check.Slot, check.Triangles, check.Content, out var part);
+                    added.Add(part);
+                    if (check.OpenPoints > 0)
+                        problems.Add($"{file}: brzeg części nie domyka się w {ResourceText.Count(check.OpenPoints, "punkcie", "punktach", "punktach")}.");
+                    if (files.Length == 1)
+                        Wear(kit, part);
+                    else
+                        Change(kit);
+                }
+                catch (Exception e) when (IsDiskProblem(e))
+                {
+                    problems.Add($"{file}: {e.Message}");
+                }
+            }
+        }
+        catch (Exception e) when (IsDiskProblem(e))
+        {
+            problems.Add(e.Message);
+        }
+        finally
+        {
+            _isAdding = false;
+            Result = "";
+            if (open is null && _workshop == workshop)
+                ShowAdded(added, problems);
+            Refresh();
+        }
+        if (open is not null)
+            Use(open);
+    }
+
+    private void ShowAdded(List<KitPart> added, List<string> problems)
+    {
+        if (added.Count > 0)
+        {
+            if (added.All(part => part.Slot != _slot))
+                (_slot, _tile) = (added[0].Slot, null);
+            Page = KitPage.Compose;
+            ShowRows();
+        }
+        var places = added.GroupBy(part => part.Slot).Select(group => $"{_kit?.Slots.FirstOrDefault(slot => slot.Id == group.Key)?.Name ?? "Dodatki"}: {string.Join(", ", group.Select(part => part.Name))}.");
+        string[] lines =
+        [
+            .. added.Count switch
+            {
+                0 => ["Nie dodano żadnej części."],
+                1 when problems.Count == 0 => [$"Część „{added[0].Name}” jest w folderze zestawu i od razu na modelu."],
+                _ => places.Prepend($"Nowe części w folderze zestawu: {added.Count}."),
+            },
+            .. problems,
+        ];
+        (Result, HasFailed) = (string.Join('\n', lines), added.Count == 0);
+    }
+
+    private void Fail(string text)
+    {
+        (Result, HasFailed) = (text, true);
+        Refresh();
+    }
+
+    private static bool IsDiskProblem(Exception e) => e is IOException or UnauthorizedAccessException or InvalidDataException;
+
+    private void Refresh() => PropertyChanged?.Invoke(this, new(null));
+}
+
+/// <summary>Nazwa i wartość w opisie.</summary>
+internal sealed record PropertyText(string Name, string Value);

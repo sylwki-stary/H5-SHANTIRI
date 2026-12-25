@@ -218,6 +218,13 @@ internal sealed class AnimationPlayer : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new(nameof(Selected)));
     }
 
+    /// <summary>Podmienia model na inny z tym samym szkieletem. Animacja gra dalej bez czytania jej od nowa.</summary>
+    public void Swap(ModelContent model)
+    {
+        _model = model;
+        ShowTime();
+    }
+
     /// <summary>Zaznacza animację z tego pliku, jeśli jest na liście.</summary>
     public void SelectFile(string path) =>
         Selected = Choices.FirstOrDefault(choice => string.Equals(choice.Path, path, StringComparison.OrdinalIgnoreCase)) ?? Selected;

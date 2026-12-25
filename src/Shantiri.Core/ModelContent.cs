@@ -259,6 +259,9 @@ public interface IModelRenderer : IDisposable
     /// <param name="point">Od -1 do 1, w prawo i w górę.</param>
     /// <param name="aspect">Szerokość obrazu podzielona przez wysokość.</param>
     SceneObject? Find(SceneContent scene, SceneCamera camera, ModelPose? pose, Vector2 point, float aspect);
+
+    /// <summary>Numer części pojedynczego modelu i jej trójkąta, które widać w danym miejscu obrazu, albo null. Nie używa karty graficznej.</summary>
+    (int Part, int Triangle)? Find(ModelContent model, SceneCamera camera, ModelPose? pose, Vector2 point, float aspect);
 }
 
 public sealed class RenderException(string message) : Exception(message);

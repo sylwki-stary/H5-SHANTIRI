@@ -1,0 +1,108 @@
+using Shantiri.Core;
+
+namespace Shantiri.GUI.Views;
+
+/// <summary>Zestaw na liście jednostek.</summary>
+internal sealed record KitRow(string Folder, string Name)
+{
+    public override string ToString() => Name;
+}
+
+/// <summary>Miejsce na część. Ostatnie na liście to dodatki.</summary>
+/// <param name="Id">Znacznik miejsca albo null, gdy to dodatki.</param>
+/// <param name="Current">Co jest tam teraz.</param>
+/// <param name="Color">Klucz koloru z motywu albo null.</param>
+/// <param name="Count">Liczba części w zestawie razem z oryginalną.</param>
+internal sealed record SlotRow(string? Id, string Name, string Current, string? Color, string Count, PartPicture? Picture)
+{
+    /// <summary>Tekst dla czytników ekranu.</summary>
+    public override string ToString() => $"{Name}: {Current}";
+}
+
+/// <summary>Część do wyboru.</summary>
+/// <param name="Id">Znacznik własnej części, <see cref="KitLook.None"/>, gdy miejsce ma być puste, albo null dla części z gry.</param>
+internal sealed record PartTile(string? Id, string Name, bool IsChosen, PartPicture? Picture)
+{
+    /// <summary>Tekst dla czytników ekranu.</summary>
+    public override string ToString() => IsChosen ? $"{Name}, wybrane" : Name;
+}
+
+internal sealed record VariantRow(string Name, string Info, bool IsShown, PartPicture Picture)
+{
+    public override string ToString() => $"{Name}, {Info}";
+}
+
+/// <summary>Miejsce do wyboru dla nowej części.</summary>
+/// <param name="Id">Null oznacza dodatek.</param>
+internal sealed record SlotChoice(string? Id, string Name)
+{
+    public override string ToString() => Name;
+}
+
+internal enum CheckState
+{
+    Good,
+    Warning,
+    Error,
+}
+
+/// <summary>Wynik jednego sprawdzenia nowej części.</summary>
+internal sealed record CheckRow(CheckState State, string Text)
+{
+    /// <summary>Znak mówi to samo co kolor.</summary>
+    public string Mark => State switch { CheckState.Good => "✓", CheckState.Warning => "!", _ => "✕" };
+    public override string ToString() => $"{(State switch { CheckState.Good => "Dobrze", CheckState.Warning => "Uwaga", _ => "Błąd" })}: {Text}";
+
+    public static IEnumerable<CheckRow> Create(PartCheck check, int originalTriangles)
+    {
+        if (check.Slot is not null)
+            yield return check.EdgePoints == 0 ? new(CheckState.Good, "To miejsce nie ma krawędzi cięcia, więc nie ma czego dopasowywać.")
+                : check.OpenPoints == 0 ? new(CheckState.Good, $"Krawędź zgadza się z resztą modelu we wszystkich punktach ({check.EdgePoints}).")
+                : new(CheckState.Warning, $"W {check.OpenPoints} z {check.EdgePoints} punktów krawędzi część nie styka się z resztą modelu, więc może tam być szpara. "
+                    + "Włącz dociąganie krawędzi albo popraw część w Blenderze.");
+        if (check.Bones.Count > 0)
+            yield return new(CheckState.Good, $"Rusza się razem z kośćmi: {JoinShort(check.Bones)}.");
+        yield return new(CheckState.Good, $"Trójkąty: {check.Triangles:N0}{(originalTriangles > 0 ? $". Część z gry ma ich {originalTriangles:N0}" : "")}.");
+        if (check.Textures.Count > 0)
+            yield return new(CheckState.Good, $"Tekstury: {string.Join(", ", check.Textures)}.");
+        foreach (var note in check.Notes.OrderByDescending(note => note.IsProblem))
+            yield return new(note.IsProblem ? CheckState.Error : CheckState.Warning, note.Text);
+    }
+
+    public static string JoinShort(IReadOnlyList<string> names) =>
+        string.Join(", ", names.Take(5)) + (names.Count > 5 ? $" i {ResourceText.Count(names.Count - 5, "inna", "inne", "innych")}" : "");
+}
+
+/// <summary>Poprzednie i cofnięte wersje jednej rzeczy.</summary>
+internal sealed class History<T>
+{
+    private readonly Stack<T> _past = [], _future = [];
+
+    public bool CanUndo => _past.Count > 0;
+    public bool CanRedo => _future.Count > 0;
+
+    /// <param name="before">Wersja sprzed zmiany.</param>
+    public void Add(T before)
+    {
+        _past.Push(before);
+        _future.Clear();
+    }
+
+    public T Undo(T current)
+    {
+        _future.Push(current);
+        return _past.Pop();
+    }
+
+    public T Redo(T current)
+    {
+        _past.Push(current);
+        return _future.Pop();
+    }
+
+    public void Clear()
+    {
+        _past.Clear();
+        _future.Clear();
+    }
+}

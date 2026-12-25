@@ -17,6 +17,7 @@ internal sealed class ModelImporter
     private readonly GltfScene _scene;
     private readonly IAnimator _animator;
     private readonly IReadOnlyDictionary<string, int> _answers;
+    private readonly bool _isExact;
     private readonly byte[] _geometry;
     private readonly float _size;
     private readonly ModelEdits _edits;
@@ -32,9 +33,10 @@ internal sealed class ModelImporter
 
     /// <param name="decode">Czyta obrazy inne niż PNG albo null, gdy nie ma czym.</param>
     /// <param name="answers">Odpowiedzi na pytania z poprzedniego odczytu.</param>
-    public ModelImporter(ExchangeSource source, GltfScene scene, IAnimator animator, Func<byte[], TextureImage>? decode, IReadOnlyDictionary<string, int> answers)
+    /// <param name="isExact">Scena nie przeszła przez edytor, więc brak trójkąta jest zmianą, nawet gdy go nie widać.</param>
+    public ModelImporter(ExchangeSource source, GltfScene scene, IAnimator animator, Func<byte[], TextureImage>? decode, IReadOnlyDictionary<string, int> answers, bool isExact = false)
     {
-        (_source, _scene, _animator, _answers) = (source, scene, animator, answers);
+        (_source, _scene, _animator, _answers, _isExact) = (source, scene, animator, answers, isExact);
         _geometry = source.Library.Read(source.GeometryFile, bytes => bytes);
         _size = Math.Max(1e-3f, Vector3.Distance(source.Content.Min, source.Content.Max));
         _edits = new(source.Library, source.File);
@@ -206,7 +208,7 @@ internal sealed class ModelImporter
             Array.Fill(kept, -1);
             var after = found.Indices.Length / 3;
             var same = 0;
-            if (!_hasOwnSkeleton && new PartComparer(_source.Skeleton is null ? part.Content with { Skin = [] } : part.Content, original, _size).Compare(found, out same, out kept))
+            if (!_hasOwnSkeleton && new PartComparer(_source.Skeleton is null ? part.Content with { Skin = [] } : part.Content, original, _size).Compare(found, _isExact, out same, out kept))
             {
                 _changes.Add(new(ModelChangeKind.Part, name, ModelChangeState.Same, "", mesh));
                 continue;

@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using Shantiri.Core;
 
 namespace Shantiri.GUI.Views;
@@ -40,6 +41,8 @@ public sealed class ModelViewport : FrameworkElement
         new((sender, _) => ((ModelViewport)sender).Redraw()));
     public static readonly DependencyProperty ChosenProperty = Register<SceneObject>(nameof(Chosen), view => view.Redraw());
     public static readonly DependencyProperty ChosenMeshProperty = Register<string>(nameof(ChosenMesh), view => view.Redraw());
+    public static readonly DependencyProperty IsPaintingProperty = DependencyProperty.Register(nameof(IsPainting), typeof(bool), typeof(ModelViewport),
+        new((sender, e) => ((ModelViewport)sender).Cursor = (bool)e.NewValue ? Cursors.Pen : Cursors.SizeAll));
     public static readonly DependencyProperty SubjectProperty = Register<string>(nameof(Subject), _ => { });
     public static readonly DependencyProperty ReachProperty = DependencyProperty.Register(nameof(Reach), typeof(float), typeof(ModelViewport));
     private static readonly DependencyPropertyKey ProblemKey = DependencyProperty.RegisterReadOnly(
@@ -51,7 +54,8 @@ public sealed class ModelViewport : FrameworkElement
     private float _reach;
     private float _floor; // Obrót i zbliżanie nie schodzą kamerą sceny niżej, bo pod gruntem nic nie widać.
     private Point _mouse, _pressed;
-    private bool _isClick;
+    private bool _isClick, _isStroke, _isFinding;
+    private Point? _brush; // Najnowsze miejsce pędzla, którego model jeszcze nie sprawdził.
     private WriteableBitmap? _image;
     private string? _shownSubject;
     private bool _isDrawing, _isOutdated, _isTicking;
@@ -86,6 +90,9 @@ public sealed class ModelViewport : FrameworkElement
     /// <summary>Nazwa siatki modelu z obrysem albo null.</summary>
     public string? ChosenMesh { get => (string?)GetValue(ChosenMeshProperty); set => SetValue(ChosenMeshProperty, value); }
 
+    /// <summary>Lewy przycisk myszy maluje po modelu. Obraca wtedy prawy, a przesuwa środkowy.</summary>
+    public bool IsPainting { get => (bool)GetValue(IsPaintingProperty); set => SetValue(IsPaintingProperty, value); }
+
     /// <summary>
     /// Co przedstawia model. Gdy nowy model przedstawia to samo co poprzedni, na przykład po zmianie w edytorze, kamera zostaje na miejscu.
     /// Bez tej wartości każdy nowy model ustawia kamerę od nowa. W XAML musi być przed modelem.
@@ -99,6 +106,12 @@ public sealed class ModelViewport : FrameworkElement
 
     /// <summary>Kliknięto scenę. Obiekt jest pusty, gdy w tym miejscu żadnego nie ma.</summary>
     public event Action<SceneObject?>? Picked;
+
+    /// <summary>Kliknięto pojedynczy model albo pędzel przeszedł po nim. Podaje ten model, numer części i jej trójkąta.</summary>
+    public event Action<ModelContent, int, int>? PartPicked;
+
+    /// <summary>Puszczono przycisk, który malował.</summary>
+    public event Action? Painted;
 
     /// <summary>Czy obraz ma barwy z tury ducha.</summary>
     public bool IsGhostTurn { get => (bool)GetValue(IsGhostTurnProperty); set => SetValue(IsGhostTurnProperty, value); }
@@ -186,18 +199,27 @@ public sealed class ModelViewport : FrameworkElement
     protected override void OnMouseDown(MouseButtonEventArgs e)
     {
         Focus();
-        if (e.ClickCount == 2 && e.ChangedButton == MouseButton.Left)
+        if (e.ClickCount == 2 && e.ChangedButton == MouseButton.Left && !IsPainting)
             ResetCamera();
         _mouse = _pressed = e.GetPosition(this);
-        _isClick = e.ChangedButton == MouseButton.Left && e.ClickCount == 1;
+        _isStroke = IsPainting && e.ChangedButton == MouseButton.Left;
+        _isClick = !_isStroke && e.ChangedButton == MouseButton.Left && e.ClickCount == 1;
         CaptureMouse();
+        if (_isStroke)
+            Paint(_mouse);
         e.Handled = true;
     }
 
     protected override void OnMouseUp(MouseButtonEventArgs e)
     {
-        if (e.LeftButton == MouseButtonState.Released && e.RightButton == MouseButtonState.Released)
+        if (e.LeftButton == MouseButtonState.Released && e.RightButton == MouseButtonState.Released && e.MiddleButton == MouseButtonState.Released)
             ReleaseMouseCapture();
+        if (_isStroke && e.ChangedButton == MouseButton.Left)
+        {
+            _isStroke = false;
+            if (!_isFinding)
+                Painted?.Invoke();
+        }
         if (_isClick && e.ChangedButton == MouseButton.Left)
             Pick(_pressed);
         _isClick = false;
@@ -206,15 +228,51 @@ public sealed class ModelViewport : FrameworkElement
 
     private async void Pick(Point place)
     {
+        if (Model is { Scene: null })
+        {
+            Paint(place);
+            return;
+        }
         if (Model is not { Scene: { } scene } model || Renderer is not { } renderer || Picked is null)
             return;
         var (camera, pose) = (FindCamera(), Pose);
-        var point = new Vector2((float)(2 * place.X / ActualWidth - 1), (float)(1 - 2 * place.Y / ActualHeight));
-        var aspect = (float)(ActualWidth / ActualHeight);
+        var (point, aspect) = FindPoint(place);
         var found = await Task.Run(() => renderer.Find(scene, camera, pose, point, aspect));
         if (Model == model)
             Picked?.Invoke(found);
     }
+
+    private (Vector2 Point, float Aspect) FindPoint(Point place) =>
+        (new((float)(2 * place.X / ActualWidth - 1), (float)(1 - 2 * place.Y / ActualHeight)), (float)(ActualWidth / ActualHeight));
+
+    /// <summary>Szuka trójkąta pod pędzlem. Gdy mysz jest szybsza, liczy się tylko jej najnowsze miejsce.</summary>
+    private async void Paint(Point place)
+    {
+        _brush = place;
+        if (_isFinding || PartPicked is null)
+            return;
+        _isFinding = true;
+        try
+        {
+            while (_brush is { } next && Model is { } model && Renderer is { } renderer)
+            {
+                _brush = null;
+                var (camera, pose, (point, aspect)) = (FindCamera(), FindPose(model), FindPoint(next));
+                var found = await Task.Run(() => renderer.Find(model, camera, pose, point, aspect));
+                if (found is { } hit)
+                    PartPicked?.Invoke(model, hit.Part, hit.Triangle);
+            }
+        }
+        finally
+        {
+            _isFinding = false;
+        }
+        if (IsPainting && !_isStroke)
+            Painted?.Invoke();
+    }
+
+    // Przy zmianie modelu nowa poza przychodzi chwilę później niż sam model.
+    private ModelPose? FindPose(ModelContent model) => Pose is { } pose && pose.Opacity.Length == model.Parts.Count ? pose : null;
 
     protected override void OnMouseMove(MouseEventArgs e)
     {
@@ -229,9 +287,11 @@ public sealed class ModelViewport : FrameworkElement
         if (_isClick && Math.Abs(position.X - _pressed.X) < SystemParameters.MinimumHorizontalDragDistance && Math.Abs(position.Y - _pressed.Y) < SystemParameters.MinimumVerticalDragDistance)
             return;
         _isClick = false;
-        if (e.RightButton == MouseButtonState.Pressed)
+        if (_isStroke)
+            Paint(position);
+        else if ((IsPainting ? e.MiddleButton : e.RightButton) == MouseButtonState.Pressed)
             Move(x, y);
-        else if (e.LeftButton == MouseButtonState.Pressed)
+        else if ((IsPainting ? e.RightButton : e.LeftButton) == MouseButtonState.Pressed)
             Turn(-x * DegreesPerPixel, -y * DegreesPerPixel);
     }
 
@@ -348,6 +408,8 @@ public sealed class ModelViewport : FrameworkElement
         {
             while (_isOutdated)
             {
+                // Model i jego poza przychodzą osobno, jedno zaraz po drugim. Bez tej chwili jedna klatka miałaby nowy model bez pozy.
+                await Dispatcher.Yield(DispatcherPriority.DataBind);
                 _isOutdated = false;
                 await DrawAsync();
             }
@@ -372,8 +434,7 @@ public sealed class ModelViewport : FrameworkElement
         var color = Background?.Color ?? default;
         var view = new ModelView(light, FindCamera(),
             (int)Math.Ceiling(ActualWidth * scale.DpiScaleX), (int)Math.Ceiling(ActualHeight * scale.DpiScaleY), new Vector3(color.R, color.G, color.B) / 255,
-            // Przy zmianie modelu nowa poza przychodzi chwilę później niż sam model.
-            Pose is { } pose && pose.Opacity.Length == model.Parts.Count ? pose : null,
+            FindPose(model),
             Pose?.Seconds ?? (_isTicking ? (float)Stopwatch.GetElapsedTime(_start).TotalSeconds : 0))
         {
             SharpTextures = SharpTextures,

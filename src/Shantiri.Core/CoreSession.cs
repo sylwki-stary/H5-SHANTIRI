@@ -14,7 +14,7 @@ public sealed class CoreSession : INotifyPropertyChanged
     private readonly Dictionary<string, ResourceVersion> _versions = new(StringComparer.OrdinalIgnoreCase);
 
     public CoreSession(IEnumerable<IShantiriModule> modules, SettingsStore store, IResourceReader? reader = null, IModelRenderer? renderer = null,
-        IAnimator? animator = null, ISoundPlayer? sounds = null, IModelExchange? exchange = null)
+        IAnimator? animator = null, ISoundPlayer? sounds = null, IModelExchange? exchange = null, IModelDesigner? modelDesigner = null)
     {
         Modules = [.. modules];
         var duplicate = Modules.GroupBy(m => m.Name, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
@@ -23,7 +23,8 @@ public sealed class CoreSession : INotifyPropertyChanged
 
         _store = store;
         _reader = reader;
-        (Renderer, Animator, Sounds, Exchange) = (renderer, animator, sounds, exchange);
+        (Renderer, Animator, Sounds, Exchange, ModelDesigner) = (renderer, animator, sounds, exchange, modelDesigner);
+        Kits = new(store.KitsFolder);
         _settings = store.Load(out var error);
         if (error is not null)
             ReportSettings($"Nie odczytano ustawień, użyto domyślnych. {error}");
@@ -50,6 +51,12 @@ public sealed class CoreSession : INotifyPropertyChanged
 
     /// <summary>Wymienia modele z edytorami grafiki. Null w testach, które tego nie potrzebują.</summary>
     public IModelExchange? Exchange { get; }
+
+    /// <summary>Tnie modele na części i składa z nich nowe. Null w testach, które tego nie potrzebują.</summary>
+    public IModelDesigner? ModelDesigner { get; }
+
+    /// <summary>Zestawy części na dysku.</summary>
+    public ModelKitStore Kits { get; }
 
     /// <summary>Nazwa moda, do którego trafiają zmiany. Zostaje do zamknięcia programu, żeby kolejne obiekty trafiały do tego samego.</summary>
     public string ModName { get; set; } = "SHANTIRI";

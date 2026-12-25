@@ -82,7 +82,7 @@ internal static class GeometryReader
     }
 
     // Bajty leżą w kolejności z, y, x.
-    private static Vector3 UnpackDirection(uint packed) =>
+    public static Vector3 UnpackDirection(uint packed) =>
         (new Vector3(packed >> 16 & 255, packed >> 8 & 255, packed & 255) - new Vector3(128)) / 127;
 
     [StructLayout(LayoutKind.Sequential, Pack = 1)]

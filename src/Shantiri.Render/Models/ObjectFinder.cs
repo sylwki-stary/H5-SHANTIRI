@@ -3,7 +3,7 @@ using Shantiri.Core;
 
 namespace Shantiri.Render.Models;
 
-/// <summary>Znajduje obiekt sceny, który widać w danym punkcie obrazu.</summary>
+/// <summary>Znajduje obiekt sceny albo trójkąt modelu, który widać w danym punkcie obrazu.</summary>
 // Gra szuka myszą uproszczonych brył z bin/AIGeometries, a ozdoby mapy pomija na rzecz pola pod nimi, bo pyta o cel dla bohatera.
 // H5-Render: docs/pseudocode/adventure-screen-code.md §6, VA 005913B0; docs/engine/06b-ray-trace.md, VA 00C86660
 // Program ma pokazać to, na co patrzy użytkownik, więc sprawdza trójkąty, które rysuje. Dzięki temu da się wskazać także ozdobę.
@@ -19,10 +19,7 @@ internal static class ObjectFinder
     /// <param name="aspect">Szerokość obrazu podzielona przez wysokość.</param>
     public static SceneObject? Find(SceneContent scene, SceneCamera camera, ModelPose? pose, Vector2 point, float aspect)
     {
-        var view = ViewTransform.Create(camera, camera.Target, 1, aspect);
-        var half = MathF.Tan(camera.FieldOfView * MathF.PI / 360);
-        var ray = new Ray(view.Eye, view.Forward + view.Right * (point.X * aspect * half) + view.Up * (point.Y * half));
-
+        var ray = CreateRay(camera, point, aspect);
         var (found, nearest) = ((SceneObject?)null, float.MaxValue);
         // Grunt nie jest obiektem, ale zasłania to, co jest za nim.
         foreach (var prop in scene.Props)
@@ -40,7 +37,7 @@ internal static class ObjectFinder
             var place = ray.Start + ray.Direction * nearest;
             var down = new Ray(place with { Z = 0 } + Vector3.UnitZ * 1000, -Vector3.UnitZ);
             // Późniejszy obiekt leży na wcześniejszym.
-            found = scene.Marks.LastOrDefault(mark => mark.Ground.Any(part => FindHit(part, part.Mesh.Vertices, down, isGround: false) < float.MaxValue))?.Source;
+            found = scene.Marks.LastOrDefault(mark => mark.Ground.Any(part => FindHit(part, part.Mesh.Vertices, down, isGround: false, out _) < float.MaxValue))?.Source;
         }
         foreach (var mark in scene.Marks.Where(mark => mark.Ground.Count == 0))
             if (HitsBall(mark.Place, ray) is var distance && distance < nearest)
@@ -62,16 +59,40 @@ internal static class ObjectFinder
                 if (opacity.ElementAtOrDefault(i) == 0 && opacity.Length > 0)
                     continue;
                 var part = model.Parts[i];
-                var distance = FindHit(part, Skinning.Move(part.Mesh, bones), local, isGround: source is null);
+                var distance = FindHit(part, Skinning.Move(part.Mesh, bones), local, isGround: source is null, out _);
                 if (distance < nearest)
                     (found, nearest) = (source, distance);
             }
         }
     }
 
-    /// <summary>Najbliższe trafienie w część albo największa liczba, gdy promień ją mija.</summary>
-    private static float FindHit(ModelPart part, MeshVertex[] vertices, Ray ray, bool isGround)
+    /// <summary>Część i jej trójkąt, które widać w danym punkcie obrazu pojedynczego modelu.</summary>
+    public static (int Part, int Triangle)? Find(ModelContent model, SceneCamera camera, ModelPose? pose, Vector2 point, float aspect)
     {
+        var ray = CreateRay(camera, point, aspect);
+        var (found, nearest) = (((int, int)?)null, float.MaxValue);
+        for (var i = 0; i < model.Parts.Count; i++)
+        {
+            if (pose?.Opacity.ElementAtOrDefault(i) == 0 && pose.Opacity.Length > 0)
+                continue;
+            var distance = FindHit(model.Parts[i], Skinning.Move(model.Parts[i].Mesh, pose?.Bones ?? []), ray, isGround: false, out var triangle);
+            if (distance < nearest)
+                (found, nearest) = ((i, triangle), distance);
+        }
+        return found;
+    }
+
+    private static Ray CreateRay(SceneCamera camera, Vector2 point, float aspect)
+    {
+        var view = ViewTransform.Create(camera, camera.Target, 1, aspect);
+        var half = MathF.Tan(camera.FieldOfView * MathF.PI / 360);
+        return new(view.Eye, view.Forward + view.Right * (point.X * aspect * half) + view.Up * (point.Y * half));
+    }
+
+    /// <summary>Najbliższe trafienie w część albo największa liczba, gdy promień ją mija.</summary>
+    private static float FindHit(ModelPart part, MeshVertex[] vertices, Ray ray, bool isGround, out int triangle)
+    {
+        triangle = -1;
         var material = part.Material;
         // Poświaty i niebo nie są niczym, co można wskazać. Przez wodę widać dno, a woda i ozdoby gruntu leżą na innych warstwach.
         if (material.IsAdditive || material.Kind == MaterialKind.Sky || isGround && material.Alpha is MaterialAlpha.Overlay or MaterialAlpha.Decal)
@@ -94,7 +115,7 @@ internal static class ObjectFinder
             if (v < 0 || w < 0 || v + w > 1 || distance <= 0 || distance >= nearest)
                 continue;
             if (isGround || IsSolid(material, a.Texture + (b.Texture - a.Texture) * v + (c.Texture - a.Texture) * w))
-                nearest = distance;
+                (nearest, triangle) = (distance, i / 3);
         }
         return nearest;
     }

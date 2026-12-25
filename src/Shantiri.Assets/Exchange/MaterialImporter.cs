@@ -75,6 +75,12 @@ internal sealed class MaterialImporter(ExchangeSource source, GltfScene scene, M
     public void ImportNew(int number, int material, string mesh) => SetItems([number],
         material >= 0 && source.Materials.FirstOrDefault(known => known.Number >= 0 && IsNameOf(scene.Materials[material].Name, known.Name)) is { } old ? CopyItem(old.Number) : AddMaterial(material, mesh));
 
+    /// <summary>Czy materiał z pliku wygląda tak samo jak ten z gry.</summary>
+    public bool IsUnchanged(SourceMaterial old, int number) => FindChange(old, number) is null;
+
+    /// <summary>Obraz, który dostanie materiał, razem z jego kolorem i w rozmiarze dla gry. Null, gdy pliku z obrazem nie da się odczytać.</summary>
+    public TextureImage? ReadTexture(int number) => CreateImage(scene.Materials[number]) is { } image ? Fit(image, scene.Materials[number].Image) : null;
+
     /// <summary>Zapisuje listę materiałów, jeśli się zmieniła.</summary>
     public void Finish()
     {
