@@ -135,9 +135,15 @@ public sealed record MapObjectDesign(ResourceFile File, ResourceObject Template,
 
     /// <summary>
     /// Pliki projektu, które są inne niż w grze albo których gra nie ma, według ścieżek. Zastępują pliki gry tylko w tym projekcie, a zapis do moda
-    /// tworzy z nich osobne pliki tego obiektu.
+    /// tworzy z nich osobne pliki tego obiektu albo, przy <see cref="KeepsPaths"/>, zmienia je dla wszystkich.
     /// </summary>
     public IReadOnlyDictionary<string, byte[]> Files { get; init; } = NoFiles;
+
+    /// <summary>
+    /// Zmienione pliki gry trafiają do moda pod tymi samymi ścieżkami, więc zmiana dotyczy każdego obiektu, który ich używa. Bez tego obiekt
+    /// dostaje własne kopie. Pliki gry na dysku zostają bez zmian w obu przypadkach.
+    /// </summary>
+    public bool KeepsPaths { get; init; }
 
     private static readonly IReadOnlyDictionary<string, byte[]> NoFiles = new Dictionary<string, byte[]>();
 
@@ -222,6 +228,14 @@ public sealed record MapObjectDesign(ResourceFile File, ResourceObject Template,
         var fresh = library.WithFiles(import.Files);
         return added.SetLink(fresh, game, node, fresh.GetFile(import.Path));
     }
+
+    /// <summary>Zmienione pliki, które zna gra, a nie należą do tego obiektu. Mogą ich używać też inne obiekty.</summary>
+    public IReadOnlyList<string> FindSharedFiles(IResourceLibrary game) =>
+        [.. Files.Keys.Where(path => game.GetFile(path) is not null && !(IsOwn && path.StartsWith(File.Folder + "/", StringComparison.OrdinalIgnoreCase))).Order(StringComparer.OrdinalIgnoreCase)];
+
+    /// <summary>Plik znowu ma być taki jak w grze, także wtedy, gdy zmienił go już mod z SHANTIRI.</summary>
+    public MapObjectDesign RestoreFile(IResourceLibrary game, string path) =>
+        SetFiles(game, [new(path, game.GetFile(path) is { } file && game.FindOriginal(file) is { } original ? game.ReadBytes(file with { Chosen = original }) : null)]);
 
     /// <summary>Zmienia pliki projektu. Taki sam jak w grze przestaje być zmianą.</summary>
     /// <param name="files">Nowa zawartość albo null, gdy projekt ma już nie mieć tego pliku.</param>

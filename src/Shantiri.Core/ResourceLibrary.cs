@@ -131,6 +131,9 @@ public interface IResourceLibrary
     /// <exception cref="InvalidDataException">Plik tu nie pasuje albo jest uszkodzony.</exception>
     ImportedFile ImportFile(string path, string type, ResourceFile? old, Func<byte[], TextureImage>? decode = null);
 
+    /// <summary>Wersja, którą zastąpił mod zapisany w SHANTIRI, albo null, gdy taki mod tego pliku nie zmienia.</summary>
+    ResourceVersion? FindOriginal(ResourceFile file);
+
     /// <summary>Zawartość wersji <see cref="ResourceFile.Shown"/>.</summary>
     byte[] ReadBytes(ResourceFile file)
     {

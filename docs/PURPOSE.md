@@ -24,7 +24,7 @@ Ustalił właściciel 23 grudnia 2026. Zmiana celu wymaga jego decyzji.
 
 ## Zasady
 
-- Oryginalne pliki gry są tylko do odczytu. Każda zmiana powstaje na kopii.
+- Oryginalne pliki gry są tylko do odczytu i służą za referencję. Program nigdy ich nie zmienia. Każda zmiana trafia do moda, pod tą samą ścieżką co w grze, więc usunięcie jej z moda przywraca oryginał.
 - Program mówi, czego brakuje i czego nie obsługuje. Nie pokazuje po cichu przybliżenia.
 - Zgodność z grą ogłaszamy dopiero po porównaniu z nią.
 

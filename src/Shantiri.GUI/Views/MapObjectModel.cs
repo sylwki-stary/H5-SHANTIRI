@@ -10,6 +10,8 @@ namespace Shantiri.GUI.Views;
 /// <summary>Stan widoku Projektant obiektów: projekty, składany obiekt mapy, jego podgląd i zapis do moda. Pliki gry pozostają bez zmian.</summary>
 internal sealed class MapObjectModel : INotifyPropertyChanged
 {
+    private const int FilesShown = 3;
+
     private readonly CoreSession _session;
 
     // Przejście do innej zakładki nie gubi kroków do cofnięcia. Zostają do zamknięcia programu, a same zmiany zapisuje projekt.
@@ -235,7 +237,8 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
     /// <summary>Co się stało z plikiem z dysku.</summary>
     public string BranchNote { get; private set; } = "";
     public bool CanCopy => IsReady && Branch.Selected is { Link: { IsInline: false, Path.Length: > 0, File: not null } };
-    public bool CanRestore => IsReady && Branch.Selected is { } node && Design!.Files.ContainsKey(node.Link.Path) && _library?.GetFile(node.Link.Path) is not null;
+    public bool CanRestore => IsReady && Branch.Selected is { } node && _library?.GetFile(node.Link.Path) is { } file
+        && (Design!.Files.ContainsKey(file.Path) || _library.FindOriginal(file) is not null);
     public ResourceFile? SelectedFile => Branch.Selected?.Link.File;
 
     /// <summary>Plik jest w grze, więc da się go pokazać w zasobach.</summary>
@@ -309,9 +312,38 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
         : !IsReady ? ""
         : _session.GameFolder is not { IsReady: true } game ? "Najpierw wskaż folder gry."
         : game.FindModPath(ModName) is null ? "Wpisz nazwę moda, która może być nazwą pliku."
+        : AsksTarget && _work!.KeepsPaths is null ? "Wybierz, kogo mają dotyczyć zmienione pliki gry."
         : _isBlocked ? "Najpierw popraw to, co jest zaznaczone na czerwono."
         : Design!.IsOwn && !Design.IsChanged ? "Obiekt nie ma jeszcze zmian do zapisania."
         : "";
+
+    /// <summary>Zmienione pliki gry, których mogą używać też inne obiekty.</summary>
+    private IReadOnlyList<string> SharedFiles => IsReady && _library is { } library ? Design!.FindSharedFiles(library) : [];
+
+    /// <summary>Przed zapisem trzeba wybrać, czy zmienione pliki gry dostanie tylko ten obiekt.</summary>
+    public bool AsksTarget => SharedFiles.Count > 0;
+
+    public string TargetText
+    {
+        get
+        {
+            string[] names = [.. SharedFiles.Select(path => path[(path.LastIndexOf('/') + 1)..])];
+            return names.Length == 0 ? "" : $"Zmienione pliki gry: {string.Join(", ", names.Take(FilesShown))}{(names.Length > FilesShown ? $" i jeszcze {names.Length - FilesShown:N0}" : "")}. Kogo ma dotyczyć zmiana?";
+        }
+    }
+
+    public bool ChangesOnlyThis { get => _work?.KeepsPaths == false; set => SetTarget(value, keepsPaths: false); }
+    public bool ChangesEverywhere { get => _work?.KeepsPaths == true; set => SetTarget(value, keepsPaths: true); }
+
+    private void SetTarget(bool isChosen, bool keepsPaths)
+    {
+        if (!isChosen || _work is not { } work || work.KeepsPaths == keepsPaths)
+            return;
+        work.KeepsPaths = keepsPaths;
+        foreach (var name in (string[])[nameof(ChangesOnlyThis), nameof(ChangesEverywhere), nameof(CanSave), nameof(SaveHint)])
+            PropertyChanged?.Invoke(this, new(name));
+        ShowSource();
+    }
 
     /// <summary>Wynik ostatniego zapisu.</summary>
     public string SaveResult { get; private set; } = "";
@@ -465,7 +497,7 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
     public void RestoreFile()
     {
         if (CanRestore)
-            Change(Design!.SetFiles(_library!, [new(Branch.Selected!.Link.Path, null)]));
+            Change(Design!.RestoreFile(_library!, Branch.Selected!.Link.Path));
     }
 
     private Func<BranchNode, string> DescribeFiles()
@@ -473,6 +505,7 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
         var copies = _id is { } id ? _session.GetProjectFolder(id)?.Copies : null;
         return node => node.Link is not { Path: { Length: > 0 } path } ? "" : node.Link.File is null ? "brak pliku"
             : Design?.Files.ContainsKey(path) == true ? _library?.GetFile(path) is null ? "nowy" : "zmieniony"
+            : _library?.GetFile(path) is { } file && _library.FindOriginal(file) is not null ? "w modzie"
             : copies?.Contains(path) == true ? "kopia" : "";
     }
 
@@ -675,7 +708,9 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
             var folder = _session.GetProjectFolder(id)!;
             if (await _folders.Run(() => folder.Scan(library)) is { Count: > 0 } changes)
                 _works[id].Change(_works[id].Design.SetFiles(library, changes), null);
-            design = _works[id].Design;
+            design = _works[id].Design with { KeepsPaths = _works[id].KeepsPaths == true };
+            if (_works[id].KeepsPaths is null && design.FindSharedFiles(library).Count > 0)
+                throw new InvalidDataException("Inny program zmienił właśnie plik gry w folderze projektu. Wybierz, kogo ma dotyczyć ta zmiana.");
             var result = await Task.Run(() => library.SaveMapObject(mod, design));
             await _folders.Run(() =>
             {
@@ -874,7 +909,7 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
         string source;
         try
         {
-            var shown = design.Name.Trim().Length > 0 ? design : design with { Name = "Bez nazwy" };
+            var shown = (design.Name.Trim().Length > 0 ? design : design with { Name = "Bez nazwy" }) with { KeepsPaths = ChangesEverywhere };
             var files = await Task.Run(() => library.CreateMapObject(shown));
             source = Encoding.UTF8.GetString(files.Files[files.Path]);
         }
@@ -927,6 +962,9 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
     private sealed class Work
     {
         public required MapObjectDesign Design { get; set; }
+
+        /// <summary>Kogo dotyczą zmienione pliki gry. Null, dopóki użytkownik nie wybrał. Pytanie wraca przy każdym zapisie.</summary>
+        public bool? KeepsPaths { get; set; }
         public Stack<MapObjectDesign> Past { get; private set; } = [];
         public Stack<MapObjectDesign> Future { get; private set; } = [];
         public string? LastEdit { get; set; }

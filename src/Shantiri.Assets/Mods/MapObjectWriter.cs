@@ -39,7 +39,8 @@ internal sealed class MapObjectWriter(ResourceLibrary library, MapObjectDesign d
 
     /// <summary>
     /// Zapisuje pliki projektu, do których prowadzi obiekt. Każdy dostaje nową ścieżkę w folderze obiektu, razem z plikami po drodze, więc
-    /// pliki gry zostają bez zmian dla wszystkich innych obiektów.
+    /// inne obiekty dalej używają plików gry. Przy <see cref="MapObjectDesign.KeepsPaths"/> pliki znane grze zostają pod jej ścieżkami, a
+    /// w folderze obiektu są tylko nowe.
     /// </summary>
     /// <returns>Mody, z których są pozostałe pliki.</returns>
     private IEnumerable<string> WriteBranches(string path, string folder)
@@ -54,7 +55,8 @@ internal sealed class MapObjectWriter(ResourceLibrary library, MapObjectDesign d
             var own = reached.Where(IsOwn).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var mover = new ModelMover(known, changed, path);
             // Nowa kopia nie może też trafić na plik z poprzedniego zapisu, którego obiekt nadal używa.
-            var files = mover.Move(folder, null, own, [.. own, path, $"{folder}/{NameFile}", $"{folder}/{DescriptionFile}"]);
+            var files = mover.Move(folder, null, own, [.. own, path, $"{folder}/{NameFile}", $"{folder}/{DescriptionFile}"],
+                design.KeepsPaths ? reached.Where(file => library.GetFile(file) is not null).ToHashSet(StringComparer.OrdinalIgnoreCase) : null);
             foreach (var (name, content) in files)
                 _files[name] = content;
             _moves = mover.Moves;

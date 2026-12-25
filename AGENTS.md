@@ -9,6 +9,14 @@ Cel i granice programu opisuje [docs/PURPOSE.md](docs/PURPOSE.md). Nie dodawaj f
 - Gdy legacy i badania mówią co innego, wygrywają badania.
 - Gdy badania czegoś nie rozstrzygają, nie zgaduj po cichu. Opisz założenie w kodzie i w PR.
 
+## Pliki gry
+
+Zasada właściciela z 25 grudnia 2026:
+
+- Oryginalnych plików gry nigdy nie zmieniamy, nie zastępujemy i nie usuwamy. Są referencją do odczytu.
+- Każda zmiana trafia do moda H5U w `UserMODs`. Zmieniony plik gry ma w modzie tę samą ścieżkę co w grze. Kopia tylko dla jednego obiektu ma własną ścieżkę i powstaje, gdy użytkownik ją wybierze.
+- Każdą zmianę da się cofnąć przez usunięcie jej z moda. „Oryginał” w programie to zawsze plik z gry, a nie wcześniejszy zapis z moda.
+
 ## Kod
 
 - Kod odtwarzający silnik ma komentarz z plikiem badań i adresem funkcji, na przykład `// H5-Render: docs/pseudocode/terrain.md, VA 00B72730`.

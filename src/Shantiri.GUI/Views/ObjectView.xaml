@@ -130,7 +130,7 @@
                   <TextBlock Text="Model" Style="{DynamicResource Secondary}" VerticalAlignment="Center" Margin="0,0,8,0" />
                   <RadioButton Content="Po zmianach" IsChecked="{Binding Exchange.ShowsChanged}" VerticalAlignment="Center" Margin="0,0,8,0"
                                ToolTip="Model z pliku, który zapisał edytor" />
-                  <RadioButton Content="Przed" IsChecked="{Binding Exchange.ShowsOriginal}" VerticalAlignment="Center" ToolTip="Model sprzed zmian" />
+                  <RadioButton Content="Oryginał" IsChecked="{Binding Exchange.ShowsOriginal}" VerticalAlignment="Center" ToolTip="Model z gry, bez zmian z edytora" />
                 </StackPanel>
                 <CheckBox Content="Podziemia" IsChecked="{Binding ShowsUnderground}" VerticalAlignment="Center" Margin="0,0,12,6"
                           Visibility="{Binding HasTwoFloors, Converter={StaticResource ShowWhen}}"

@@ -345,6 +345,15 @@
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>
               </ScrollViewer>
+              <StackPanel Visibility="{Binding AsksTarget, Converter={StaticResource ShowWhen}}" Margin="0,0,0,4">
+                <TextBlock Text="{Binding TargetText}" TextWrapping="Wrap" Margin="0,0,0,4" />
+                <RadioButton GroupName="ChangeTarget" IsChecked="{Binding ChangesOnlyThis}" Margin="0,0,0,4" ToolTip="Obiekt dostaje w modzie własne kopie zmienionych plików. Inne obiekty zostają przy plikach gry.">
+                  <TextBlock Text="Zmień tylko ten obiekt" TextWrapping="Wrap" />
+                </RadioButton>
+                <RadioButton GroupName="ChangeTarget" IsChecked="{Binding ChangesEverywhere}" Margin="0,0,0,4" ToolTip="Mod ma zmienione pliki pod tymi samymi ścieżkami co gra, więc widać je w każdym obiekcie, który ich używa.">
+                  <TextBlock Text="Zmień wszędzie, gdzie gra używa tych plików" TextWrapping="Wrap" />
+                </RadioButton>
+              </StackPanel>
               <TextBlock Text="{Binding SaveHint}" Style="{StaticResource OptionalText}" Margin="0,0,0,8" />
               <TextBlock Text="Nazwa moda" Style="{DynamicResource Caption}" Margin="0,0,0,2" />
               <TextBox Text="{Binding ModName, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Nazwa moda" />

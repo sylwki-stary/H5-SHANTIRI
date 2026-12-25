@@ -14,7 +14,7 @@
         <Button Click="Save" Content="Zapisz w modzie" Style="{DynamicResource PrimaryButton}" IsEnabled="{Binding CanSave}" Margin="0,0,8,8"
                 ToolTip="{Binding SaveHint}" ToolTipService.ShowOnDisabled="True" />
         <Button Click="Restore" Content="Przywróć oryginał" IsEnabled="{Binding CanRestore}" Margin="0,0,0,8" ToolTipService.ShowOnDisabled="True"
-                ToolTip="Usuwa z moda zmiany tego modelu. Pozostałe zmiany w modzie i plik z edytora zostają." />
+                ToolTip="{Binding RestoreHint}" />
       </WrapPanel>
       <TextBlock Text="{Binding ShownHint}" Style="{StaticResource OptionalText}" TextWrapping="Wrap" />
       <TextBlock Text="{Binding Result}" Style="{StaticResource OptionalText}" TextWrapping="Wrap" Margin="0,8,0,0" />

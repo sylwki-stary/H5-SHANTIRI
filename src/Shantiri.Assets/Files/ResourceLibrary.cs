@@ -249,12 +249,26 @@ internal sealed class ResourceLibrary : IResourceLibrary
                 .Select(source => source.Name).Distinct()]);
     }
 
+    public ResourceVersion? FindOriginal(ResourceFile file)
+    {
+        var mods = GetFile(ModArchive.Marker)?.Versions.Select(version => version.Source).ToArray() ?? [];
+        return mods.Contains(file.Winner.Source) ? file.Versions.FirstOrDefault(version => !mods.Contains(version.Source)) : null;
+    }
+
     public MapObjectFiles CreateMapObject(MapObjectDesign design) => new MapObjectWriter(this, design).Write();
 
     public MapObjectFiles SaveMapObject(string path, MapObjectDesign design)
     {
         var result = CreateMapObject(design);
-        ModArchive.Save(path, result.Files, this);
+        var archive = new ModArchive(path);
+        foreach (var (name, content) in result.Files)
+            // Plik taki sam jak w grze nie jest zmianą, więc mod ma go nie mieć. Tak wraca oryginał.
+            if (GetFile(name)?.Versions.FirstOrDefault(version => !version.Source.Path.Equals(path, StringComparison.OrdinalIgnoreCase)) is { } original
+                && Read(GetFile(name)!, original, bytes => bytes).AsSpan().SequenceEqual(content))
+                archive.Remove(name);
+            else
+                archive.Set(name, content);
+        archive.Write(this);
         return result with { NeededMods = [.. result.NeededMods.Where(name => !name.Equals(Path.GetFileName(path), StringComparison.OrdinalIgnoreCase))] };
     }
 
@@ -285,7 +299,7 @@ internal sealed class ResourceLibrary : IResourceLibrary
     /// <summary>Wczytuje cały plik i oddaje go czytnikowi. Każdy błąd w danych kończy się tym samym wyjątkiem.</summary>
     public T Read<T>(ResourceFile file, Func<byte[], T> read) => Read(file, file.Shown, read);
 
-    private T Read<T>(ResourceFile file, ResourceVersion version, Func<byte[], T> read)
+    public T Read<T>(ResourceFile file, ResourceVersion version, Func<byte[], T> read)
     {
         using var stream = Open(file, version);
         var bytes = new byte[stream.Length];

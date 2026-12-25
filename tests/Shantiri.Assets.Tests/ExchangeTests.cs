@@ -268,11 +268,83 @@ public sealed class ExchangeTests : IDisposable
         Assert.True(_game.Import().IsInGame);
         var library = _game.Load();
         var file = library.GetFile(Hero)!;
-        Assert.True(_game.Exchange.HasSaved(file, _game.Mod));
+        Assert.Equal([_game.Mod], _game.Exchange.FindSaved(library, file));
 
-        Assert.Equal(summary.Files, _game.Exchange.Restore(library, file, _game.Mod).Order(StringComparer.OrdinalIgnoreCase));
+        var restored = _game.Exchange.Restore(library, file);
+        Assert.Equal(summary.Files, restored.Files);
+        Assert.Equal([_game.Mod], restored.Mods);
+        Assert.Empty(restored.Others);
         Assert.False(File.Exists(_game.Mod)); // Niczego więcej w nim nie było.
         Assert.Equal(2, _game.Open(Hero).Content.Parts.Count);
+    }
+
+    [Fact]
+    public void Original_comes_from_the_game_and_not_from_the_mod()
+    {
+        _game.Export();
+        var untouched = File.ReadAllBytes(_game.File);
+        AddHat();
+        // Model bez zapisków, na przykład przysłany przez kogoś.
+        File.Delete(Path.ChangeExtension(_game.File, ExchangeNotes.Extension));
+        _game.Exchange.Save(_game.Import(), _game.Mod, ImportTarget.Everywhere);
+
+        var again = _game.Import();
+        Assert.True(again.IsInGame);
+        Assert.Equal((2, 3), (Read(again.Original, Hero).Parts.Count, Read(again.Library, Hero).Parts.Count));
+
+        // Eksport zrobiony już z moda też nie udaje oryginału.
+        _game.Export();
+        Assert.Equal(2, Read(_game.Import().Original, Hero).Parts.Count);
+
+        // Plik z oryginalnym modelem nie ma czego zmieniać, choć w modzie jest inny.
+        File.WriteAllBytes(_game.File, untouched);
+        File.Delete(Path.ChangeExtension(_game.File, ExchangeNotes.Extension));
+        AssertUnchanged(_game.Import());
+    }
+
+    [Fact]
+    public void Original_returns_from_every_mod_and_object()
+    {
+        var other = Path.Combine(Path.GetDirectoryName(_game.Mod)!, "Smok.h5u");
+        var game = Directory.EnumerateFiles(Path.Combine(_game.Game.Path, "data"), "*", SearchOption.AllDirectories).ToDictionary(path => path, File.ReadAllBytes);
+        _game.Export();
+        AddHat();
+        // Ten sam model zapisany z postaci, z jej bliźniaka i z samego pliku Model, w dwóch modach.
+        File.Delete(Path.ChangeExtension(_game.File, ExchangeNotes.Extension));
+        _game.Exchange.Save(_game.Import(Model), _game.Mod, ImportTarget.Everywhere);
+        _game.Exchange.Save(_game.Import(Twin), _game.Mod, ImportTarget.Everywhere);
+        _game.Exchange.Save(_game.Import(Twin), other, ImportTarget.Everywhere);
+        ModArchive.Save(_game.Mod, new Dictionary<string, byte[]> { ["Units/own.txt"] = [1] }, _game.Load());
+        var (library, changed) = _game.Open(Hero);
+        Assert.Equal(3, changed.Parts.Count);
+        Assert.Equal([other, _game.Mod], _game.Exchange.FindSaved(library, library.GetFile(Hero)!).Order());
+
+        var restored = _game.Exchange.Restore(library, library.GetFile(Hero)!);
+
+        Assert.Equal((2, 0), (restored.Mods.Count, restored.Others.Count));
+        Assert.Equal((2, 2), (_game.Open(Hero).Content.Parts.Count, _game.Open(Twin).Content.Parts.Count));
+        Assert.False(File.Exists(other));
+        Assert.Equal("\u0001", ReadGame("Units/own.txt"));
+        library = _game.Load();
+        Assert.Empty(_game.Exchange.FindSaved(library, library.GetFile(Hero)!));
+        // Pliki gry są tylko do odczytu: po całej pracy są takie same co do bajtu i nie przybyło nowych.
+        Assert.Equal(game.Keys.Order(), Directory.EnumerateFiles(Path.Combine(_game.Game.Path, "data"), "*", SearchOption.AllDirectories).Order());
+        Assert.All(game, file => Assert.Equal(file.Value, File.ReadAllBytes(file.Key)));
+        Assert.Throws<InvalidDataException>(() => new ModArchive(Path.Combine(_game.Game.Path, "data", "data.pak")));
+    }
+
+    [Fact]
+    public void Changes_from_foreign_mods_are_named_and_stay()
+    {
+        _game.Export();
+        EditImage("Cloth", PngFile.Write(Paint(16, 16, 10, 200, 10)));
+        _game.Exchange.Save(_game.Import(), _game.Mod, ImportTarget.Everywhere);
+        _game.Game.AddArchive("UserMODs/Cudzy.h5u", ("Units/Rock.(Material).xdb", "<Material/>", DateTime.Now.AddYears(1)));
+        var library = _game.Load();
+
+        Assert.Equal(["Cudzy.h5u"], _game.Exchange.Restore(library, library.GetFile(Hero)!).Others);
+        Assert.False(File.Exists(_game.Mod));
+        Assert.True(File.Exists(Path.Combine(Path.GetDirectoryName(_game.Mod)!, "Cudzy.h5u")));
     }
 
     [Fact]
@@ -341,7 +413,7 @@ public sealed class ExchangeTests : IDisposable
         // Zapis projektanta nie gubi listy plików modelu, a wycofanie modelu przywraca wersję projektanta.
         ModArchive.Save(_game.Mod, new Dictionary<string, byte[]> { ["Units/own.txt"] = [2] }, _game.Load());
         var library = _game.Load();
-        _game.Exchange.Restore(library, library.GetFile(Hero)!, _game.Mod);
+        Assert.Equal(["Test.h5u"], _game.Exchange.Restore(library, library.GetFile(Hero)!).Others);
 
         Assert.Equal(designed, ReadGame(Set));
         Assert.Equal("\u0002", ReadGame("Units/own.txt"));

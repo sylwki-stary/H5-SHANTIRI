@@ -129,6 +129,38 @@ public sealed class BranchTests : IDisposable
     }
 
     [Fact]
+    public void Changed_game_files_can_keep_their_paths_and_go_back()
+    {
+        var game = Load();
+        var file = Path.Combine(_disk, "Moje drewno.png");
+        File.WriteAllBytes(file, PngFile.Write(new(8, 8, new byte[8 * 8 * 4])));
+        var design = Open(game) with { Name = "Znak" };
+        var place = Node(game, design, "Tekstura");
+        design = design.Insert(game, game, place, game.ImportFile(file, "Texture", place.Link.File));
+        Assert.Equal([Model], design.FindSharedFiles(game));
+
+        var result = game.SaveMapObject(ModPath, design with { KeepsPaths = true });
+
+        // Zmieniony model zostaje pod ścieżką z gry, a nowa tekstura należy do obiektu.
+        Assert.Equal((Model, $"{Own}/Moje_drewno.dds"), (result.Moves[Model], result.Moves["Shantiri/Nowe/Moje_drewno/Moje_drewno.dds"]));
+        game = Load();
+        Assert.Contains($"/{Own}/Moje_drewno.(Texture).xdb", Text(game, Model));
+        Assert.Equal((2, "Znaki.h5u"), (game.GetFile(Model)!.Versions.Count, game.GetFile(Model)!.Winner.Source.Name));
+        var saved = MapObjectDesign.Open(game, game.GetFile(result.Path)!);
+        Assert.Equal(Model, saved.Current.Find("Model")!.Link!.Path);
+        Assert.DoesNotContain(BranchNode.Read(game, saved, MapObjectSlot.Model).All, node => node.Link is { Path.Length: > 0, File: null });
+
+        // Powrót do oryginału to brak pliku w modzie, a nie jego druga kopia.
+        Assert.NotNull(game.FindOriginal(game.GetFile(Model)!));
+        saved = saved.RestoreFile(game, Model);
+        game.SaveMapObject(ModPath, saved with { KeepsPaths = true });
+        game = Load();
+        Assert.Single(game.GetFile(Model)!.Versions);
+        Assert.Contains("Wood", Text(game, Model));
+        Assert.Null(game.FindOriginal(game.GetFile(Model)!));
+    }
+
+    [Fact]
     public void Changed_mesh_data_gets_its_own_identifier_once()
     {
         var game = Load();
