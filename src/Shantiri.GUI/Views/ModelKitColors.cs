@@ -96,9 +96,9 @@ internal sealed partial class ModelKitModel
     /// <summary>Szuka w tle kolorów zaznaczonej części, gdy to inna niż poprzednio.</summary>
     private async void FindColors()
     {
-        if (!IsReady || !IsCompose || ShownPart is not { } part || _workshop is not { } workshop || _colored == (workshop, part.File))
+        if (!IsReady || !IsCompose || ShownPart is not { } part || _workshop is not { } workshop || _colored == (workshop, part.Id))
             return;
-        (_colored, _partColors, _isFindingColors) = ((workshop, part.File), [], true);
+        (_colored, _partColors, _isFindingColors) = ((workshop, part.Id), [], true);
         var kit = _kit!;
         IReadOnlyList<PartColor> colors = [];
         try
@@ -109,7 +109,7 @@ internal sealed partial class ModelKitModel
         {
             // Brak pliku zgłosi miniatura tej części.
         }
-        if (_colored != (workshop, part.File))
+        if (_colored != (workshop, part.Id))
             return;
         (_partColors, _isFindingColors) = (colors, false);
         Refresh();

@@ -70,7 +70,7 @@ public sealed class ModelKitStore(string folder)
 
     /// <summary>Część na to samo miejsce, której plik ma dokładnie taką treść, albo null.</summary>
     public KitPart? FindSame(ModelKit kit, string? slot, byte[] content) => kit.Parts.FirstOrDefault(part =>
-        part.Slot == slot && new FileInfo(Path.Combine(GetFolder(kit), part.File)) is { Exists: true } file && file.Length == content.Length && File.ReadAllBytes(file.FullName).AsSpan().SequenceEqual(content));
+        part.Slot == slot && part.Origin is null && new FileInfo(Path.Combine(GetFolder(kit), part.File)) is { Exists: true } file && file.Length == content.Length && File.ReadAllBytes(file.FullName).AsSpan().SequenceEqual(content));
 
     /// <summary>Nazwa, którą przyjmie dysk.</summary>
     public static string Clean(string name, string empty) =>
@@ -90,7 +90,12 @@ public sealed class ModelKitStore(string folder)
         File.Move(temporary, path, overwrite: true);
     }
 
-    public void DeleteFile(ModelKit kit, string name) => File.Delete(Path.Combine(GetFolder(kit), name));
+    public void DeleteFile(ModelKit kit, string name)
+    {
+        // Część z modelu innej jednostki nie ma pliku.
+        if (name.Length > 0)
+            File.Delete(Path.Combine(GetFolder(kit), name));
+    }
 
     /// <summary>Usuwa zestaw razem z jego częściami. Modele zapisane w modach zostają.</summary>
     public void Remove(ModelKit kit)

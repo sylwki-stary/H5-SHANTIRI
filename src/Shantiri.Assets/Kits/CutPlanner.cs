@@ -36,12 +36,7 @@ internal static class CutPlanner
         var body = new string[mesh.Count];
         for (var triangle = 0; triangle < mesh.Count; triangle++)
             body[triangle] = mesh.GetWeights(triangle).GroupBy(weight => bones[weight.Bone], weight => weight.Weight).MaxBy(group => group.Sum())?.Key ?? Torso;
-        foreach (var island in mesh.FindIslands((_, _) => true))
-            if (island.GroupBy(triangle => body[triangle]).MaxBy(group => group.Count()) is { } main && main.Count() >= WholeShare * island.Count)
-                if (main.Count() == island.Count || island.Count < mesh.Count / 4)
-                    foreach (var triangle in island)
-                        body[triangle] = main.Key;
-        Smooth(mesh, body);
+        Settle(mesh, body);
 
         var names = new UniqueNames();
         var whole = new Dictionary<int, KitSlot>();
@@ -74,6 +69,17 @@ internal static class CutPlanner
             slots.Add(found ?? (bone.Parent >= 0 ? slots[bone.Parent] : Torso));
         }
         return [.. slots];
+    }
+
+    /// <summary>Poprawia pierwszy podział: osobne kawałki siatki trafiają w całości do jednego miejsca, a linie są gładkie.</summary>
+    public static void Settle(KitMesh mesh, string[] slots)
+    {
+        foreach (var island in mesh.FindIslands((_, _) => true))
+            if (island.GroupBy(triangle => slots[triangle]).MaxBy(group => group.Count()) is { } main && main.Count() >= WholeShare * island.Count)
+                if (main.Count() == island.Count || island.Count < mesh.Count / 4)
+                    foreach (var triangle in island)
+                        slots[triangle] = main.Key;
+        Smooth(mesh, slots);
     }
 
     /// <summary>Wygładza linie: trójkąt otoczony innym miejscem przechodzi do niego, a oderwany skrawek do sąsiada.</summary>

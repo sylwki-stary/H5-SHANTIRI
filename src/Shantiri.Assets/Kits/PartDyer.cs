@@ -81,7 +81,7 @@ internal static class PartDyer
             if (materials[number].Image is not (>= 0 and var file))
                 continue;
             var image = Change(PngFile.Read(part.Images[file].File), changes);
-            materials[number] = materials[number] with { Name = materials[number].Name + suffix };
+            materials[number] = materials[number] with { Name = materials[number].Name + suffix, Game = materials[number].Game is { } game ? game with { IsRepainted = true } : null };
             images[file] = new(materials[number].Name, PngFile.Write(image));
             var levels = DdsReader.ReadLevels(DdsWriter.Write(image, DdsWriter.ChooseFormat(image)));
             foreach (var (index, mesh) in part.Meshes.Index())

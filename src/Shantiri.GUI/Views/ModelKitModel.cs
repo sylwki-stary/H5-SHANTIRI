@@ -80,6 +80,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
             ShowRows();
         };
         Start.Created += Create;
+        Borrow = new(session, _pictures);
         _kits = [.. session.Kits.Load(out var problems)];
         session.Messages.Report("kits", [.. problems.Select(text => new Message(MessageSeverity.Warning, text, ViewIds.ModelKit))]);
         session.PropertyChanged += (_, _) =>
@@ -94,6 +95,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
 
     public ModelKitStart Start { get; } = new();
+    public ModelKitBorrow Borrow { get; }
     public AnimationPlayer Player { get; }
     public SceneLighting Lighting { get; } = new();
     public IModelRenderer? Renderer => _session.Renderer;
@@ -117,7 +119,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
 
     /// <summary>Widać wybór jednostki dla nowego zestawu.</summary>
     public bool IsStart { get; private set; } = true;
-    public bool IsKit => !IsStart;
+    public bool IsKit => !IsStart && !IsBorrow;
     public bool CanCloseStart => IsStart && _kit is not null;
 
     /// <summary>Model jest wczytany.</summary>
@@ -267,7 +269,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
                     : "Dodatek, na przykład kapelusz albo naramiennik, leży na modelu i niczego nie zastępuje. Zestaw nie ma jeszcze żadnego.")] : [new("", "W tym miejscu model nie ma nic.")];
             return
             [
-                new("Źródło", ShownPart is { } part ? $"plik {part.File} w folderze zestawu" : "oryginalny model z gry"),
+                new("Źródło", ShownPart is { Origin: { } origin } ? $"model {origin.Model} z gry, przeliczony na szkielet tej jednostki" : ShownPart is { } part ? $"plik {part.File} w folderze zestawu" : "oryginalny model z gry"),
                 .. picture.IsReady && picture.Problem.Length == 0 ? (PropertyText[])[new("Trójkąty", $"{picture.Triangles:N0}"), new("Kości", CheckRow.JoinShort(picture.Bones))] : [],
                 .. picture.Problem.Length > 0 ? (PropertyText[])[new("Problem", picture.Problem)] : [],
                 .. ShownPart is null ? [] : (PropertyText[])[new("Zastępuje", ShownPart.IsAddition ? "nic, leży na modelu" : $"oryginalną część: {SlotTitle}")],
@@ -866,7 +868,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
 
     public void ShowStart()
     {
-        IsStart = true;
+        (IsStart, IsBorrow) = (true, false);
         Player.Pause();
         Refresh();
     }
@@ -926,6 +928,8 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
     {
         var opening = ++_opening;
         EndStroke();
+        IsBorrow = false;
+        Borrow.Close();
         var isSame = keeps && kit is not null && kit.Folder == _kit?.Folder;
         var wasStart = IsStart && isSame;
         if (!isSame)
@@ -1544,7 +1548,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
         Refresh();
     }
 
-    private static string DescribeAdded(KitPart part) => $"Część „{part.Name}” jest w folderze zestawu i od razu na modelu.";
+    private static string DescribeAdded(KitPart part) => $"Część „{part.Name}” jest w {(part.Origin is null ? "folderze zestawu" : "zestawie")} i od razu na modelu.";
 
     private void Select(KitPart part) => (_slot, _group, _tile) = (part.Slot, part.IsAddition ? KitGroup.Find(part.Group).Id : null, part.IsAddition ? part.Id : null);
 
@@ -1642,12 +1646,96 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
             .. added.Count switch
             {
                 0 => ["Nie dodano żadnej części."],
-                1 when problems.Count == 0 => [$"Część „{added[0].Name}” jest w folderze zestawu i od razu na modelu."],
-                _ => places.Prepend($"Nowe części w folderze zestawu: {added.Count}."),
+                1 when problems.Count == 0 => [DescribeAdded(added[0])],
+                _ => places.Prepend($"Nowe części w zestawie: {added.Count}."),
             },
             .. problems,
         ];
         (Result, HasFailed) = (string.Join('\n', lines), added.Count == 0);
+    }
+
+    // Części innych jednostek
+
+    /// <summary>Widać wybór części z modeli, których szkielet pasuje do tej jednostki.</summary>
+    public bool IsBorrow { get; private set; }
+
+    public void ShowBorrow()
+    {
+        if (!CanAddFiles || _kit is not { } kit || _workshop is not { } workshop || _library is not { } library)
+            return;
+        EndPlacing();
+        (IsBorrow, Result) = (true, "");
+        Player.Pause();
+        Borrow.Show(library, kit, workshop, _kits);
+        Refresh();
+    }
+
+    public void CloseBorrow()
+    {
+        IsBorrow = false;
+        Borrow.Close();
+        Refresh();
+    }
+
+    /// <summary>Dodaje do zestawu wybrane części i od razu je zakłada. Cofnięcie zdejmuje wszystkie naraz.</summary>
+    public async void AddBorrowed()
+    {
+        if (!IsBorrow || !Borrow.CanAdd || _workshop is not { } workshop || _kit is not { } start)
+            return;
+        var (tiles, added, problems) = (Borrow.Chosen, new List<KitPart>(), new List<string>());
+        CloseBorrow();
+        (_isAdding, Result, HasFailed) = (true, "Przeliczam części na szkielet tej jednostki.", false);
+        Refresh();
+        try
+        {
+            foreach (var tile in tiles)
+                try
+                {
+                    var check = tile.Take is { } take ? await Task.Run(() => take(start)) : null;
+                    if (_workshop != workshop || _kit is not { } kit)
+                        return; // W tym czasie otwarto inny zestaw. Dodane części są już zapisane.
+                    if (check is { CanAdd: false })
+                        throw new InvalidDataException(string.Join(' ', check.Notes.Where(note => note.IsProblem).Select(note => note.Text)));
+                    if ((check is null ? kit.Parts.FirstOrDefault(part => part.Slot == tile.Part.Slot && tile.Part.Origin!.IsSame(part.Origin)) : _session.Kits.FindSame(kit, check.Slot, check.Content)) is { } same)
+                    {
+                        problems.Add($"{tile.Part.Name}: ta część już jest w zestawie jako „{same.Name}”.");
+                        continue;
+                    }
+                    KitPart part;
+                    if (check is null)
+                        kit = kit with { Parts = [.. kit.Parts, part = tile.Part with { Id = ModelKit.CreateId(), Name = kit.FindFreeName(tile.Part.Name) }] };
+                    else
+                    {
+                        kit = _session.Kits.AddPart(kit, tile.Part.Name, check.Slot, check.Triangles, check.Content, out part, check.Slot is null ? tile.Part.Group ?? check.Group : null);
+                        part = part with { Dyes = tile.Part.Dyes, HidesBody = tile.Part.HidesBody && part.IsAddition };
+                        kit = kit.WithPart(part);
+                    }
+                    if ((check?.OpenPoints ?? tile.OpenPoints) is > 0 and var open)
+                        problems.Add($"{part.Name}: brzeg części nie domyka się w {ResourceText.Count(open, "punkcie", "punktach", "punktach")}.");
+                    added.Add(part);
+                    Change(kit);
+                }
+                catch (Exception e) when (IsDiskProblem(e))
+                {
+                    problems.Add($"{tile.Part.Name}: {e.Message}");
+                }
+        }
+        finally
+        {
+            _isAdding = false;
+            Result = "";
+            if (_workshop == workshop && _kit is { } kit)
+            {
+                if (added.Count > 0)
+                {
+                    _looks.Add(KitWork.Read(kit));
+                    Change(kit with { Look = added.Aggregate(kit.Look, (look, part) => part.IsAddition ? look.Toggle(part.Id) : look.Choose(part.Slot!, part.Id)) });
+                    ShowView();
+                }
+                ShowAdded(added, problems);
+            }
+            Refresh();
+        }
     }
 
     private void Fail(string text)

@@ -35,6 +35,20 @@
         </DataTemplate.Triggers>
       </DataTemplate>
 
+      <DataTemplate x:Key="Tile">
+        <StackPanel Width="92" ToolTip="{Binding}">
+          <Border x:Name="Frame" Height="80" Background="{DynamicResource FrameBackground}" BorderThickness="2" BorderBrush="Transparent">
+            <Image Source="{Binding Picture.Image}" Stretch="Uniform" />
+          </Border>
+          <TextBlock Text="{Binding Name}" TextAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,4,0,0" />
+        </StackPanel>
+        <DataTemplate.Triggers>
+          <DataTrigger Binding="{Binding IsChosen}" Value="True">
+            <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource Accent}" />
+          </DataTrigger>
+        </DataTemplate.Triggers>
+      </DataTemplate>
+
       <DataTemplate x:Key="PlaceRow">
         <StackPanel Margin="0,0,0,6">
           <StackPanel Orientation="Horizontal">
@@ -69,6 +83,11 @@
           <PropertyGroupDescription PropertyName="Section" />
         </CollectionViewSource.GroupDescriptions>
       </CollectionViewSource>
+      <CollectionViewSource x:Key="BorrowTiles" Source="{Binding Borrow.Tiles}">
+        <CollectionViewSource.GroupDescriptions>
+          <PropertyGroupDescription PropertyName="Section" />
+        </CollectionViewSource.GroupDescriptions>
+      </CollectionViewSource>
     </Grid.Resources>
     <!-- Nowy zestaw -->
     <Border Style="{DynamicResource Card}" Margin="24,20" MaxWidth="620" HorizontalAlignment="Left" Visibility="{Binding IsStart, Converter={StaticResource ShowWhen}}">
@@ -76,7 +95,7 @@
         <StackPanel DockPanel.Dock="Top">
           <TextBlock Text="Nowy zestaw części" Style="{DynamicResource SectionHeading}" />
           <TextBlock Style="{DynamicResource Secondary}" Margin="0,0,0,12"
-                     Text="Wybierz jednostkę. Program podzieli jej model na głowę, tułów, ręce, nogi i broń, a podział możesz potem poprawić. Zestaw pasuje tylko do tej jednostki, bo korzysta z jej szkieletu i animacji. Pliki gry się nie zmienią." />
+                     Text="Wybierz jednostkę. Program podzieli jej model na głowę, tułów, ręce, nogi i broń, a podział możesz potem poprawić. Zestaw korzysta ze szkieletu i animacji tej jednostki, a części można potem brać także z modeli, które mają pasujący szkielet, na przykład z jej ulepszeń. Pliki gry się nie zmienią." />
           <TextBox x:Name="UnitSearch" Text="{Binding Start.Text, UpdateSourceTrigger=PropertyChanged, Delay=200}" Tag="Szukaj" Margin="0,0,0,8" AutomationProperties.Name="Szukaj jednostki" />
         </StackPanel>
         <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
@@ -101,6 +120,67 @@
               </DataTemplate>
             </ListBox.ItemTemplate>
           </ListBox>
+        </Grid>
+      </DockPanel>
+    </Border>
+
+    <!-- Części innych jednostek -->
+    <Border Style="{DynamicResource Card}" Margin="24,20" MaxWidth="1040" HorizontalAlignment="Left" Visibility="{Binding IsBorrow, Converter={StaticResource ShowWhen}}">
+      <DockPanel Width="980">
+        <StackPanel DockPanel.Dock="Top">
+          <TextBlock Text="Weź z innej jednostki" Style="{DynamicResource SectionHeading}" />
+          <TextBlock Style="{DynamicResource Secondary}" Margin="0,0,0,12"
+                     Text="Program porównał szkielety modeli z gry i pokazuje te, które pasują do tej jednostki. Wybrane części przeliczy na jej wielkość i pozę. Części z gry nie kopiuje, zestaw pamięta tylko, skąd je wziąć." />
+        </StackPanel>
+        <WrapPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+          <Button x:Name="AddBorrowedButton" Content="{Binding Borrow.AddText}" Style="{DynamicResource PrimaryButton}" Click="AddBorrowed" IsEnabled="{Binding Borrow.CanAdd}" Margin="0,0,8,0" />
+          <Button x:Name="CloseBorrowButton" Content="Wróć" Click="CloseBorrow" />
+        </WrapPanel>
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="300" />
+            <ColumnDefinition Width="16" />
+            <ColumnDefinition />
+          </Grid.ColumnDefinitions>
+          <TextBlock Text="{Binding Borrow.ListText}" Style="{StaticResource OptionalText}" Margin="0,4,0,0" />
+          <ListBox x:Name="RelativeItems" ItemsSource="{Binding Borrow.Rows}" SelectedItem="{Binding Borrow.Selected}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                   AutomationProperties.Name="Modele z pasującym szkieletem" Visibility="{Binding Borrow.HasRows, Converter={StaticResource ShowWhen}}">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <StackPanel ToolTip="{Binding Relative.Model.Path}">
+                  <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Text="{Binding Fit}" Style="{DynamicResource Caption}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                  <TextBlock Text="{Binding Folder}" Style="{DynamicResource Caption}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                </StackPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+          <DockPanel Grid.Column="2">
+            <TextBlock DockPanel.Dock="Top" Text="{Binding Borrow.TilesText}" Style="{StaticResource OptionalText}" Margin="0,4,0,8" />
+            <ListBox x:Name="BorrowItems" ItemsSource="{Binding Source={StaticResource BorrowTiles}}" SelectionMode="Multiple" ItemTemplate="{StaticResource Tile}" IsSynchronizedWithCurrentItem="False"
+                     ScrollViewer.CanContentScroll="False" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Części tego modelu">
+              <ListBox.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <WrapPanel />
+                </ItemsPanelTemplate>
+              </ListBox.ItemsPanel>
+              <ListBox.ItemContainerStyle>
+                <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                  <Setter Property="Padding" Value="6" />
+                  <Setter Property="IsSelected" Value="{Binding IsChosen}" />
+                </Style>
+              </ListBox.ItemContainerStyle>
+              <ListBox.GroupStyle>
+                <GroupStyle>
+                  <GroupStyle.HeaderTemplate>
+                    <DataTemplate>
+                      <TextBlock Text="{Binding Name}" Style="{DynamicResource Strong}" Margin="4,8,4,6" />
+                    </DataTemplate>
+                  </GroupStyle.HeaderTemplate>
+                </GroupStyle>
+              </ListBox.GroupStyle>
+            </ListBox>
+          </DockPanel>
         </Grid>
       </DockPanel>
     </Border>
@@ -174,9 +254,11 @@
             <Button DockPanel.Dock="Right" Content="Otwórz folder" Click="OpenPartsFolder" Margin="8,0,0,0" ToolTip="{Binding PartsFolder, StringFormat=Tu leżą części tego zestawu: {0}}" />
             <Button DockPanel.Dock="Right" x:Name="AddFilesButton" Content="Dodaj części…" Click="AddFiles" IsEnabled="{Binding CanAddFiles}" Margin="8,0,0,0"
                     ToolTip="Wskaż jeden albo kilka plików .glb. Program rozpozna miejsce każdej części i zapisze ją w swoim folderze. Pliki możesz też przeciągnąć na okno." />
+            <Button DockPanel.Dock="Right" x:Name="BorrowButton" Content="Weź z innej jednostki…" Click="ShowBorrow" IsEnabled="{Binding CanAddFiles}" Margin="8,0,0,0"
+                    ToolTip="Pokazuje modele z pasującym szkieletem, na przykład ulepszenia tej jednostki, i ich części." />
             <TextBlock Text="{Binding TilesTitle}" Style="{DynamicResource Strong}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
           </DockPanel>
-          <ListBox x:Name="TileItems" ItemsSource="{Binding Tiles}" SelectedItem="{Binding SelectedTile}" MaxHeight="262" ScrollViewer.CanContentScroll="False"
+          <ListBox x:Name="TileItems" ItemsSource="{Binding Tiles}" SelectedItem="{Binding SelectedTile}" ItemTemplate="{StaticResource Tile}" MaxHeight="262" ScrollViewer.CanContentScroll="False"
                    ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Części do wyboru" PreviewMouseLeftButtonUp="ToggleClicked" KeyDown="ToggleWithKey">
             <ListBox.ItemsPanel>
               <ItemsPanelTemplate>
@@ -188,21 +270,6 @@
                 <Setter Property="Padding" Value="6" />
               </Style>
             </ListBox.ItemContainerStyle>
-            <ListBox.ItemTemplate>
-              <DataTemplate>
-                <StackPanel Width="92" ToolTip="{Binding Name}">
-                  <Border x:Name="Frame" Height="80" Background="{DynamicResource FrameBackground}" BorderThickness="2" BorderBrush="Transparent">
-                    <Image Source="{Binding Picture.Image}" Stretch="Uniform" />
-                  </Border>
-                  <TextBlock Text="{Binding Name}" TextAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,4,0,0" />
-                </StackPanel>
-                <DataTemplate.Triggers>
-                  <DataTrigger Binding="{Binding IsChosen}" Value="True">
-                    <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource Accent}" />
-                  </DataTrigger>
-                </DataTemplate.Triggers>
-              </DataTemplate>
-            </ListBox.ItemTemplate>
           </ListBox>
         </StackPanel>
 

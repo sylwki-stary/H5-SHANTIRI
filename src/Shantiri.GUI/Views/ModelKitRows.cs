@@ -36,6 +36,43 @@ internal sealed record PartTile(string? Id, string Name, bool IsChosen, PartPict
     public override string ToString() => IsChosen ? $"{Name}, wybrane" : Name;
 }
 
+/// <summary>Model, z którego można wziąć części.</summary>
+internal sealed record RelativeRow(ModelRelative Relative)
+{
+    public string Name => Relative.Model.ShortName;
+    public string Fit => $"{(Relative.Share > 0.98f ? "Pasuje w całości" : Relative.Share > 0.8f ? "Pasuje prawie w całości" : "Pasuje częściowo")}: {Relative.Shared} z {Relative.Bones} kości";
+    public string Folder => Relative.Model.Folder;
+    public override string ToString() => $"{Name}, {Fit}";
+}
+
+/// <summary>Część innej jednostki do wyboru.</summary>
+/// <param name="section">Nagłówek, pod którym leży.</param>
+/// <param name="info">Dopisek do nazwy w dymku.</param>
+/// <param name="openPoints">W ilu punktach krawędź części z gry nie styka się z ciałem.</param>
+/// <param name="take">Przelicza część z zestawu użytkownika. Null, gdy to część z gry, bo ta jest już przeliczona.</param>
+// Klasa, bo lista gubi pozycje, których skrót zmienia się po zaznaczeniu.
+internal sealed class BorrowTile(string section, string name, string info, KitPart part, int openPoints, PartPicture picture, Func<ModelKit, PartCheck>? take, Action changed)
+{
+    public string Section => section;
+    public string Name => name;
+    public KitPart Part => part;
+    public int OpenPoints => openPoints;
+    public PartPicture Picture => picture;
+    public Func<ModelKit, PartCheck>? Take => take;
+
+    public bool IsChosen
+    {
+        get;
+        set
+        {
+            field = value;
+            changed();
+        }
+    }
+
+    public override string ToString() => $"{name}, {info}";
+}
+
 internal sealed record VariantRow(string Name, string Info, bool IsShown, PartPicture Picture)
 {
     public override string ToString() => $"{Name}, {Info}";

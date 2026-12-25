@@ -7,13 +7,16 @@ namespace Shantiri.Core;
 /// <param name="IsWhole">Miejsce zajmuje całą osobną siatkę, na przykład broń, więc nie ma krawędzi cięcia.</param>
 public sealed record KitSlot(string Id, string Name, bool IsWhole = false);
 
-/// <summary>Własna część z edytora grafiki.</summary>
+/// <summary>Część z edytora grafiki albo z modelu innej jednostki.</summary>
 /// <param name="Slot">Miejsce, w którym zastępuje część z gry, albo null, gdy to dodatek nakładany na model.</param>
-/// <param name="File">Nazwa pliku .glb w folderze zestawu.</param>
+/// <param name="File">Nazwa pliku .glb w folderze zestawu. Pusta, gdy część ma <see cref="Origin"/>.</param>
 public sealed record KitPart(string Id, string Name, string? Slot, string File, int Triangles)
 {
     [JsonIgnore]
     public bool IsAddition => Slot is null;
+
+    /// <summary>Skąd program bierze część z modelu innej jednostki. Null, gdy część ma własny plik.</summary>
+    public KitOrigin? Origin { get; init; }
 
     /// <summary>Poprawka położenia, taka sama w każdym wyglądzie zestawu.</summary>
     public KitPlace Place { get; init; } = KitPlace.Original;

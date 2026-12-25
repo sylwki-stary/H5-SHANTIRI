@@ -14,6 +14,12 @@ public interface IModelDesigner
     /// <summary>Zestaw z cięciem zaproponowanym według kości.</summary>
     ModelKit CreateKit(IResourceLibrary library, ResourceFile model, string name);
 
+    /// <summary>
+    /// Modele z gry, których szkielet pasuje do szkieletu tego, od najbardziej podobnego. Czyta szkielety wszystkich modeli, więc trwa dłużej.
+    /// Spis musi znać powiązania.
+    /// </summary>
+    IReadOnlyList<ModelRelative> FindRelatives(IResourceLibrary library, string model, CancellationToken cancellation = default);
+
     /// <summary>Otwiera zestaw do pracy.</summary>
     /// <param name="folder">Folder z plikami części.</param>
     IModelWorkshop Open(IResourceLibrary library, ModelKit kit, string folder);
@@ -78,6 +84,14 @@ public interface IModelWorkshop
 
     /// <summary>Miejsce, do którego krawędzi pasuje część z tego pliku, albo null, gdy wygląda na dodatek.</summary>
     string? GuessSlot(ModelKit kit, string path);
+
+    /// <summary>Części, na które dzieli się model innej jednostki przy tym samym cięciu, już przeliczone na ten szkielet. Niczego nie zapisuje.</summary>
+    /// <param name="model">Ścieżka modelu w grze.</param>
+    IReadOnlyList<RelativePart> FindParts(ModelKit kit, string model);
+
+    /// <summary>Przelicza na ten szkielet własną część z zestawu innej jednostki, razem z jej położeniem i ruchem. Niczego nie zapisuje.</summary>
+    /// <param name="workshop">Otwarty zestaw tamtej jednostki.</param>
+    PartCheck Take(ModelKit kit, IModelWorkshop workshop, ModelKit from, string part);
 
     /// <summary>Dosuwa część do ciała bez zmiany jej kształtu, aż się go dotknie.</summary>
     /// <returns>Nowa wartość <see cref="KitPart.Place"/>.</returns>

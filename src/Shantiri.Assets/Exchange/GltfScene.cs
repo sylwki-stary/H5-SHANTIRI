@@ -62,7 +62,14 @@ internal sealed record GltfMaterial(string Name, Vector4 Color, int Image)
 
     /// <summary>Przesunięcie, obrót i skala współrzędnych tekstury.</summary>
     public Matrix3x2 TextureMove { get; init; } = Matrix3x2.Identity;
+
+    /// <summary>Materiał innego modelu z gry, z którego pochodzi ten. Nie trafia do pliku .glb.</summary>
+    public GameMaterial? Game { get; init; }
 }
+
+/// <param name="Number">Miejsce na liście materiałów tamtego modelu.</param>
+/// <param name="IsRepainted">Obraz jest już inny niż w grze, więc materiał potrzebuje własnej tekstury.</param>
+internal sealed record GameMaterial(ExchangeSource Source, int Number, bool IsRepainted = false);
 
 internal sealed record GltfImage(string Name, byte[] File);
 

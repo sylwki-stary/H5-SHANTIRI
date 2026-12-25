@@ -229,6 +229,12 @@ public partial class ModelKitView : UserControl, IResourceView, IStateView
         }
     }
 
+    private void ShowBorrow(object sender, RoutedEventArgs e) => Model.ShowBorrow();
+
+    private void CloseBorrow(object sender, RoutedEventArgs e) => Model.CloseBorrow();
+
+    private void AddBorrowed(object sender, RoutedEventArgs e) => Model.AddBorrowed();
+
     private void AddFiles(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFileDialog { Title = "Wskaż nowe części", Filter = "Modele z Blendera|*.glb", Multiselect = true };

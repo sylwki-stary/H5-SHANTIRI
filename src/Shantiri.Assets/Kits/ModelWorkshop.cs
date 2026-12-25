@@ -30,6 +30,8 @@ internal sealed class ModelWorkshop : IModelWorkshop
     private readonly Dictionary<string, (ReadyPart Part, KitPart Known, byte[] Cut, PlacedPart Placed)> _placed = [];
     private readonly Lazy<(PartPlacer Placer, PartRig Rig, BodyCover Cover)> _tools;
     private readonly Dictionary<string, (ReadyPart Source, string Key, ReadyPart Part)> _dyed = [];
+    private readonly Dictionary<string, RelativeModel> _relatives = [];
+    private readonly Dictionary<string, (byte[] Cut, ReadyPart Part)> _borrowed = [];
 
     public ModelWorkshop(ResourceLibrary game, string model, string folder, IAnimator animator, Func<byte[], TextureImage>? decode)
     {
@@ -158,21 +160,100 @@ internal sealed class ModelWorkshop : IModelWorkshop
             .SelectMany(vertex => ModelExporter.ReadInfluences(content.Skin[vertex])).Select(influence => influence.Joint);
     }
 
-    public PartCheck Check(ModelKit kit, string path, string? slot, bool isPulled)
+    public PartCheck Check(ModelKit kit, string path, string? slot, bool isPulled) => Check(kit, ReadScene(path), Path.GetFileNameWithoutExtension(path), slot, isPulled);
+
+    private PartCheck Check(ModelKit kit, GltfScene scene, string name, string? slot, bool isPulled)
     {
         CheckShape(kit);
-        var scene = ReadScene(path);
         var edge = slot is null ? null : CreateEdge(kit, FindSlot(kit, slot));
         var reader = new PartReader(_source, _decode);
-        var part = reader.Read(scene, Path.GetFileNameWithoutExtension(path), edge, isPulled, out var open);
+        var part = reader.Read(scene, name, edge, isPulled, out var open);
         const string id = "nowa";
         var look = slot is null ? new KitLook { Additions = [id] } : new KitLook().Choose(slot, id);
         var bones = NameBones(part.Meshes.SelectMany(mesh => mesh.Vertices).SelectMany(vertex => vertex.Skin));
         return new(Build(kit, look, 0, part), slot, part.Meshes.Sum(mesh => mesh.Indices.Length / 3), bones, reader.Textures, edge?.Count ?? 0, open, reader.Notes)
         {
-            Content = PartReader.Write(part, _scene.Value, Path.GetFileNameWithoutExtension(path)),
+            Content = PartReader.Write(part, _scene.Value, name),
             Group = slot is null ? _tools.Value.Rig.GuessGroup(part) : null,
         };
+    }
+
+    // Części innych jednostek
+
+    public IReadOnlyList<RelativePart> FindParts(ModelKit kit, string model)
+    {
+        CheckShape(kit);
+        var relative = OpenRelative(model);
+        var (file, own) = (_clean.GetFile(model)!, _clean.GetFile(kit.Model)!);
+        // Ulepszenie z dodatku do gry bywa zapisane pod nazwą zwykłej jednostki, tylko w innym folderze.
+        var name = file.ShortName == own.ShortName ? $"{file.ShortName} ({file.Folder[(file.Folder.LastIndexOf('/') + 1)..]})" : file.ShortName;
+        var parts = new List<RelativePart>();
+        foreach (var piece in relative.Split(kit, _source, _mesh))
+        {
+            var edge = FindEdge(kit, piece.Slot);
+            var origin = new KitOrigin(model, relative.Mesh.Shape, KitOrigin.Pack(piece.Triangles));
+            var ready = relative.Build(origin.Has, name, edge, out var open);
+            parts.Add(new(new(ModelKit.CreateId(), $"{piece.Name}, {name}", piece.Slot?.Id, "", ready.Meshes.Sum(mesh => mesh.Indices.Length / 3))
+            {
+                Origin = origin,
+                Group = piece.Slot is null ? _tools.Value.Rig.GuessGroup(ready) : null,
+            }, edge?.Count ?? 0, open));
+        }
+        return parts;
+    }
+
+    public PartCheck Take(ModelKit kit, IModelWorkshop workshop, ModelKit from, string part)
+    {
+        var (other, known) = ((ModelWorkshop)workshop, from.FindPart(part) ?? throw new InvalidDataException("Tej części nie ma już w tamtym zestawie."));
+        if (other._source.Skeleton is not { } bones || _source.Skeleton is not { } skeleton)
+            throw new InvalidDataException("Części można przenosić tylko między modelami, które mają szkielet.");
+        // Kolory zostają ustawieniem, żeby dało się je dalej zmieniać. Położenie i ruch liczą się na tamtym ciele, więc trafiają do siatki.
+        var ready = Embed(new BoneMatch(bones, skeleton).Move(other.Place(from.WithPart(known with { Dyes = [] }), part).Part));
+        var slot = known.Slot is null ? null : from.Slots.First(slot => slot.Id == known.Slot) is { IsWhole: true } whole ? kit.Slots.FirstOrDefault(slot => slot.IsWhole && slot.Name == whole.Name)
+            : kit.Slots.FirstOrDefault(slot => slot.Id == known.Slot);
+        return Check(kit, GltfReader.Read(PartReader.Write(ready, _scene.Value, known.Name)), known.Name, slot?.Id, isPulled: true);
+    }
+
+    /// <summary>Tekstura z gry, z której korzysta część, trafia do jej pliku, bo ten model jej nie ma.</summary>
+    private static ReadyPart Embed(ReadyPart part)
+    {
+        var (materials, images) = (part.Materials.ToArray(), part.Images.ToList());
+        foreach (var (index, mesh) in part.Meshes.Index())
+            if (materials[mesh.Material].Image < 0 && part.Looks[index].Texture is { } texture)
+            {
+                images.Add(new(materials[mesh.Material].Name, PngFile.Write(texture.Levels[0])));
+                materials[mesh.Material] = materials[mesh.Material] with { Image = images.Count - 1, WrapX = texture.WrapX, WrapY = texture.WrapY, IsTwoSided = part.Looks[index].IsTwoSided };
+            }
+        return part with { Materials = materials, Images = images };
+    }
+
+    private RelativeModel OpenRelative(string model)
+    {
+        lock (_lock)
+        {
+            if (_relatives.TryGetValue(model, out var known))
+                return known;
+            var file = _clean.GetFile(model) ?? throw new InvalidDataException($"Gra nie ma już modelu {model}, z którego jest ta część.");
+            return _relatives[model] = new(ModelExchange.ReadGame(_clean, file, out _, _ => false), _source);
+        }
+    }
+
+    private CutEdge? FindEdge(ModelKit kit, KitSlot? slot) => slot is null or { IsWhole: true } ? null : CreateEdge(kit, FindSlot(kit, slot.Id));
+
+    private ReadyPart Load(ModelKit kit, KitPart part, KitOrigin origin)
+    {
+        // Kopie części mają wspólny przepis, więc mają też wspólne tekstury.
+        var key = $"{origin.Model}|{part.Slot}|{Convert.ToHexString(origin.Triangles)}";
+        lock (_lock)
+            if (_borrowed.TryGetValue(key, out var known) && known.Cut == kit.Cut)
+                return known.Part;
+        var relative = OpenRelative(origin.Model);
+        if (relative.Mesh.Shape != origin.Shape)
+            throw new InvalidDataException($"Model {origin.Model} jest w grze inny niż wtedy, gdy wzięto z niego część „{part.Name}”. Weź ją jeszcze raz.");
+        var ready = relative.Build(origin.Has, part.Name, FindEdge(kit, kit.Slots.FirstOrDefault(slot => slot.Id == part.Slot)), out _);
+        lock (_lock)
+            _borrowed[key] = (kit.Cut, ready);
+        return ready;
     }
 
     public ModelImport Compose(ModelKit kit, KitLook look)
@@ -211,7 +292,7 @@ internal sealed class ModelWorkshop : IModelWorkshop
 
             int AddMaterial(GltfMaterial material)
             {
-                if (material.Image < 0 && materials.FindIndex(known => known.Name == material.Name) is >= 0 and var known)
+                if (material is { Image: < 0, Game: null } && materials.FindIndex(known => known.Name == material.Name) is >= 0 and var known)
                     return known;
                 if (added.TryGetValue((part.Images, material), out var same))
                     return same;
@@ -410,6 +491,8 @@ internal sealed class ModelWorkshop : IModelWorkshop
     private ReadyPart Load(ModelKit kit, string id)
     {
         var part = kit.FindPart(id) ?? throw new InvalidDataException("Tej części nie ma już w zestawie.");
+        if (part.Origin is { } origin)
+            return Load(kit, part, origin);
         var path = Path.Combine(_folder, part.File);
         lock (_lock)
         {

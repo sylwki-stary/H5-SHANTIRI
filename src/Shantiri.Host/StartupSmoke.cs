@@ -431,6 +431,14 @@ internal static class StartupSmoke
         Click("MirrorButton");
         if (!await WaitFor(() => session.Kits.Load(out _) is [{ Parts: [{ IsMirrored: false, Group: not null } first, _, { IsMirrored: true } copy], Look.Additions.Count: 2 }] && copy.File == first.File))
             errors.WriteLine("Projektant modeli nie odbił dodatku na drugą stronę.");
+        // Mała gra z testu ma tylko jeden szkielet, więc wybór części innych jednostek jest pusty, ale musi się otworzyć i zamknąć.
+        await WaitFor(() => IsEnabled("BorrowButton"));
+        Click("BorrowButton");
+        var borrow = Find<Button>(view).First(button => button.Name == "CloseBorrowButton");
+        if (!await WaitFor(() => borrow.IsVisible))
+            errors.WriteLine("Projektant modeli nie pokazał części innych jednostek.");
+        await Task.Delay(200);
+        Click("CloseBorrowButton");
         await WaitFor(() => IsEnabled("SaveButton"));
         Click("SaveButton");
         await WaitForMods(1);
