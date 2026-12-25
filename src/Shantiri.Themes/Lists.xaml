@@ -163,6 +163,9 @@
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="Foreground" Value="{DynamicResource PrimaryText}" />
     <Setter Property="Padding" Value="4,4" />
+    <!-- Tak samo jak na liście: styl WPF szuka tych wartości w drzewie, z którego pozycję już wyjęto. -->
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="FocusVisualStyle" Value="{DynamicResource FocusFrameInside}" />
     <Setter Property="Template">
       <Setter.Value>

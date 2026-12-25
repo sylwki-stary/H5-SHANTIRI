@@ -8,6 +8,7 @@ public sealed class CoreSession : INotifyPropertyChanged
     private readonly SettingsStore _store;
     private readonly IResourceReader? _reader;
     private AppSettings _settings;
+    private MapObjectProjects _projects;
     private CancellationTokenSource _loading = new();
     private readonly Dictionary<string, ResourceVersion> _versions = new(StringComparer.OrdinalIgnoreCase);
 
@@ -25,6 +26,9 @@ public sealed class CoreSession : INotifyPropertyChanged
         _settings = store.Load(out var error);
         if (error is not null)
             ReportSettings($"Nie odczytano ustawień, użyto domyślnych. {error}");
+        _projects = store.LoadProjects(out var damage);
+        if (damage is not null)
+            Messages.Report("projects", new Message(MessageSeverity.Warning, $"Nie odczytano projektów. Plik został obok jako projects.damaged.json. {damage}", ViewIds.MapObject));
         ApplyGameFolder();
     }
 
@@ -140,6 +144,22 @@ public sealed class CoreSession : INotifyPropertyChanged
         {
             if (value != _settings.Workspace)
                 SaveSettings(_settings with { Workspace = value });
+        }
+    }
+
+    /// <summary>Projekty obiektów mapy. Zapisują się przy każdej zmianie.</summary>
+    public MapObjectProjects Projects
+    {
+        get => _projects;
+        set
+        {
+            if (value == _projects)
+                return;
+            _projects = value;
+            if (_store.Save(value) is { } error)
+                Messages.Report("projects", new Message(MessageSeverity.Warning, $"Nie zapisano projektów. {error}", ViewIds.MapObject));
+            else
+                Messages.Report("projects");
         }
     }
 

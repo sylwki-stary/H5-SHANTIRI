@@ -2,23 +2,26 @@ using System.ComponentModel;
 using System.IO;
 using System.Numerics;
 using System.Text;
+using System.Windows.Threading;
 using Shantiri.Core;
 
 namespace Shantiri.GUI.Views;
 
-/// <summary>Stan widoku Projektant obiektów: szablony z gry, składany obiekt mapy, jego podgląd i zapis do moda. Pliki gry pozostają bez zmian.</summary>
+/// <summary>Stan widoku Projektant obiektów: projekty, składany obiekt mapy, jego podgląd i zapis do moda. Pliki gry pozostają bez zmian.</summary>
 internal sealed class MapObjectModel : INotifyPropertyChanged
 {
     private readonly CoreSession _session;
 
-    // Otwarcie innego szablonu nie gubi pracy. Opisy zostają do zamknięcia programu.
-    private readonly Dictionary<string, Work> _works = new(StringComparer.OrdinalIgnoreCase);
+    // Przejście do innej zakładki nie gubi kroków do cofnięcia. Zostają do zamknięcia programu, a same zmiany zapisuje projekt.
+    private readonly Dictionary<string, Work> _works = [];
+    private readonly DispatcherTimer _saving = new() { Interval = TimeSpan.FromSeconds(1) };
 
     private IResourceLibrary? _library;
     private Work? _work;
     private PartRow? _part;
     private MapObjectLook? _look;
-    private string? _path;
+    private string? _id, _typedName;
+    private (IResourceLibrary Library, string Type, IReadOnlyList<MapObjectExample> Objects)? _examples;
     private int _opening, _reading, _writing;
     private bool _isSaving, _isBlocked;
     private PosedModel? _ground;
@@ -28,7 +31,9 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
         _session = session;
         Player = new(session);
         Sound = new(session);
-        Templates.Picked += file => Open(file.Path);
+        Start = new(session);
+        Start.Created += Create;
+        _saving.Tick += (_, _) => SaveProject();
         Assets.Picked += file => SetBlock(file);
         Player.PropertyChanged += (_, e) =>
         {
@@ -39,14 +44,30 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
         {
             PropertyChanged?.Invoke(this, new(nameof(SharpTextures)));
             if (_library != _session.Library)
-                Open(_path);
+                Open();
         };
-        Open(null);
+        Open();
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    public TemplateList Templates { get; } = new();
+    /// <summary>Zmieniła się lista zakładek albo nazwa którejś z nich.</summary>
+    public event Action? ProjectsChanged;
+
+    /// <summary>Zaraz zmieni się projekt na wierzchu.</summary>
+    public event Action? Leaving;
+
+    /// <summary>Zmienił się projekt na wierzchu.</summary>
+    public event Action? Moved;
+
+    public MapObjectStart Start { get; }
+
+    /// <summary>Zamiast projektu widać ekran startowy.</summary>
+    public bool IsStart => _id is null;
+    public bool IsProject => _id is not null;
+
+    private MapObjectProject? Project => _session.Projects.Find(_id);
+
     public AssetList Assets { get; } = new();
     public AnimationPlayer Player { get; }
     public SoundPreview Sound { get; }
@@ -61,24 +82,49 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
     public string EmptyText { get; private set; } = "";
 
     public string Title => _work is null ? "" : Design!.Name.Trim() is { Length: > 0 } name ? name : $"Nowy obiekt: {TypeTitle}";
-    public string Origin => _work is null ? "" : Design!.IsOwn ? "Twój obiekt. Zapis go zmieni." : $"Z szablonu {Design.File.ShortName}. Szablon się nie zmieni.";
+    public string Origin => _work is null ? "" : $"{TypeTitle}. " + (Design!.IsOwn ? "Obiekt jest już w modzie, a zapis go zmieni." : Design.IsBlank ? "Od czystego pliku."
+        : $"Z obiektu {Design.File.ShortName}, który się nie zmieni.");
     public string TypeTitle => Design?.Type.Title ?? "";
     public string About => Design?.Type.About ?? "";
 
-    /// <summary>Działania budynków, które ma gra. Puste, gdy działanie wynika z samego typu.</summary>
-    public IReadOnlyList<BehaviourChoice> Behaviours { get; private set; } = [];
-    public bool HasBehaviours => Behaviours.Count > 0;
+    // Projekt
 
-    public BehaviourChoice? Behaviour
+    /// <summary>Nazwa zakładki. Od niej powstaje nazwa pliku. Zajęta albo pusta zostaje w polu, ale projekt trzyma poprzednią.</summary>
+    public string ProjectName
     {
-        get => Behaviours.FirstOrDefault(choice => choice.Value == Design?.Behaviour);
+        get => _typedName ?? Project?.Name ?? "";
         set
         {
-            // Przy wymianie listy pole wyboru zgłasza na chwilę brak wyboru.
-            if (value is not null && Design is { } design && value.Value != design.Behaviour)
-                Change(design.SetBehaviour(value.Value));
+            _typedName = value;
+            if (Project is { } project && ProjectNameHint.Length == 0 && value.Trim() != project.Name)
+                Rename(project, value.Trim());
+            PropertyChanged?.Invoke(this, new(nameof(ProjectNameHint)));
         }
     }
+
+    public string ProjectNameHint => IsStart ? "" : ProjectName.Trim().Length == 0 ? "Wpisz nazwę projektu."
+        : !_session.Projects.IsNameFree(ProjectName, _id) ? "Masz już projekt o tej nazwie." : "";
+
+    /// <summary>Pliki odłożone do projektu.</summary>
+    public IReadOnlyList<ShelfRow> Shelf { get; private set; } = [];
+    public bool IsShelfEmpty => Shelf.Count == 0;
+
+    public ShelfRow? SelectedShelf
+    {
+        get;
+        set
+        {
+            field = value;
+            PropertyChanged?.Invoke(this, new(nameof(CanInsertShelf)));
+            PropertyChanged?.Invoke(this, new(nameof(HasSelectedShelf)));
+        }
+    }
+
+    public bool HasSelectedShelf => SelectedShelf is not null;
+    public bool CanInsertShelf => IsReady && SelectedShelf is { File: not null, Slot: not null };
+
+    /// <summary>Pola typu, które nie wskazują klocków.</summary>
+    public IReadOnlyList<PropertyEditor> Properties { get; private set; } = [];
 
     // Podgląd
 
@@ -86,7 +132,7 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
     public bool HasModel => Model is not null;
 
     /// <summary>Kamera zostaje na miejscu, dopóki obiekt ma ten sam model.</summary>
-    public string? Subject => _work is null ? null : $"{_path}#{Design!.Current.Find(MapObjectSlot.Model.Field)?.Link?.Path}";
+    public string? Subject => _work is null ? null : $"{_id}#{Design!.Current.Find(MapObjectSlot.Model.Field)?.Link?.Path}";
 
     /// <summary>Dlaczego nie ma czego pokazać.</summary>
     public string LookText => !IsReady ? "" : _look?.Problem ?? "Wczytywanie…";
@@ -157,6 +203,7 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
 
     public bool PicksAsset => IsReady && SelectedPart is { Slot: not null };
     public bool PicksTiles => IsReady && SelectedPart is { Kind: PartKind.Tiles };
+    public bool PicksProperties => IsReady && SelectedPart is { Kind: PartKind.Properties };
     public bool PicksTexts => IsReady && SelectedPart is { Kind: PartKind.Texts };
     public bool CanRemoveBlock => SelectedPart is { Slot: { } slot } && Design?.Current.Find(slot.Field) is { Link: not null } or { Object: not null };
 
@@ -222,7 +269,7 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
         : _session.GameFolder is not { IsReady: true } game ? "Najpierw wskaż folder gry."
         : game.FindModPath(ModName) is null ? "Wpisz nazwę moda, która może być nazwą pliku."
         : _isBlocked ? "Najpierw popraw to, co jest zaznaczone na czerwono."
-        : !Design!.IsChanged ? "Obiekt nie ma jeszcze zmian do zapisania."
+        : Design!.IsOwn && !Design.IsChanged ? "Obiekt nie ma jeszcze zmian do zapisania."
         : "";
 
     /// <summary>Wynik ostatniego zapisu.</summary>
@@ -231,76 +278,219 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
 
     private MapObjectDesign? Design => _work?.Design;
 
-    /// <summary>Otwiera szablon albo własny obiekt.</summary>
+    /// <summary>Zaczyna projekt od obiektu z gry. Własny obiekt, który ma już projekt, otwiera się w nim.</summary>
     public void Show(string path)
     {
-        if (path != _path || !IsReady && !_isSaving)
-            Open(path);
+        if (_session.Library is { } library && library.GetFile(path) is { ObjectType: { } type } file && MapObjectType.Find(type) is not null)
+            Create(TemplateList.ReadName(library, file), type, file.Path);
     }
 
-    private async void Open(string? path)
+    /// <summary>Przechodzi do projektu, a przy null do ekranu startowego.</summary>
+    public void Go(string? id)
     {
+        if (id != _id)
+            Change(_session.Projects.Show(id));
+    }
+
+    public void Close(string id) => Change(_session.Projects.Close(id));
+
+    /// <summary>Usuwa projekt razem z niezapisanymi zmianami. Obiekt w modzie zostaje.</summary>
+    public void Remove(string id)
+    {
+        Change(_session.Projects.Remove(id));
+        _works.Remove(id);
+    }
+
+    private void Create(string name, string type, string? source)
+    {
+        var known = source is not null && source.StartsWith(MapObjectDesign.Folder + "/", StringComparison.OrdinalIgnoreCase)
+            ? _session.Projects.Items.FirstOrDefault(project => source.Equals(project.Source, StringComparison.OrdinalIgnoreCase)) : null;
+        Change(known is null ? _session.Projects.Add(name, type, source) : _session.Projects.Show(known.Id));
+    }
+
+    private void Change(MapObjectProjects projects)
+    {
+        // Zmiany z zegara trafiłyby już do nowego stanu, więc zapis idzie pierwszy i zmienia tylko opis obiektu.
+        SaveProject();
+        foreach (var project in _session.Projects.Items)
+            projects = projects.Update(project.Id, item => item with { Design = project.Design });
+        var moves = projects.CurrentId != _id;
+        if (moves)
+            Leaving?.Invoke();
+        _session.Projects = projects;
+        if (_id != projects.CurrentId)
+            Open();
+        else
+            Start.Show();
+        ProjectsChanged?.Invoke();
+        if (moves)
+            Moved?.Invoke();
+    }
+
+    private void Rename(MapObjectProject project, string name)
+    {
+        // Nazwa w grze idzie za nazwą projektu, dopóki są takie same. Zapisany obiekt ma już swoją, którą zmienia się osobno.
+        _work?.Convert(design => design with { FileName = name, Name = !design.IsOwn && design.Name == project.Name ? name : design.Name });
+        _session.Projects = _session.Projects.Update(project.Id, item => item with { Name = name });
+        ProjectsChanged?.Invoke();
+        if (_work is null)
+            return;
+        ShowDesign();
+        SaveLater();
+    }
+
+    private void SaveLater()
+    {
+        _saving.Stop();
+        _saving.Start();
+    }
+
+    /// <summary>Zapisuje w projekcie zmiany, których nie ma jeszcze w modzie.</summary>
+    public void SaveProject()
+    {
+        if (!_saving.IsEnabled)
+            return;
+        _saving.Stop();
+        if (_id is not { } id || Design is not { } design)
+            return;
+        _session.Projects = _session.Projects.Update(id, project => project with { Design = design.IsChanged ? design.ToSaved() : null });
+        ProjectsChanged?.Invoke();
+    }
+
+    /// <summary>Odczytuje półkę jeszcze raz, bo pliki dokłada się w zasobach.</summary>
+    public void ShowShelf()
+    {
+        var slots = MapObjectType.Find(Project?.Type) is { } type ? MapObjectSlot.For(type) : [];
+        Shelf =
+        [
+            .. (Project?.Assets ?? []).Select(path => (Path: path, File: _library?.GetFile(path)))
+                .Select(item => new ShelfRow(item.Path, item.File, slots.FirstOrDefault(slot => slot.Type == item.File?.ObjectType))),
+        ];
+        SelectedShelf = Shelf.FirstOrDefault(row => row.Path == SelectedShelf?.Path);
+        Assets.Collect(Project?.Assets ?? []);
+        PropertyChanged?.Invoke(this, new(nameof(Shelf)));
+        PropertyChanged?.Invoke(this, new(nameof(IsShelfEmpty)));
+        PropertyChanged?.Invoke(this, new(nameof(SelectedShelf)));
+    }
+
+    /// <summary>Wstawia zaznaczony plik z półki w wybrane miejsce, a gdy tam nie pasuje, w pierwsze, do którego pasuje.</summary>
+    public void InsertShelf()
+    {
+        if (!CanInsertShelf || SelectedShelf is not { File: { } file, Slot: { } slot })
+            return;
+        if (SelectedPart?.Slot?.Type != slot.Type)
+            SelectedPart = Parts.First(part => part.Slot == slot);
+        SetBlock(file);
+    }
+
+    public void RemoveShelf()
+    {
+        if (_id is not { } id || SelectedShelf is not { } row)
+            return;
+        _session.Projects = _session.Projects.ToggleAsset(id, row.Path);
+        ShowShelf();
+    }
+
+    private async void Open()
+    {
+        SaveProject();
         var opening = ++_opening;
+        var id = _session.Projects.CurrentId;
         if (_library != _session.Library)
         {
             Lighting.Find(_session.Library);
-            Templates.Show(_session.Library);
+            Start.Templates.Show(_session.Library);
         }
-        if (path != _path)
-            SaveResult = "";
-        (_library, _path, _work, _look, IsReady, Behaviours) = (_session.Library, path, null, null, false, []);
+        if (id != _id)
+            (SaveResult, _part) = ("", null); // Każdy projekt otwiera się na modelu.
+        (_library, _id, _typedName, _work, _look, IsReady, Properties) = (_session.Library, id, null, null, null, false, []);
         Player.Show(_library, null, [], null);
-        var file = path is null ? null : _library?.GetFile(path);
-        EmptyText = path is null ? "Wybierz szablon z listy po lewej. Decyduje on o tym, jak obiekt działa w grze."
-            : file is null ? _session.IsLibraryLoading ? "Wczytywanie spisu plików…" : $"Gra nie ma już pliku {path}."
+        Start.Show();
+        ShowShelf();
+        var project = Project;
+        var type = MapObjectType.Find(project?.Type);
+        var file = project?.Source is { } source ? _library?.GetFile(source) : null;
+        EmptyText = project is null ? ""
+            : type is null ? $"Program nie zna typu {project.Type}."
+            : _library is null ? _session.IsLibraryLoading ? "Wczytywanie spisu plików…" : "Najpierw wskaż folder gry."
+            : project.Source is not null && file is null ? $"Gra nie ma już pliku {project.Source}, od którego zaczyna ten projekt."
             : _library is not { HasLinks: true } ? "Trwa odczyt powiązań między plikami. Obiekt otworzy się za chwilę."
             : "Wczytywanie…";
         ShowDesign();
-        if (file is null || _library is not { HasLinks: true } library)
+        if (project is null || type is null || project.Source is not null && file is null || _library is not { HasLinks: true } library)
             return;
 
         MapObjectDesign? design = null;
-        BehaviourChoice[] behaviours = [];
         try
         {
-            (design, behaviours) = await Task.Run(() => (MapObjectDesign.Open(library, file), BehaviourChoice.Find(library, file)));
+            design = file is null ? BlankMapObject.Create(type) : await Task.Run(() => MapObjectDesign.Open(library, file));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            EmptyText = $"Nie da się użyć tego obiektu jako szablonu. {e.Message}";
+            EmptyText = $"Nie da się użyć tego obiektu. {e.Message}";
         }
         if (opening != _opening)
             return; // W tym czasie otwarto co innego.
         if (design is not null)
         {
-            if (_works.TryGetValue(path!, out var work))
+            design = design with { FileName = project.Name, Name = design.IsOwn ? design.Name : design.OldTexts.Name is { Length: > 0 } old ? old : project.Name };
+            if (_works.TryGetValue(project.Id, out var work))
                 work.Convert(old => old.Template == design.Template ? old : old.MoveTo(design, library));
             else
-                _works[path!] = work = new() { Design = design };
-            (_work, Behaviours, IsReady) = (work, behaviours, true);
-            Templates.Select(file);
+                _works[project.Id] = work = new() { Design = project.Design is { } saved ? design.Restore(saved, library) : design };
+            (_work, IsReady) = (work, true);
+            Properties = [.. MapObjectProperty.For(type).Select(property => new PropertyEditor(property, field => ChangeProperty(field)))];
+            ReadExamples(library, type);
         }
         ShowDesign();
         ReadLook(keepsAnimation: false);
     }
 
+    private void ChangeProperty(ResourceField field)
+    {
+        if (Design is { } design)
+            Change(design.SetProperty(field), field.Name);
+    }
+
+    /// <summary>Podpowiedzi wartości biorą się z obiektów gry tego samego typu.</summary>
+    private async void ReadExamples(IResourceLibrary library, MapObjectType type)
+    {
+        var opening = _opening;
+        var properties = Properties;
+        if (_examples is not { } known || known.Library != library || known.Type != type.Name)
+            _examples = known = (library, type.Name, await Task.Run(() => MapObjectExample.Read(library, type.Name)));
+        var found = await Task.Run(() => MapObjectProperty.For(type)
+            .Where(property => property.Kind is MapObjectPropertyKind.Choice or MapObjectPropertyKind.Choices or MapObjectPropertyKind.Example)
+            .ToDictionary(property => property.Name, property => property.FindExamples(known.Objects)));
+        if (opening != _opening)
+            return;
+        foreach (var editor in properties)
+            if (found.TryGetValue(editor.FieldName, out var examples))
+                editor.ShowOptions(examples);
+    }
+
     public async void Save()
     {
-        if (!CanSave || _library is not { } library || Design is not { } design || _path is not { } path)
+        if (!CanSave || _library is not { } library || Design is not { } design || _id is not { } id)
             return;
         var mod = _session.GameFolder!.FindModPath(ModName)!;
+        SaveProject();
         // Od tej chwili obiekt jest nieczynny, żeby zmiana zrobiona w trakcie zapisu nie przepadła.
         (_isSaving, IsReady, EmptyText) = (true, false, "Zapisywanie moda…");
         ShowDesign();
         try
         {
             var result = await Task.Run(() => library.SaveMapObject(mod, design));
-            _works.Remove(path); // Szablon wraca do stanu z gry, a własny obiekt otworzy się już z moda.
+            _works.Remove(id); // Obiekt otworzy się już z moda.
+            _session.Projects = _session.Projects.Update(id, project => project with { Source = result.Path, Design = null });
+            ProjectsChanged?.Invoke();
             (_isSaving, SaveFailed) = (false, false);
-            if (_path == path)
-                (_path, _work, _look, EmptyText) = (result.Path, null, null, "Wczytywanie zapisanego obiektu…");
-            SaveResult = $"Zapisano w UserMODs/{Path.GetFileName(mod)}. Obiekt to {result.Path}, a w edytorze map szukaj go w folderze Shantiri."
-                + (result.NeededMods.Count == 0 ? "" : $" Używa plików z innych modów, więc zostaw je w grze: {string.Join(", ", result.NeededMods)}.");
+            if (_id == id)
+            {
+                (_work, _look, EmptyText) = (null, null, "Wczytywanie zapisanego obiektu…");
+                SaveResult = $"Zapisano w UserMODs/{Path.GetFileName(mod)}. Obiekt to {result.Path}, a w edytorze map szukaj go w folderze Shantiri."
+                    + (result.NeededMods.Count == 0 ? "" : $" Używa plików z innych modów, więc zostaw je w grze: {string.Join(", ", result.NeededMods)}.");
+            }
             ShowDesign();
             _session.RefreshGameFolder();
         }
@@ -349,6 +539,7 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
         if (!canReturn)
             return;
         step(_work!);
+        SaveLater();
         ShowDesign();
         ReadLook();
     }
@@ -360,6 +551,7 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
             return;
         var isSameLook = MapObjectSlot.For(design.Type).All(slot => ReferenceEquals(design.Current.Find(slot.Field), work.Design.Current.Find(slot.Field)));
         work.Change(design, edit);
+        SaveLater();
         SaveResult = "";
         ShowDesign();
         if (!isSameLook)
@@ -372,14 +564,21 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
         [
             .. MapObjectSlot.For(design.Type).Select(slot => new PartRow(slot, design)),
             new(PartKind.Tiles, "Pola na mapie", "IconTiles", $"zajęte: {design.Blocked.Except(design.Entries).Count()}, wejścia: {design.Entries.Count}"),
+            new(PartKind.Properties, "Właściwości", "IconSettings", DescribeProperties(design)),
             new(PartKind.Texts, "Nazwa i opis", "IconText", design.Name.Trim() is { Length: > 0 } name ? name : "brak nazwy"),
         ];
         SelectedPart = Parts.FirstOrDefault(part => part.IsSame(_part)) ?? Parts.FirstOrDefault(); // Zmienia się na przykład opis klocka.
+        foreach (var editor in Properties)
+            editor.Show(Design?.Current.Find(editor.FieldName));
         ShowAssets();
         ShowTiles();
         ShowSource();
         ShowProblems();
     }
+
+    /// <summary>Na kafelku widać tylko to pole, od którego zależy działanie.</summary>
+    private static string DescribeProperties(MapObjectDesign design) => MapObjectProperty.For(design.Type).FirstOrDefault(property => property.IsRequired) is not { } main
+        ? "zwykłe" : design.Current.Find(main.Name)?.Text is { Length: > 0 } text ? text : "do wybrania";
 
     private void ShowProblems()
     {
@@ -541,6 +740,7 @@ internal enum PartKind
 {
     Block,
     Tiles,
+    Properties,
     Texts,
 }
 
@@ -558,7 +758,7 @@ internal sealed record PartRow(PartKind Kind, string Title, string Icon, string 
     {
         { Link: { File: { } file } } => file.ShortName,
         { Link: { } link } => $"brak pliku {link.Path}",
-        { Object: not null } => "zapisany w szablonie",
+        { Object: not null } => "zapisany w pliku",
         _ => "brak",
     }) => (Slot, About, IsMissing) = (slot, slot.About, design.Current.Find(slot.Field)?.Link is { IsMissing: true });
 
@@ -585,36 +785,4 @@ internal sealed record TileCell(MapTile Tile, MapTileUse Use, bool IsHole)
 
     public string Text => $"Pole {Tile.X}, {Tile.Y}: {Use switch { MapTileUse.Blocked => "zajęte", MapTileUse.Entry => "wejście", _ => "wolne" }}"
         + (IsHole ? ". Grunt rysuje tu model." : "") + (IsCenter ? ". Tu stoi obiekt." : "");
-}
-
-/// <summary>Działanie budynku z gry.</summary>
-/// <param name="Value">Wartość pola Type, na przykład BUILDING_WINDMILL.</param>
-/// <param name="Example">Nazwa budynku, który tak działa.</param>
-internal sealed record BehaviourChoice(string Value, string Example)
-{
-    /// <summary>Tekst na liście wyboru.</summary>
-    public override string ToString() => Example.Length == 0 ? Value : $"{Example} ({Value})";
-
-    /// <summary>
-    /// Zbiera działania ze zwykłych budynków gry. W innych typach działanie wynika z typu, a pole Type tylko je opisuje, więc nie ma czego wybierać.
-    /// </summary>
-    public static BehaviourChoice[] Find(IResourceLibrary library, ResourceFile template) => template.ObjectType != "AdvMapBuildingShared" ? [] :
-    [
-        .. library.Files.Where(file => file.ObjectType == template.ObjectType).Select(file => Read(library, file)).OfType<BehaviourChoice>()
-            .GroupBy(choice => choice.Value).Select(same => same.OrderBy(choice => choice.Example.Length == 0).First())
-            .OrderBy(choice => choice.Example.Length == 0).ThenBy(choice => choice.Example, StringComparer.CurrentCultureIgnoreCase).ThenBy(choice => choice.Value, StringComparer.Ordinal),
-    ];
-
-    private static BehaviourChoice? Read(IResourceLibrary library, ResourceFile file)
-    {
-        try
-        {
-            var source = library.ReadObject(file);
-            return source.Find(MapObjectDesign.BehaviourField)?.Text is { Length: > 0 } value ? new(value, MapObjectDesign.IsOwnFile(file) ? "" : MapObjectDesign.ReadText(library, source, 0)) : null;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
-        {
-            return null;
-        }
-    }
 }

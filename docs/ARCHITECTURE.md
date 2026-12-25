@@ -150,11 +150,14 @@ Mniejsze tematy są folderami w module, na przykład `Render/Lighting`, a nie os
 
 ### Projektant obiektów
 
+- **Projekty.** `MapObjectProjects` w `CoreSession` wie, które projekty są, które mają zakładki i jakie pliki do nich odłożono. Zapisuje je przy każdej zmianie w `projects.json`, obok ustawień. Projekt trzyma tylko różnice względem pliku, od którego zaczął, więc po zapisie obiektu w modzie jest pusty.
+- **Czysty plik.** `BlankMapObject` daje szablon, którego nie ma w grze: puste miejsca na klocki i wartości początkowe pól z rejestru gry. Dalej działa ten sam `MapObjectDesign`, co przy obiekcie z gry.
+- **Właściwości.** `MapObjectProperty` opisuje proste pola każdego typu. Wartości do wyboru zbiera z obiektów gry tego samego typu, zamiast trzymać własne listy.
 - **Szablon.** `MapObjectType` wymienia typy Shared, z których można zrobić obiekt, a `MapObjectSlot` miejsca na klocki i typ pliku, który do nich pasuje.
 - **Opis.** `MapObjectDesign` jest niezmienny. Trzyma szablon i jego zmienione pola, więc cofanie to powrót do poprzedniego opisu, a nieznane pola zostają nietknięte. Tu są też ostrzeżenia, na przykład o braku wejścia albo o animacjach innego modelu.
 - **Dopasowanie.** Animacje, dziury w gruncie i pola podpowiada obiekt z gry, który ma ten sam model. Program niczego nie zmienia sam, tylko daje przycisk.
 - **Podgląd.** Obiekt rysuje ten sam `ModelViewport`, co wszędzie. Pola mapy dokłada `TileGround` jako drugi model.
-- **Zapis.** `MapObjectWriter` tworzy `MapObjects/Shantiri/<nazwa>/` z plikiem Shared i tekstami, a obok wpis `AdvMapObjectLink` dla edytora map. Obiekt z gry się nie zmienia. Ścieżka powstaje z pierwszej nazwy i potem jest stała, bo mapy znają obiekt po ścieżce.
+- **Zapis.** `MapObjectWriter` tworzy `MapObjects/Shantiri/<nazwa>/` z plikiem Shared i tekstami, a obok wpis `AdvMapObjectLink` dla edytora map. Obiekt z gry się nie zmienia. Ścieżka powstaje z nazwy projektu przy pierwszym zapisie i potem jest stała, bo mapy znają obiekt po ścieżce.
 
 ### Projektant efektów
 

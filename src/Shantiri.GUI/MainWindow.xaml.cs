@@ -45,6 +45,7 @@ public partial class MainWindow : Window
         else
         {
             (Shell.Content as ObjectTabsView)?.HandleKeys(e);
+            (Shell.Content as MapObjectView)?.HandleKeys(e);
             base.OnPreviewKeyDown(e);
             return;
         }

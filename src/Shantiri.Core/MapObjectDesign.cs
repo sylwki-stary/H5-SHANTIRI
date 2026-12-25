@@ -17,11 +17,11 @@ public sealed record MapObjectType(string Name, string Title, string About, bool
         new("AdvMapSignShared", "Drogowskaz", "Bohater czyta na nim tekst. Sam tekst wpisuje się na mapie, osobno każdemu drogowskazowi."),
         new("AdvMapStaticShared", "Ozdoba", "Stoi na mapie i może zagradzać drogę. Nic więcej nie robi."),
         new("AdvMapBuildingShared", "Budynek", "Działa tak, jak każe pole Type, na przykład jak studnia albo świątynia."),
-        new("AdvMapDwellingShared", "Siedlisko", "Można je zająć i werbować w nim stworzenia wpisane w szablonie.", true),
+        new("AdvMapDwellingShared", "Siedlisko", "Można je zająć i werbować w nim stworzenia wybrane we właściwościach.", true),
         new("AdvMapMineShared", "Kopalnia", "Można ją zająć. Daje surowiec, który wskazuje pole Type.", true),
-        new("AdvMapAbanMineShared", "Opuszczona kopalnia", "Pilnują jej strażnicy wpisani w szablonie."),
-        new("AdvMapTreasureShared", "Skarb", "Bohater zabiera go z mapy. Rodzaj i ilość są w szablonie."),
-        new("AdvMapShrineShared", "Kapliczka", "Uczy bohatera czaru z poziomu wpisanego w szablonie."),
+        new("AdvMapAbanMineShared", "Opuszczona kopalnia", "Pilnują jej strażnicy wybrani we właściwościach."),
+        new("AdvMapTreasureShared", "Skarb", "Bohater zabiera go z mapy. Rodzaj i ilość wybiera się we właściwościach."),
+        new("AdvMapShrineShared", "Kapliczka", "Uczy bohatera czaru z poziomu wpisanego we właściwościach."),
         new("AdvMapGarrisonShared", "Garnizon", "Można go zająć i zostawić w nim wojsko.", true),
         new("AdvMapDwarvenWarrenShared", "Krasnoludzka nora", "Można ją zająć.", true),
         new("AdvMapHillFortShared", "Fort na wzgórzu", "Ulepsza stworzenia."),
@@ -30,10 +30,13 @@ public sealed record MapObjectType(string Name, string Title, string About, bool
         new("AdvMapSeerHutShared", "Chata jasnowidza", "Daje zadanie wpisane na mapie."),
         new("AdvMapSphinxShared", "Sfinks", "Zadaje zagadkę wpisaną na mapie."),
         new("AdvMapShipyardShared", "Stocznia", "Buduje statki."),
-        new("AdvMapTentShared", "Namiot klucznika", "Daje klucz w kolorze z szablonu."),
+        new("AdvMapTentShared", "Namiot klucznika", "Daje klucz w kolorze wpisanym we właściwościach."),
     ];
 
     public static MapObjectType? Find(string? name) => All.FirstOrDefault(type => type.Name == name);
+
+    /// <summary>Tekst na liście wyboru.</summary>
+    public override string ToString() => $"{Title} ({Name})";
 }
 
 /// <summary>Miejsce na klocek, czyli pole opisu, które wskazuje inny plik.</summary>
@@ -120,12 +123,18 @@ public sealed record MapObjectDesign(ResourceFile File, ResourceObject Template,
     public const string Folder = "MapObjects/Shantiri";
 
     public const string BlockedField = "blockedTiles", EntryField = "activeTiles", HoleField = "holeTiles";
-    public const string TextsField = "messagesFileRef", BehaviourField = "Type";
+    public const string TextsField = "messagesFileRef";
 
     /// <summary>Nazwa i opis z pliku. Zapis tworzy nowe teksty tylko wtedy, gdy się zmieniły.</summary>
     public (string Name, string Description) OldTexts { get; init; } = ("", "");
     public string Name { get; init; } = "";
     public string Description { get; init; } = "";
+
+    /// <summary>Nazwa projektu. Od niej powstaje nazwa nowego pliku. Bez projektu powstaje od <see cref="Name"/>.</summary>
+    public string FileName { get; init; } = "";
+
+    /// <summary>Szablonem jest czysty plik, którego gra nie ma.</summary>
+    public bool IsBlank { get; init; }
 
     /// <summary>Obiekt z projektanta, który zapis zmieni. Bez tego zapis tworzy nowy.</summary>
     public bool IsOwn => IsOwnFile(File);
@@ -137,9 +146,6 @@ public sealed record MapObjectDesign(ResourceFile File, ResourceObject Template,
 
     /// <summary>Pola, na których grunt rysuje sam model.</summary>
     public IReadOnlyList<MapTile> Holes => MapTile.Read(Current.Find(HoleField));
-
-    /// <summary>Wartość pola Type, które wybiera działanie. Null, gdy ten typ go nie ma.</summary>
-    public string? Behaviour => Current.Find(BehaviourField)?.Text;
 
     public bool IsChanged => ChangedFields.Any() || (Name, Description) != OldTexts;
 
@@ -185,7 +191,9 @@ public sealed record MapObjectDesign(ResourceFile File, ResourceObject Template,
         return isOld ? Reset(slot.Field) : SetField(CreateLink(slot.Field, file, slot.Type));
     }
 
-    public MapObjectDesign SetBehaviour(string value) => value == Template.Find(BehaviourField)?.Text ? Reset(BehaviourField) : SetField(new(BehaviourField, value, []));
+    /// <summary>Zmienia pole o prostej wartości. Wartość z szablonu przywraca jego pole.</summary>
+    public MapObjectDesign SetProperty(ResourceField field) =>
+        MapObjectProperty.AreSame(field, Template.Find(field.Name)) ? Reset(field.Name) : MapObjectProperty.AreSame(field, Current.Find(field.Name)) ? this : SetField(field);
 
     // Wejście wygrywa z polem zajętym na tym samym miejscu, więc pole ma jedno przeznaczenie. H5-Render: docs/pseudocode/world-code.md, VA 009952D0
     public MapObjectDesign SetTile(MapTile tile, MapTileUse use) =>
@@ -205,9 +213,14 @@ public sealed record MapObjectDesign(ResourceFile File, ResourceObject Template,
 
     /// <summary>Przenosi zmiany na obiekt odczytany z nowego spisu plików.</summary>
     /// <param name="fresh">Wynik <see cref="Open"/> dla tego samego pliku.</param>
-    public MapObjectDesign MoveTo(MapObjectDesign fresh, IResourceLibrary library) =>
-        ChangedFields.Aggregate(fresh with { Name = Name, Description = Description }, (design, field) => design.SetField(field.Link is { } link
-            ? field with { Link = link with { File = library.GetFile(link.Path), IsMissing = library.GetFile(link.Path) is null } } : field));
+    public MapObjectDesign MoveTo(MapObjectDesign fresh, IResourceLibrary library) => fresh.Restore(ToSaved(), library) with { FileName = FileName };
+
+    /// <summary>Same zmiany, do zapisania w projekcie.</summary>
+    public SavedDesign ToSaved() => new(Name, Description, [.. ChangedFields.Select(SavedField.From)]);
+
+    /// <summary>Nakłada zapisane zmiany na szablon.</summary>
+    public MapObjectDesign Restore(SavedDesign saved, IResourceLibrary library) =>
+        saved.Fields.Aggregate(this with { Name = saved.Name, Description = saved.Description }, (design, field) => design.SetProperty(field.Read(library)));
 
     private MapObjectDesign SetTiles(string field, IReadOnlyList<MapTile> tiles) => tiles.SequenceEqual(MapTile.Read(Template.Find(field)))
         ? Reset(field) : SetField(new(field, "", [.. tiles.Select(tile => tile.ToField())]));
@@ -218,8 +231,11 @@ public sealed record MapObjectDesign(ResourceFile File, ResourceObject Template,
         var problems = new List<MapObjectProblem>();
         if (Name.Trim().Length == 0)
             problems.Add(new("Wpisz nazwę obiektu.", true));
+        foreach (var property in MapObjectProperty.For(Type))
+            if (property.IsRequired && Current.Find(property.Name) is null or { Text: "" })
+                problems.Add(new($"Wybierz we właściwościach: {property.Title.ToLowerInvariant()}.", true));
         // H5-Render: docs/pseudocode/adventure-object-base.md, VA 00CA6460 i 00AFA3A0 (obiekt bez wejścia)
-        if (Entries.Count == 0 && MapTile.Read(Template.Find(EntryField)).Count > 0)
+        if (Entries.Count == 0 && (IsBlank ? Type.Name != "AdvMapStaticShared" : MapTile.Read(Template.Find(EntryField)).Count > 0))
             problems.Add(new("Obiekt nie ma wejścia, więc bohater go nie odwiedzi. Zaznacz co najmniej jedno pole wejścia.", true));
         else if (Entries.Count > 0 && !Entries.Any(CanReach))
             problems.Add(new("Wszystkie pola wokół wejścia są zajęte, więc bohater do niego nie dojdzie.", false));
@@ -245,7 +261,7 @@ public sealed record MapObjectDesign(ResourceFile File, ResourceObject Template,
         var holes = HasGameModel ? MapTile.Read(Template.Find(HoleField)) : look.Use?.Holes ?? [];
         if (!holes.ToHashSet().SetEquals(Holes))
             problems.Add(new(holes.Count == 0 ? "Szablon wycina w gruncie dziurę pod swój model. Pod tym modelem będzie ją widać."
-                : "Ten model sam rysuje pod sobą grunt, a szablon ma na niego dziurę w innym miejscu albo wcale.", false, IsFit: true));
+                : "Ten model sam rysuje pod sobą grunt, a obiekt ma na niego dziurę w innym miejscu albo wcale.", false, IsFit: true));
         return problems;
 
         bool CanReach(MapTile entry)

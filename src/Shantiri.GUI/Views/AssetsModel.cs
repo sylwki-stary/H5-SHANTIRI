@@ -254,6 +254,7 @@ internal sealed class AssetsModel : INotifyPropertyChanged
             Notify(nameof(CanRevealSelected));
             Notify(nameof(IsFavorite));
             Notify(nameof(CanBeFavorite));
+            RefreshProject();
         }
     }
 
@@ -346,6 +347,23 @@ internal sealed class AssetsModel : INotifyPropertyChanged
         if (Selected?.File is { } file)
             _session.Workspace = _session.Workspace.ToggleFavorite(file.Path);
         Notify(nameof(IsFavorite));
+    }
+
+    /// <summary>Co zrobi przycisk projektu z zaznaczonym plikiem.</summary>
+    public string ProjectText => _session.Projects.Current is not { } project ? "Utwórz projekt, żeby odkładać pliki"
+        : Selected?.File is { } file && project.HasAsset(file.Path) ? $"Usuń z projektu „{project.Name}”" : $"Dodaj do projektu „{project.Name}”";
+
+    public void RefreshProject() => Notify(nameof(ProjectText));
+
+    /// <summary>Odkłada zaznaczony plik do projektu albo go z niego zdejmuje. False, gdy nie ma otwartego projektu.</summary>
+    public bool ToggleProject()
+    {
+        if (_session.Projects.Current is not { } project)
+            return false;
+        if (Selected?.File is { } file)
+            _session.Projects = _session.Projects.ToggleAsset(project.Id, file.Path);
+        RefreshProject();
+        return true;
     }
 
     public void GoTo(ResourceLocation location)

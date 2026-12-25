@@ -14,6 +14,11 @@
         <MenuItem Header="Pokaż w folderze" Click="RevealSelected" IsEnabled="{Binding CanRevealSelected}" />
         <MenuItem Header="Kopiuj ścieżkę" InputGestureText="Ctrl+C" Click="CopyPath" />
         <MenuItem Header="Ulubiony" Click="ToggleFavorite" IsChecked="{Binding IsFavorite, Mode=OneWay}" IsEnabled="{Binding CanBeFavorite}" />
+        <MenuItem Click="ToggleProject" IsEnabled="{Binding CanBeFavorite}">
+          <MenuItem.Header>
+            <TextBlock Text="{Binding ProjectText}" />
+          </MenuItem.Header>
+        </MenuItem>
         <MenuItem Header="Zapisz kopię…" Click="SaveCopy" />
       </ContextMenu>
       <Style x:Key="FilterBox" TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
@@ -245,8 +250,13 @@
                     ToolTip="Dodaje ten klocek do obiektu otwartego w projektancie"
                     Visibility="{Binding IsBlock, Converter={StaticResource ShowWhen}}" />
             <Button Content="Zrób własny obiekt" Margin="0,0,8,8" Click="UseAsTemplate"
-                    ToolTip="Otwiera ten obiekt mapy jako szablon w projektancie obiektów"
+                    ToolTip="Zaczyna od tego obiektu mapy nowy projekt w projektancie obiektów"
                     Visibility="{Binding IsTemplate, Converter={StaticResource ShowWhen}}" />
+            <Button x:Name="ProjectButton" Margin="0,0,8,8" Click="ToggleProject" Visibility="{Binding IsFile, Converter={StaticResource ShowWhen}}"
+                    ToolTip="Projekt w projektancie obiektów trzyma na liście pliki, które chcesz mieć pod ręką">
+              <!-- Podkreślenie w nazwie projektu nie może stać się skrótem, dlatego nazwa jest w polu tekstowym. -->
+              <TextBlock Text="{Binding DataContext.ProjectText, ElementName=Browser}" TextTrimming="CharacterEllipsis" />
+            </Button>
             <Button Content="Kopiuj ścieżkę" Margin="0,0,8,8" Click="CopyPath" />
             <Button Content="Zapisz kopię…" Margin="0,0,0,8" Click="SaveCopy"
                     ToolTip="Zapisuje na dysku ten plik albo cały folder z podfolderami. Pliki gry zostają bez zmian." />

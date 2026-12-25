@@ -25,7 +25,7 @@ internal sealed class MapObjectWriter(ResourceLibrary library, MapObjectDesign d
         _files[path] = []; // Najważniejszy plik jest pierwszy.
         var slash = path.LastIndexOf('/');
         var folder = path[..slash];
-        var text = new XdbText(design.File, library.Read(design.File, bytes => bytes));
+        var text = new XdbText(design.File, design.IsBlank ? WriteBlank() : library.Read(design.File, bytes => bytes));
         foreach (var field in design.ChangedFields)
             Set(text, field.Name, WriteField(field));
         // Przywrócone pole jest tym samym co w szablonie, a wyjęte zapisuje się jako puste, więc usuwać nie ma czego.
@@ -40,13 +40,14 @@ internal sealed class MapObjectWriter(ResourceLibrary library, MapObjectDesign d
         // Mapa zapisuje ścieżkę obiektu, więc nowa nazwa nie może jej zmienić.
         if (design.IsOwn)
             return design.File.Path;
-        if (design.Name.Trim().Length == 0)
+        var given = design.FileName.Trim() is { Length: > 0 } project ? project : design.Name.Trim();
+        if (given.Length == 0)
             throw new InvalidDataException("Obiekt nie ma nazwy.");
         // Kropka oddziela w nazwie pliku typ obiektu.
-        var name = ModelEdits.Clean(design.Name.Trim()).Replace('.', '_');
+        var name = ModelEdits.Clean(given).Replace('.', '_');
         var folder = $"{MapObjectDesign.Folder}/{name}";
         if (library.Files.FirstOrDefault(file => file.Folder.Equals(folder, StringComparison.OrdinalIgnoreCase) && MapObjectDesign.IsOwnFile(file)) is { } taken)
-            throw new InvalidDataException($"Masz już obiekt zapisany jako {taken.Path}. Otwórz go z listy własnych obiektów albo zmień nazwę nowego.");
+            throw new InvalidDataException($"Masz już obiekt zapisany jako {taken.Path}. Otwórz go z listy własnych obiektów albo zmień nazwę projektu.");
         return $"{folder}/{name}.({design.Template.Type}).xdb";
     }
 
@@ -114,8 +115,15 @@ internal sealed class MapObjectWriter(ResourceLibrary library, MapObjectDesign d
         text.SetChild(text.Root, old, old is null ? $"\t{element}\r\n" : element);
     }
 
-    private static string WriteField(ResourceField field) => field.Link is { } link ? $"<{field.Name} href=\"/{XdbText.Encode(link.Path)}{link.Fragment}\"/>"
-        : field.Fields.Count > 0 ? $"<{field.Name}>\r\n{string.Concat(field.Fields.Select(item => $"\t\t<Item>{string.Concat(item.Fields.Select(WriteField))}</Item>\r\n"))}\t</{field.Name}>"
+    private byte[] WriteBlank() => Encoding.UTF8.GetBytes(
+        $"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n<{design.Template.Type}>\r\n{string.Concat(design.Template.Fields.Select(field => $"\t{WriteField(field)}\r\n"))}</{design.Template.Type}>\r\n");
+
+    private static string WriteField(ResourceField field) => WriteField(field, 1);
+
+    /// <param name="depth">Tablica ma każdy element w osobnym wierszu, a struktura mieści się w jednym.</param>
+    private static string WriteField(ResourceField field, int depth) => field.Link is { } link ? $"<{field.Name} href=\"/{XdbText.Encode(link.Path)}{link.Fragment}\"/>"
+        : field.Fields.Any(item => item.Name == "Item") ? $"<{field.Name}>\r\n{string.Concat(field.Fields.Select(item => $"{new string('\t', depth + 1)}{WriteField(item, depth + 1)}\r\n"))}{new string('\t', depth)}</{field.Name}>"
+        : field.Fields.Count > 0 ? $"<{field.Name}>{string.Concat(field.Fields.Select(item => WriteField(item, depth)))}</{field.Name}>"
         : field.Text.Length > 0 ? $"<{field.Name}>{XdbText.Encode(EffectWriter.Escape(field.Text))}</{field.Name}>"
         : $"<{field.Name}/>";
 

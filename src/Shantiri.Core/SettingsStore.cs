@@ -15,20 +15,46 @@ public sealed record AppSettings
     public Workspace Workspace { get; init; } = new();
 }
 
-/// <summary>Zapisuje ustawienia w pliku settings.json w katalogu danych programu.</summary>
+/// <summary>Zapisuje ustawienia w pliku settings.json, a projekty w projects.json, w katalogu danych programu.</summary>
 public sealed class SettingsStore(string dataDirectory)
 {
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
     private readonly string _path = Path.Combine(dataDirectory, "settings.json");
+    private readonly string _projectsPath = Path.Combine(dataDirectory, "projects.json");
 
     /// <summary>Zwraca ustawienia domyślne, gdy pliku nie ma. Gdy jest nieczytelny, podaje też przyczynę.</summary>
-    public AppSettings Load(out string? error)
+    public AppSettings Load(out string? error) => Read<AppSettings>(_path, out error);
+
+    /// <summary>Projekty obiektów mapy. Nieczytelny plik zostaje pod inną nazwą, żeby następny zapis go nie zniszczył.</summary>
+    public MapObjectProjects LoadProjects(out string? error)
+    {
+        var projects = Read<MapObjectProjects>(_projectsPath, out error);
+        if (error is null)
+            return projects;
+        try
+        {
+            File.Copy(_projectsPath, Path.Combine(dataDirectory, "projects.damaged.json"), overwrite: true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            error += $" {e.Message}";
+        }
+        return projects;
+    }
+
+    /// <summary>Zwraca przyczynę niepowodzenia albo null.</summary>
+    public string? Save(AppSettings settings) => Write(_path, settings);
+
+    /// <summary>Zwraca przyczynę niepowodzenia albo null.</summary>
+    public string? Save(MapObjectProjects projects) => Write(_projectsPath, projects);
+
+    private static T Read<T>(string path, out string? error) where T : new()
     {
         error = null;
         try
         {
-            if (File.Exists(_path))
-                return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(_path)) ?? new();
+            if (File.Exists(path))
+                return JsonSerializer.Deserialize<T>(File.ReadAllText(path)) ?? new();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
         {
@@ -37,16 +63,15 @@ public sealed class SettingsStore(string dataDirectory)
         return new();
     }
 
-    /// <summary>Zwraca przyczynę niepowodzenia albo null.</summary>
-    public string? Save(AppSettings settings)
+    private string? Write<T>(string path, T content)
     {
         try
         {
             Directory.CreateDirectory(dataDirectory);
-            // Najpierw plik obok, potem podmiana: przerwany zapis nie niszczy ustawień.
-            var temporary = _path + ".tmp";
-            File.WriteAllText(temporary, JsonSerializer.Serialize(settings, Json));
-            File.Move(temporary, _path, overwrite: true);
+            // Najpierw plik obok, potem podmiana: przerwany zapis nie niszczy pliku.
+            var temporary = path + ".tmp";
+            File.WriteAllText(temporary, JsonSerializer.Serialize(content, Json));
+            File.Move(temporary, path, overwrite: true);
             return null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)

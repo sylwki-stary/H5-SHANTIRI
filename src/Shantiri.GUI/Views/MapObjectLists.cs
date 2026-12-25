@@ -25,7 +25,7 @@ internal sealed class TemplateList : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
 
     /// <summary>Użytkownik wybrał szablon.</summary>
-    public event Action<ResourceFile>? Picked;
+    public event Action<TemplateRow>? Picked;
 
     /// <summary>Typy, które są w grze.</summary>
     public IReadOnlyList<FilterOption> Kinds { get; private set; } = [];
@@ -63,7 +63,7 @@ internal sealed class TemplateList : INotifyPropertyChanged
             if (value is null || value.File.Path == _selected)
                 return;
             _selected = value.File.Path;
-            Picked?.Invoke(value.File);
+            Picked?.Invoke(value);
         }
     }
 
@@ -86,14 +86,6 @@ internal sealed class TemplateList : INotifyPropertyChanged
         Read();
     }
 
-    /// <summary>Pokazuje na liście otwarty plik.</summary>
-    public void Select(ResourceFile file)
-    {
-        _selected = file.Path;
-        Kind = Kinds.FirstOrDefault(kind => (string?)kind.Value == (MapObjectDesign.IsOwnFile(file) ? null : file.ObjectType));
-        PropertyChanged?.Invoke(this, new(nameof(Selected)));
-    }
-
     /// <summary>Nazwy są w osobnych plikach, więc lista najpierw ma nazwy plików, a po chwili te z gry.</summary>
     private async void Read()
     {
@@ -112,12 +104,12 @@ internal sealed class TemplateList : INotifyPropertyChanged
     private void ShowRows(TemplateRow[] rows)
     {
         _all = [.. rows.OrderBy(row => row.Name, StringComparer.CurrentCultureIgnoreCase)];
-        EmptyText = _library is { HasLinks: true } ? Kinds.Count == 0 ? "Gra nie ma obiektów mapy, z których można zrobić szablon." : "Brak szablonów o tej nazwie."
-            : "Szablony pojawią się, gdy skończy się odczyt powiązań między plikami.";
+        EmptyText = _library is { HasLinks: true } ? Kinds.Count == 0 ? "Gra nie ma obiektów mapy, od których można zacząć." : "Brak obiektów o tej nazwie."
+            : "Obiekty pojawią się, gdy skończy się odczyt powiązań między plikami.";
         Filter();
     }
 
-    private static string ReadName(IResourceLibrary library, ResourceFile file)
+    public static string ReadName(IResourceLibrary library, ResourceFile file)
     {
         try
         {
@@ -169,7 +161,22 @@ internal sealed class AssetList : INotifyPropertyChanged
         }
     } = "";
 
+    /// <summary>Pliki odłożone do projektu.</summary>
+    public IReadOnlySet<string> Collected { get; private set; } = new HashSet<string>();
+
+    /// <summary>Lista ma tylko pliki odłożone do projektu.</summary>
+    public bool OnlyCollected
+    {
+        get;
+        set
+        {
+            field = value;
+            Filter();
+        }
+    }
+
     public IReadOnlyList<BlockRow> Rows { get; private set; } = [];
+    public string EmptyText => OnlyCollected ? "Projekt nie ma pasujących elementów. Dodaj je w zasobach albo odznacz „Tylko elementy projektu”." : "Gra nie ma pasujących zasobów o tej nazwie.";
     public bool IsEmpty => Rows.Count == 0;
 
     public BlockRow? Selected
@@ -197,11 +204,31 @@ internal sealed class AssetList : INotifyPropertyChanged
         Filter();
     }
 
+    public void Collect(IEnumerable<string> paths)
+    {
+        Collected = paths.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (OnlyCollected)
+            Filter();
+    }
+
     private void Filter()
     {
         var words = Text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        Rows = [.. _all.Where(row => words.All(word => row.Path.Contains(word, StringComparison.OrdinalIgnoreCase)))];
+        Rows = [.. _all.Where(row => (!OnlyCollected || Collected.Contains(row.Path)) && words.All(word => row.Path.Contains(word, StringComparison.OrdinalIgnoreCase)))];
         PropertyChanged?.Invoke(this, new(nameof(Rows)));
         PropertyChanged?.Invoke(this, new(null));
     }
+}
+
+/// <summary>Plik odłożony do projektu.</summary>
+/// <param name="File">Null, gdy gra nie ma już tego pliku.</param>
+/// <param name="Slot">Miejsce, do którego pasuje, albo null.</param>
+internal sealed record ShelfRow(string Path, ResourceFile? File, MapObjectSlot? Slot)
+{
+    public string Name => File?.ShortName ?? Path[(Path.LastIndexOf('/') + 1)..];
+    public string Icon => File is null ? "IconFile" : ResourceText.Icon(File.Kind);
+    public string Info => File is null ? "gra nie ma tego pliku" : Slot is null ? $"{ResourceText.Kind(File.Kind)}, tylko do oglądania" : Slot.Title;
+
+    /// <summary>Tekst dla czytników ekranu.</summary>
+    public override string ToString() => $"{Name}, {Info}";
 }

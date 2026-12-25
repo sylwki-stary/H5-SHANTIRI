@@ -136,7 +136,7 @@ internal static class StartupSmoke
                 await CheckNavigation(window, session, errors);
                 await CheckDesigner(window, errors);
                 await CheckMapObject(window, session, errors);
-                window.Shell.Navigate(ViewIds.Assets);
+                window.Shell.Show(ViewIds.Assets, TestTexture);
                 await Task.Delay(200);
                 var tiles = Find<ToggleButton>(window).First(button => button.Name == "TilesToggle");
                 tiles.IsChecked = true;
@@ -311,15 +311,36 @@ internal static class StartupSmoke
     /// <summary>Robi z szablonu własny obiekt: wstawia model, nadaje nazwę, zapisuje mod i czeka, aż gra zobaczy nowy obiekt.</summary>
     private static async Task CheckMapObject(MainWindow window, CoreSession session, StringWriter errors)
     {
+        window.Shell.Navigate(ViewIds.MapObject);
+        await Task.Delay(500);
+        var view = Find<MapObjectView>(window).Single();
+        Find<TextBox>(view).First(box => box.Name == "NewNameBox").Text = "Czysty";
+        Find<Button>(view).First(button => button.Name == "CreateButton").RaiseEvent(new(ButtonBase.ClickEvent));
+        await Task.Delay(1000);
+        var parts = Find<ListBox>(view).First(list => list.Name == "Parts");
+        parts.SelectedItem = parts.Items.OfType<object>().FirstOrDefault(part => part.ToString()!.StartsWith("Właściwości", StringComparison.Ordinal));
+        await Task.Delay(300);
+        if (session.Projects.Current is not { Name: "Czysty", Source: null } || !Find<CheckBox>(view).Any(box => box is { IsVisible: true, Content: "Stoi na wodzie" }))
+            errors.WriteLine("Projektant obiektów nie otworzył czystego pliku z właściwościami.");
+
         window.Shell.Show(ViewIds.MapObject, TestSign);
         await Task.Delay(1000);
-        var view = Find<MapObjectView>(window).Single();
+        if (Find<ListBox>(view).First(list => list.Name == "Tabs").Items.Count != 3)
+            errors.WriteLine("Projekty nie mają osobnych zakładek.");
         var models = Find<ListBox>(view).First(list => list.Name == "AssetItems");
         if (models.Items.Count != 1)
         {
             errors.WriteLine("Projektant obiektów nie pokazuje modeli do wstawienia.");
             return;
         }
+        // Plik odłożony w zasobach czeka na półce projektu.
+        window.Shell.Show(ViewIds.Assets, TestSign);
+        await Task.Delay(300);
+        Find<Button>(window).First(button => button.Name == "ProjectButton").RaiseEvent(new(ButtonBase.ClickEvent));
+        window.Shell.Navigate(ViewIds.MapObject);
+        await Task.Delay(300);
+        if (Find<ListBox>(view).First(list => list.Name == "ShelfItems").Items.Count != 1)
+            errors.WriteLine("Projekt nie pokazuje pliku dodanego w zasobach.");
         models.SelectedIndex = 0;
         await Task.Delay(1500);
         if (Find<ModelViewport>(view).First() is not { HasImage: true, Pose.Models.Count: 1 })

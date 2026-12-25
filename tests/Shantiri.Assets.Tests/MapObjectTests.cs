@@ -238,6 +238,89 @@ public sealed class MapObjectTests : IDisposable
         Assert.Throws<InvalidDataException>(() => Open(library, "Hero.xdb"));
     }
 
+    public static TheoryData<string> Types => [.. MapObjectType.All.Select(type => type.Name)];
+
+    [Theory, MemberData(nameof(Types))]
+    public void Blank_file_of_every_type_is_saved_and_read_back(string name)
+    {
+        var library = Load();
+        var type = MapObjectType.Find(name)!;
+        var design = BlankMapObject.Create(type) with { FileName = "Czysty plik", Name = "Czysty" };
+        // Ozdoba może nic nie robić, a pozostałe typy muszą mieć wejście i rodzaj.
+        Assert.Equal(name != "AdvMapStaticShared", design.FindProblems(design.ReadLook(library)).Any(problem => problem.IsBlocking));
+
+        design = design.SetBlock(MapObjectSlot.Model, library.GetFile("Look/Free.(Model).xdb")).SetTile(new(0, 0), MapTileUse.Entry);
+        foreach (var property in MapObjectProperty.For(type).Where(property => property.IsRequired))
+            design = design.SetProperty(property.CreateField("WARTOSC"));
+        Assert.DoesNotContain(design.FindProblems(design.ReadLook(library)), problem => problem.IsBlocking);
+        var path = library.SaveMapObject(ModPath, design).Path;
+
+        Assert.Equal($"MapObjects/Shantiri/Czysty_plik/Czysty_plik.({name}).xdb", path);
+        library = Load();
+        Assert.Empty(library.Problems);
+        var saved = Open(library, path);
+        Assert.Equal("Czysty", saved.Name);
+        Assert.Equal([new(0, 0)], saved.Entries);
+        Assert.Equal("Look/Free.(Model).xdb", saved.Current.Find("Model")!.Link!.Path);
+        foreach (var property in MapObjectProperty.For(type))
+            Assert.True(MapObjectProperty.AreSame(design.Current.Find(property.Name), saved.Current.Find(property.Name)), property.Name);
+        Assert.Equal("true", saved.Current.Find("FlyPassable")!.Text);
+    }
+
+    [Fact]
+    public void Properties_and_lists_are_saved()
+    {
+        const string mine = "MapObjects/Mine.(AdvMapAbanMineShared).xdb", home = "MapObjects/Home.(AdvMapDwellingShared).xdb";
+        _game.AddArchive("data/more.pak",
+            (mine, "<AdvMapAbanMineShared><GuardsVariants><Item><Chance>70</Chance><Guards><Item><Creature>CREATURE_IMP</Creature><Amount>5</Amount></Item></Guards></Item></GuardsVariants></AdvMapAbanMineShared>", GameFixture.Old),
+            (home, "<AdvMapDwellingShared><Type>HOME</Type><creatures><Item>CREATURE_IMP</Item><Item>CREATURE_PEASANT</Item></creatures></AdvMapDwellingShared>", GameFixture.Old));
+        var library = Load();
+
+        // Wartości do wyboru są z obiektów gry, a powtórki znikają.
+        var dwelling = MapObjectType.Find("AdvMapDwellingShared")!;
+        var creatures = MapObjectProperty.For(dwelling).Single(property => property.Name == "creatures");
+        var examples = creatures.FindExamples(MapObjectExample.Read(library, dwelling.Name));
+        Assert.Equal(["CREATURE_IMP", "CREATURE_PEASANT"], examples.Select(example => example.Value.Text));
+        Assert.All(examples, example => Assert.Equal("Home", example.Source));
+        var design = Open(library, home) with { FileName = "Dom", Name = "Dom" };
+        library.SaveMapObject(ModPath, design.SetProperty(creatures.CreateField(["CREATURE_PEASANT"])));
+
+        var abandoned = MapObjectType.Find("AdvMapAbanMineShared")!;
+        var guards = MapObjectProperty.For(abandoned).First();
+        var set = Assert.Single(guards.FindExamples(MapObjectExample.Read(library, abandoned.Name)));
+        library = Load();
+        library.SaveMapObject(ModPath, (BlankMapObject.Create(abandoned) with { FileName = "Kopalnia", Name = "Kopalnia" })
+            .SetBlock(MapObjectSlot.Model, library.GetFile("Look/Free.(Model).xdb")).SetTile(new(0, 0), MapTileUse.Entry).SetProperty(set.Value));
+
+        library = Load();
+        Assert.Equal(["CREATURE_PEASANT"], MapObjectProperty.ReadValues(Open(library, "MapObjects/Shantiri/Dom/Dom.(AdvMapDwellingShared).xdb").Current.Find("creatures")));
+        var variant = Assert.Single(Open(library, "MapObjects/Shantiri/Kopalnia/Kopalnia.(AdvMapAbanMineShared).xdb").Current.Find("GuardsVariants")!.Fields);
+        Assert.Equal(["70", ""], variant.Fields.Select(field => field.Text));
+        Assert.Equal(["CREATURE_IMP", "5"], variant.Fields[1].Fields[0].Fields.Select(field => field.Text));
+    }
+
+    [Fact]
+    public void Saved_project_changes_come_back_after_a_restart()
+    {
+        var library = Load();
+        var design = Open(library, Sign).SetBlock(MapObjectSlot.Model, library.GetFile("Look/Shrub.(Model).xdb")).SetTile(new(2, 0), MapTileUse.Blocked) with { Name = "Znak", Description = "Opis" };
+        design = design.SetProperty(new("WaterBased", "true", []));
+
+        var saved = design.ToSaved();
+        library = Load();
+        var restored = Open(library, Sign).Restore(saved, library);
+
+        Assert.Equal((design.Name, design.Description), (restored.Name, restored.Description));
+        Assert.Equal(design.ChangedFields.Select(field => field.Name), restored.ChangedFields.Select(field => field.Name));
+        Assert.Equal(design.Blocked, restored.Blocked);
+        Assert.Same(library.GetFile("Look/Shrub.(Model).xdb"), restored.Current.Find("Model")!.Link!.File);
+        Assert.Equal("true", restored.Current.Find("WaterBased")!.Text);
+        // Plik z moda, którego już nie ma, zostaje opisany jako brakujący.
+        var missing = Open(library, Sign).Restore(saved with { Fields = [new("Model", "", "Look/Gone.(Model).xdb", "xpointer(/Model)", [])] }, library);
+        Assert.True(missing.Current.Find("Model")!.Link!.IsMissing);
+        Assert.Contains(missing.FindProblems(missing.ReadLook(library)), problem => problem.Text.Contains("Look/Gone.(Model).xdb"));
+    }
+
     private string ModPath => Path.Combine(_game.Path, "UserMODs", "Test.h5u");
 
     private IResourceLibrary Load() => _game.Load().WithLinks(TestContext.Current.CancellationToken);

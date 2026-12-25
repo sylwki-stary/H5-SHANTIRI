@@ -286,7 +286,7 @@
             <CheckBox Content="Pokaż zapis XDB" IsChecked="{Binding DataContext.ShowsSource, ElementName=Editor}" Margin="0,8,0,0"
                       ToolTip="Tekst pliku w miejscu podglądu 3D" Visibility="{Binding HasSource, Converter={StaticResource ShowWhen}}" />
             <Button Content="Zrób własny obiekt" HorizontalAlignment="Left" Margin="0,8,0,0" Click="UseAsTemplate"
-                    ToolTip="Otwiera ten obiekt mapy jako szablon w projektancie obiektów"
+                    ToolTip="Zaczyna od tego obiektu mapy nowy projekt w projektancie obiektów"
                     Visibility="{Binding DataContext.IsTemplate, ElementName=Editor, Converter={StaticResource ShowWhen}}" />
             <Button Content="{Binding DataContext.DesignerText, ElementName=Editor}" HorizontalAlignment="Left" Margin="0,8,0,0" Click="OpenDesigner"
                     ToolTip="Postać i jej efekty otwierają się jako klocki, a sam efekt trafia do obiektu, który jest w projektancie"
