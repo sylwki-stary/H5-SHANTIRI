@@ -40,7 +40,7 @@ Jest jedna robocza instalacja: `.build/work/app`. BUILD wymienia w niej program,
 1. Otwórz postać albo model w widoku Obiekt i wejdź w kartę „Wymiana”.
 2. Wybierz „Eksportuj model”. Program zapisze plik `.glb` w `Dokumenty\SHANTIRI\Modele` i pokaże go w folderze.
 3. W Blenderze wybierz File, Import, glTF 2.0. Po zmianach wybierz File, Export, glTF 2.0 i zapisz pod tą samą nazwą, w formacie glTF Binary (.glb).
-4. Program sam zauważy zapis i pokaże listę zmian oraz podgląd „Po zmianach” i „Przed”.
+4. Program sam zauważy zapis i pokaże listę zmian oraz podgląd „Po zmianach” i „Oryginał”.
 5. „Zapisz w modzie” tworzy mod w `UserMODs`. „Przywróć oryginał” go wycofuje.
 
 Nazwy obiektów, materiałów, kości i animacji łączą plik z grą, więc zostaw je bez zmian. Nowa część potrzebuje tylko materiału: kości dobierze program.
