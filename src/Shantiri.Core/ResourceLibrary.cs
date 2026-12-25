@@ -131,6 +131,9 @@ public interface IResourceLibrary
     /// <exception cref="InvalidDataException">Plik tu nie pasuje albo jest uszkodzony.</exception>
     ImportedFile ImportFile(string path, string type, ResourceFile? old, Func<byte[], TextureImage>? decode = null);
 
+    /// <summary>Przygotowuje zestaw animacji z jednym ruchem pod podanymi nazwami. Niczego nie zapisuje.</summary>
+    ImportedFile CreateAnimationSet(ResourceFile clip, IReadOnlyList<string> names);
+
     /// <summary>Wersja, którą zastąpił mod zapisany w SHANTIRI, albo null, gdy taki mod tego pliku nie zmienia.</summary>
     ResourceVersion? FindOriginal(ResourceFile file);
 

@@ -129,6 +129,91 @@ public sealed class BranchTests : IDisposable
     }
 
     [Fact]
+    public void Motions_are_found_in_every_branch()
+    {
+        AddMotions();
+        var library = Load();
+        var design = Open(library).SetBlock(MapObjectSlot.Animations, library.GetFile("Look/Set.(AnimSet).xdb")).SetBlock(MapObjectSlot.Effect, library.GetFile("Fx/Flag.(Effect).xdb"))
+            .SetBlock(MapObjectSlot.Model, library.GetFile("Look/Wheel.(Model).xdb"));
+
+        Assert.Equal(
+        [
+            "Turn: Model, Szkielet. gra bierze ruch obiektu z klocka Animacje",
+            "Idle: Animacje. ",
+            "Wave: Animacje, Ruch idle00, Efekt, Model 1. ",
+            "Death: Animacje. obiekt na mapie powtarza tylko ruch idle00",
+            "Wave: Animacje, Ruch death, Efekt, Model 1. gra tylko razem ze swoim ruchem z zestawu",
+            "Turn: Efekt, Model 1, Model, Szkielet. model w efekcie bierze ruch z pola SkelAnim",
+            "Wave: Efekt, Model 1. ",
+            "Turn: Efekt, Model 2. model w efekcie nie ma szkieletu",
+            "Idle: Efekt, Model 3. ",
+            "Wave: Efekt, Model 3, Ruch, Efekt, Model 1. efektu ruchu, który sam jest w efekcie, gra nie odtwarza",
+        ], MapObjectMotion.Read(library, design).Select(motion => $"{motion.Name}: {motion.Place}. {motion.Obstacle}"));
+    }
+
+    [Fact]
+    public void Effect_moves_an_object_without_an_animation_set()
+    {
+        AddMotions();
+        var library = Load();
+        var design = Open(library) with { Name = "Znak" };
+        design = design.SetBlock(MapObjectSlot.Effect, library.GetFile("Fx/Flag.(Effect).xdb"));
+
+        var look = design.ReadLook(library);
+
+        // Sam obiekt nie ma zestawu, a i tak nic nie stoi bez ruchu.
+        Assert.Contains(look.Motions, motion => motion is { Plays: true, Place: "Efekt, Model 1" });
+        Assert.Null(look.Spare);
+        Assert.DoesNotContain(design.FindProblems(look with { Animations = [new("Efekt obiektu", "", new("", "", []))] }), problem => problem.Text.Contains("idle00"));
+    }
+
+    [Theory]
+    [InlineData("Look/Wheel.(Model).xdb", "Turn", true)] // Ruch jest tylko w szkielecie.
+    [InlineData("Look/Flag.(Model).xdb", "Idle", false)] // Modelem porusza tylko efekt.
+    public void Motion_from_the_depth_becomes_the_animation_set(string model, string clip, bool isInModel)
+    {
+        AddMotions();
+        var library = Load();
+        var design = (Open(library) with { Name = "Znak" }).SetBlock(MapObjectSlot.Model, library.GetFile(model));
+        var look = design.ReadLook(library);
+        Assert.Equal((clip, isInModel), (look.Spare!.Clip.ShortName, look.Spare.IsInModel));
+        Assert.Contains(design.FindProblems(look), problem => problem.IsFit && problem.Text.Contains(clip));
+
+        (design, var view) = design.Fit(look.Use).UseMotion(library, library, look.Spare.Clip).Attach(library);
+
+        Assert.Contains(MapObjectMotion.Read(view, design), motion => motion is { Plays: true, IsDeep: false } && motion.Name == clip);
+        Assert.Null(design.ReadLook(view).Spare);
+        library.SaveMapObject(ModPath, design);
+        library = Load();
+        var saved = MapObjectDesign.Open(library, library.GetFile($"{Own}/Znak.(AdvMapSignShared).xdb")!);
+        var set = saved.Current.Find("AnimSet")!.Link!.File!;
+        Assert.StartsWith(Own, set.Path);
+        Assert.Contains("<Kind>idle00</Kind>", Text(library, set.Path));
+        Assert.Contains(MapObjectMotion.Read(library, saved), motion => motion is { Plays: true, IsDeep: false } && motion.Name == clip);
+    }
+
+    /// <summary>Koło, które rusza szkielet, i chorągiew, którą rusza efekt.</summary>
+    private void AddMotions()
+    {
+        const string flag = "<Item href=\"#n:inline(ModelInstance)\" id=\"f\"><ModelInstance><Model href=\"/Look/Flag.(Model).xdb#xpointer(/Model)\"/><SkelAnim href=\"/Look/Wave.(BasicSkelAnim).xdb#xpointer(/BasicSkelAnim)\"/></ModelInstance></Item>";
+        _game.AddArchive("data/motions.pak",
+            ("Look/Wheel.(Model).xdb", "<Model><Skeleton href=\"#n:inline(Skeleton)\" id=\"s\"><Skeleton><Animations><Item href=\"/Look/Turn.(BasicSkelAnim).xdb#xpointer(/BasicSkelAnim)\"/></Animations></Skeleton></Skeleton></Model>", GameFixture.Old),
+            ("Look/Flag.(Model).xdb", "<Model><Skeleton href=\"/Look/Flag.(Skeleton).xdb#xpointer(/Skeleton)\"/></Model>", GameFixture.Old),
+            ("Look/Flag.(Skeleton).xdb", "<Skeleton><Animations/></Skeleton>", GameFixture.Old),
+            ("Look/Set.(AnimSet).xdb", "<AnimSet><animations><Item><Kind>idle00</Kind><Anim href=\"Idle.(BasicSkelAnim).xdb#xpointer(/BasicSkelAnim)\"/></Item><Item><Kind>death</Kind><Anim href=\"Death.(BasicSkelAnim).xdb#xpointer(/BasicSkelAnim)\"/></Item></animations></AnimSet>", GameFixture.Old),
+            ("Look/Idle.(BasicSkelAnim).xdb", "<BasicSkelAnim><Effect href=\"/Fx/Small.(Effect).xdb#xpointer(/Effect)\"/></BasicSkelAnim>", GameFixture.Old),
+            ("Look/Death.(BasicSkelAnim).xdb", "<BasicSkelAnim><Effect href=\"/Fx/Small.(Effect).xdb#xpointer(/Effect)\"/></BasicSkelAnim>", GameFixture.Old),
+            ("Look/Turn.(BasicSkelAnim).xdb", "<BasicSkelAnim/>", GameFixture.Old),
+            ("Look/Wave.(BasicSkelAnim).xdb", "<BasicSkelAnim/>", GameFixture.Old),
+            ("Fx/Small.(Effect).xdb", $"<Effect><Models>{flag}</Models></Effect>", GameFixture.Old),
+            ("Fx/Flag.(Effect).xdb", $"""
+                <Effect><Models>{flag.Replace("Flag.(Model)", "Wheel.(Model)")}
+                <Item href="#n:inline(ModelInstance)" id="g"><ModelInstance><Model href="/Look/Sign.(Model).xdb#xpointer(/Model)"/><SkelAnim href="/Look/Turn.(BasicSkelAnim).xdb#xpointer(/BasicSkelAnim)"/></ModelInstance></Item>
+                <Item href="#n:inline(ModelInstance)" id="h"><ModelInstance><Model href="/Look/Flag.(Model).xdb#xpointer(/Model)"/><SkelAnim href="/Look/Idle.(BasicSkelAnim).xdb#xpointer(/BasicSkelAnim)"/></ModelInstance></Item></Models></Effect>
+                """, GameFixture.Old));
+    }
+
+    [Fact]
     public void Changed_game_files_can_keep_their_paths_and_go_back()
     {
         var game = Load();

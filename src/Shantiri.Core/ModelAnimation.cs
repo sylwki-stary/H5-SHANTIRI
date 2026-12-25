@@ -41,10 +41,10 @@ public sealed record AnimationContent(ClipContent Clip, float SpeedFactor, float
     /// <summary>Przejazd kamery przez scenę albo null.</summary>
     public CameraFlight? Flight { get; init; }
 
-    /// <summary>Dlaczego ta animacja nie porusza tym modelem. Puste, gdy porusza albo model nie ma siatki.</summary>
-    public IEnumerable<string> FindMismatch(ModelContent model)
+    /// <summary>Dlaczego ta animacja nie porusza tym modelem. Puste, gdy porusza, model nie ma siatki albo to sam efekt, który ma własne modele.</summary>
+    public IEnumerable<string> FindMismatch(ModelContent model, ModelAnimation animation)
     {
-        if (model.Parts.Count == 0)
+        if (model.Parts.Count == 0 || animation.IsEffect)
             yield break;
         if (model.Skeleton is not { } skeleton)
             yield return "Model nie ma szkieletu, więc animacja go nie porusza.";

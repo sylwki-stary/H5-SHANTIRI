@@ -108,7 +108,14 @@ public sealed record ModelUse(ResourceFile Source, ResourceFile? Animations, IRe
 /// <param name="Mismatch">Dlaczego animacja nie porusza modelem. Puste, gdy porusza albo gdy jej nie ma.</param>
 /// <param name="Use">Obiekt z gry z tym samym modelem albo null.</param>
 /// <param name="Problem">Dlaczego modelu nie da się pokazać. Puste, gdy się da.</param>
-public sealed record MapObjectLook(ModelContent? Model, IReadOnlyList<ModelAnimation> Animations, string Mismatch, ModelUse? Use, string Problem);
+public sealed record MapObjectLook(ModelContent? Model, IReadOnlyList<ModelAnimation> Animations, string Mismatch, ModelUse? Use, string Problem)
+{
+    /// <summary>Wszystkie ruchy obiektu, także te z głębi efektu i modelu.</summary>
+    public IReadOnlyList<MapObjectMotion> Motions { get; init; } = [];
+
+    /// <summary>Ruch, z którego da się zrobić brakujący zestaw animacji, albo null.</summary>
+    public SpareMotion? Spare { get; init; }
+}
 
 /// <summary>
 /// Własny obiekt mapy: szablon z gry z podmienionymi klockami. Jest niezmienny, a każda zmiana daje nowy opis, więc cofanie to powrót
@@ -308,6 +315,18 @@ public sealed record MapObjectDesign(ResourceFile File, ResourceObject Template,
     public MapObjectDesign Fit(ModelUse? use) => HasGameModel ? Reset(MapObjectSlot.Animations.Field).Reset(HoleField)
         : SetBlock(MapObjectSlot.Animations, use?.Animations).SetTiles(HoleField, use?.Holes ?? []);
 
+    /// <summary>
+    /// Robi z jednego ruchu zestaw animacji obiektu. Obiekt bez właściciela powtarza idle01, więc zestaw obiektu, który można zająć, ma obie nazwy.
+    /// </summary>
+    /// <param name="library">Spis z plikami projektu.</param>
+    /// <param name="game">Spis bez plików projektu.</param>
+    public MapObjectDesign UseMotion(IResourceLibrary library, IResourceLibrary game, ResourceFile clip)
+    {
+        var import = library.CreateAnimationSet(clip, Type.HasOwner ? ["idle00", "idle01"] : ["idle00"]);
+        return SetFiles(game, import.Files.ToDictionary(file => file.Key, file => (byte[]?)file.Value))
+            .SetBlock(MapObjectSlot.Animations, library.WithFiles(import.Files).GetFile(import.Path));
+    }
+
     /// <summary>Bierze pola zajęte od obiektu z gry, a wejścia tylko wtedy, gdy tamten je ma.</summary>
     public MapObjectDesign TakeTiles(ModelUse use) =>
         SetTiles(BlockedField, use.Blocked).SetTiles(EntryField, use.Entries.Count > 0 ? use.Entries : [.. Entries.Except(use.Blocked)]);
@@ -351,13 +370,18 @@ public sealed record MapObjectDesign(ResourceFile File, ResourceObject Template,
             return problems;
         // Model i animacje prosto z szablonu są takie, jak w grze, więc nie ma czego poprawiać.
         var isOriginal = HasGameModel && IsSame(MapObjectSlot.Animations);
+        var hasSet = IsSet(Current.Find(MapObjectSlot.Animations.Field));
         if (look.Mismatch.Length > 0 && !isOriginal)
             problems.Add(new($"Animacje nie pasują do modelu. {look.Mismatch}", false, IsFit: true));
-        else if (!isOriginal && !IsSet(Current.Find(MapObjectSlot.Animations.Field)) && look.Use is { Animations: { } known } use)
+        else if (!isOriginal && !hasSet && look.Use is { Animations: { } known } use)
             problems.Add(new($"Obiekt stoi bez ruchu, choć w grze ten model ma animacje: {known.ShortName} w obiekcie {use.Source.ShortName}.", false, IsFit: true));
+        else if (!hasSet && look.Spare is { IsInModel: true } inner)
+            problems.Add(new($"Ruch {inner.Clip.ShortName} jest zapisany tylko w modelu. Podgląd go pokazuje, ale według badań gra bierze ruch obiektu z klocka Animacje. Przycisk zrobi z niego ten klocek.", false, IsFit: true));
+        else if (!isOriginal && !hasSet && look.Spare is { } spare)
+            problems.Add(new($"Model stoi bez ruchu, choć w grze rusza się {spare.Place}. Przycisk zrobi z ruchu {spare.Clip.ShortName} klocek Animacje.", false, IsFit: true));
         // H5-Render: docs/pseudocode/adventure-scene.md §2, VA 004B6400
-        else if (!isOriginal && look.Animations.Count > 0 && FindIdle(look.Animations) is null)
-            problems.Add(new("Ten zestaw nie ma ruchu idle00, więc obiekt będzie stał na mapie bez ruchu.", false));
+        else if (!isOriginal && hasSet && look.Animations.Count > 0 && FindIdle(look.Animations) is null)
+            problems.Add(new($"Ten zestaw nie ma ruchu idle00, więc model będzie stał na mapie bez ruchu.{(look.Motions.Any(motion => motion.Plays) ? " Rusza się tylko efekt." : "")}", false));
         // Kopii modelu z folderu obiektu nie używa żaden obiekt z gry, więc nie ma z czym porównać. Dziurę dostała razem z oryginałem.
         if (look.Use is null && IsOwn && Current.Find(MapObjectSlot.Model.Field)?.Link is { } own && own.Path.StartsWith(File.Folder + "/", StringComparison.OrdinalIgnoreCase))
             return problems;
@@ -387,16 +411,18 @@ public sealed record MapObjectDesign(ResourceFile File, ResourceObject Template,
             Link = Current.Find(MapObjectSlot.OwnedEffect.Field)?.Link, Object = Current.Find(MapObjectSlot.OwnedEffect.Field)?.Object,
         }).Current : Current;
         var use = Current.Find(MapObjectSlot.Model.Field)?.Link is { ObjectId: null, File: { } file } ? FindUse(library, file) : null;
+        var motions = MapObjectMotion.Read(library, this);
+        var spare = FindSpare(library, motions, use);
         try
         {
             if (library.ReadModel(File, shown) is not { } model)
-                return new(null, [], "", use, "Wstaw model albo efekt, żeby zobaczyć obiekt.");
+                return new(null, [], "", use, "Wstaw model albo efekt, żeby zobaczyć obiekt.") { Motions = motions };
             var animations = library.FindAnimations(File, shown);
-            return new(model, animations, FindMismatch(library, model, animations), use, "");
+            return new(model, animations, FindMismatch(library, model, animations), use, "") { Motions = motions, Spare = spare };
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            return new(null, [], "", use, $"Nie da się pokazać tego obiektu. {e.Message}");
+            return new(null, [], "", use, $"Nie da się pokazać tego obiektu. {e.Message}") { Motions = motions, Spare = spare };
         }
     }
 
@@ -416,12 +442,41 @@ public sealed record MapObjectDesign(ResourceFile File, ResourceObject Template,
             return "";
         try
         {
-            return string.Join(' ', library.ReadAnimation(animation).FindMismatch(model));
+            return string.Join(' ', library.ReadAnimation(animation).FindMismatch(model, animation));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             return ""; // To nie sprawa dopasowania. Przyczynę podaje odtwarzacz.
         }
+    }
+
+    /// <summary>
+    /// Szuka ruchu dla obiektu bez zestawu animacji: najpierw w samym modelu i jego szkielecie, a potem w efektach, które poruszają tym modelem.
+    /// Zestaw innego obiektu z gry jest pewniejszy, więc przy nim nie szuka.
+    /// </summary>
+    private SpareMotion? FindSpare(IResourceLibrary library, IReadOnlyList<MapObjectMotion> motions, ModelUse? use)
+    {
+        if (IsSet(Current.Find(MapObjectSlot.Animations.Field)) || use?.Animations is not null || Current.Find(MapObjectSlot.Model.Field)?.Link is not { ObjectId: null, File: { } model })
+            return null;
+        // Szkielet postaci wymienia też ataki, więc ruch spoczynku ma pierwszeństwo.
+        if (motions.Where(motion => motion.Node.Slot == MapObjectSlot.Model).Select(motion => motion.Node.Link.File).OfType<ResourceFile>()
+            .OrderByDescending(file => file.ShortName.Contains("idle00", StringComparison.OrdinalIgnoreCase)).FirstOrDefault() is { } inner)
+            return new(inner, "w samym modelu", IsInModel: true);
+        if (motions.Any(motion => motion.Plays))
+            return null; // Obiekt porusza się swoim efektem, więc model stoi celowo.
+        foreach (var file in library.GetUsers(model).Where(file => file.ObjectType is "Effect" or "ModelInstance"))
+            try
+            {
+                var source = library.ReadObject(file);
+                var instances = file.ObjectType == "ModelInstance" ? [source] : (source.Find("Models")?.Fields ?? []).Select(item => item.Object).OfType<ResourceObject>();
+                if (instances.FirstOrDefault(item => item.Find("Model")?.Link is { ObjectId: null } link && link.File == model)?.Find("SkelAnim")?.Link is { ObjectId: null, File: { } clip })
+                    return new(clip, $"w efekcie {file.ShortName}", IsInModel: false);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                // Zepsuty plik niczego nie podpowie.
+            }
+        return null;
     }
 
     /// <summary>Szuka obiektu z gry, który stoi na mapie z tym modelem: najpierw obiektu mapy, a potem postaci.</summary>

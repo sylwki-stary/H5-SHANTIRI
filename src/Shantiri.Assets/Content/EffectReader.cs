@@ -205,7 +205,12 @@ internal sealed class EffectReader(ResourceLibrary library)
                 {
                     // Zakładamy, że SpeedFactor przyspiesza klip także tutaj, bo efekt podaje prędkość z obiektu animacji.
                     if (TryRead(animation) is { } motion && TryRead(motion, GrannyReader.ReadClip) is { } clip)
+                    {
                         (found.Clip, found.Speed) = (clip, motion.Number("SpeedFactor", 1));
+                        // Klip z samym kryciem części kości nie potrzebuje.
+                        if (clip is { Tracks.Count: > 0, Numbers.Count: 0 } && !clip.Tracks.Select(track => track.Bone).Intersect(model.Skeleton.Bones.Select(bone => bone.Name)).Any())
+                            _problems.Add($"Ruch {FileOf(animation)} nie porusza żadnej kości modelu {FileOf(field)} w efekcie.");
+                    }
                     else
                         _problems.Add($"Nie odczytano ruchu modelu efektu: {FileOf(animation)}. Gra może przez to odrzucić cały efekt.");
                 }

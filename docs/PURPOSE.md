@@ -50,5 +50,6 @@ Założenie: ten sam klip lub efekt może służyć kilku obiektom, dlatego proj
 - **Bohater odwiedza obiekt z pól `activeTiles`**, a przez `blockedTiles` nie przejdzie. Gdy pole jest na obu listach, wygrywa wejście (`pseudocode/world-code.md`). Obiekt bez wejścia gra zgłasza jako błąd danych (`pseudocode/adventure-object-base.md`).
 - **`holeTiles` należą do modelu.** Grunt w tych polach rysuje sam obiekt, więc z innym modelem trzeba je zmienić.
 - **Na mapie obiekt powtarza ruch `idle00`**, a obiekt bez właściciela, który można zająć, `idle01` (`pseudocode/adventure-scene.md`, `pseudocode/adventure-owned.md`).
+- **Obiekt rusza się też z głębi swoich gałęzi.** Modele w jego efekcie i w efekcie granego ruchu mają własny ruch w polu `SkelAnim`, więc obiekt z pustym zestawem animacji nie musi stać (`engine/13a-effect-functions.md`, `pseudocode/attachments.md`). Ruchów wymienionych w samym modelu i w jego szkielecie badania nie wiążą z obiektem na mapie: gra czyta jego ruch tylko z zestawu (`pseudocode/adventure-scene.md`, VA 00CE1160). Nie porównano tego jeszcze z grą.
 
 Założenia, których nie sprawdzono w grze: gra wczytuje z moda zupełnie nowy plik Shared, także taki, który powstał od czystego pliku, a edytor map pokazuje obiekt, gdy ma on własny plik `AdvMapObjectLink` w `MapObjects/_(AdvMapObjectLink)`.
