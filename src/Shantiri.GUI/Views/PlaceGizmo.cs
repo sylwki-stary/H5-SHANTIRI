@@ -55,18 +55,13 @@ internal sealed class PlaceGizmo
     private PlaceGizmo(PlaceTarget target, Matrix4x4 pose, Matrix4x4 back, SceneCamera camera, Size area)
     {
         (_tool, _back) = (target.Tool, back);
-        var (yawSin, yawCos) = MathF.SinCos(camera.Yaw * MathF.PI / 180);
-        var (pitchSin, pitchCos) = MathF.SinCos(camera.Pitch * MathF.PI / 180);
-        (_right, _up) = (new(yawCos, yawSin, 0), new(yawSin * pitchSin, -yawCos * pitchSin, pitchCos));
-        var forward = new Vector3(-yawSin * pitchCos, yawCos * pitchCos, pitchSin);
-        var eye = camera.Target - forward * camera.Distance;
-        var pixels = (float)area.Height / 2 / MathF.Tan(camera.FieldOfView * MathF.PI / 360);
+        var view = new ScreenView(camera, area);
+        (_right, _up) = (view.Right, view.Up);
         var center = Vector3.Transform(target.Center, pose);
-        var depth = Vector3.Dot(center - eye, forward);
-        IsVisible = depth > camera.Distance * 0.01f;
+        IsVisible = view.CanSee(center);
         if (!IsVisible)
             return;
-        (_center, _unitsPerPixel) = (Project(center), depth / pixels);
+        (_center, _unitsPerPixel) = (view.Project(center), view.GetDepth(center) / view.Pixels);
         _length = Length * _unitsPerPixel;
         for (var axis = 0; axis < 3; axis++)
         {
@@ -74,22 +69,15 @@ internal sealed class PlaceGizmo
             var sign = _tool == PlaceTool.Move && axis == 1 ? -1 : 1;
             var direction = Vector3.TransformNormal(Vector3.TransformNormal(GetAxis(axis) * sign, target.Axes), pose);
             _axes[axis] = direction = direction.LengthSquared() > 0 ? Vector3.Normalize(direction) : GetAxis(axis);
-            _faces[axis] = Vector3.Dot(direction, eye - center) > 0;
+            _faces[axis] = Vector3.Dot(direction, view.Eye - center) > 0;
             if (_tool == PlaceTool.Turn)
             {
                 var side = Vector3.Normalize(Vector3.Cross(direction, MathF.Abs(direction.Z) < 0.9f ? Vector3.UnitZ : Vector3.UnitX));
                 var other = Vector3.Cross(direction, side);
-                _rings[axis] = [.. Enumerable.Range(0, RingPoints).Select(i => MathF.SinCos(i * MathF.Tau / RingPoints)).Select(turn => Project(center + (side * turn.Cos + other * turn.Sin) * _length))];
+                _rings[axis] = [.. Enumerable.Range(0, RingPoints).Select(i => MathF.SinCos(i * MathF.Tau / RingPoints)).Select(turn => view.Project(center + (side * turn.Cos + other * turn.Sin) * _length))];
             }
-            else if (Project(center + direction * _length) is var end && (end - _center).Length > Length * ShortAxis)
+            else if (view.Project(center + direction * _length) is var end && (end - _center).Length > Length * ShortAxis)
                 _ends[axis] = end;
-        }
-
-        Point Project(Vector3 place)
-        {
-            var away = place - eye;
-            var scale = pixels / Math.Max(1e-6f, Vector3.Dot(away, forward));
-            return new(area.Width / 2 + Vector3.Dot(away, _right) * scale, area.Height / 2 - Vector3.Dot(away, _up) * scale);
         }
     }
 

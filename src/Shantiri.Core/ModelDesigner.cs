@@ -40,6 +40,15 @@ public interface IModelWorkshop
     /// <summary>Nazwy kości szkieletu w kolejności z gry. Puste, gdy model go nie ma.</summary>
     IReadOnlyList<string> Bones { get; }
 
+    /// <summary>Te same kości z miejscami w pozie z siatki.</summary>
+    IReadOnlyList<KitBone> Skeleton { get; }
+
+    /// <summary>Kości, które ruszają wskazanymi częściami.</summary>
+    IReadOnlySet<string> FindBones(KitView view, Func<KitPiece, bool> isChosen);
+
+    /// <summary>Części, które rusza ta kość, od tej, na którą działa najmocniej. Pomija te, które ledwo pociąga.</summary>
+    IReadOnlyList<KitPiece> FindPieces(KitView view, string bone);
+
     /// <summary>Znacznik grupy z <see cref="KitGroup"/>, do której dodatek pasuje według kości i położenia.</summary>
     string GuessGroup(ModelKit kit, string part);
 
@@ -104,6 +113,12 @@ public interface IModelWorkshop
     /// <summary>Składa pliki gry z wybranych części. Zapisuje je <see cref="IModelExchange.Save"/>.</summary>
     ModelImport Compose(ModelKit kit, KitLook look);
 }
+
+/// <summary>Kość jednostki.</summary>
+/// <param name="Parent">Numer kości nadrzędnej albo -1.</param>
+/// <param name="Place">Początek kości w pozie z siatki.</param>
+/// <param name="IsFree">Siatka z gry jej nie używa, więc jest tylko zaczepem, na przykład dla smugi broni.</param>
+public sealed record KitBone(string Name, int Parent, Vector3 Place, bool IsFree);
 
 /// <param name="Pieces">Skąd jest każda część modelu, w tej samej kolejności co <see cref="ModelContent.Parts"/>.</param>
 public sealed record KitView(ModelContent Model, IReadOnlyList<KitPiece> Pieces)

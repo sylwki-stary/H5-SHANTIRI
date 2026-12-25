@@ -275,12 +275,35 @@ public sealed class KitTests : IDisposable
         AddPart(null, isPulled: false, out _);
         Assert.InRange(new Vector2(GetCenter().X, GetCenter().Y).Length(), 0, 0.2f);
 
+        // Część ze środkiem w ciele, która jest za mała, żeby otoczyć głowę, nie może się w niej schować.
+        Save(CreateBox("Pad", 0, new(0, -0.9f, 2.5f), new(0.4f, 0.6f, 0.4f), _ => [new(2, 1)]));
+        AddPart(null, isPulled: false, out _);
+        Assert.InRange(new Vector2(GetCenter().X, GetCenter().Y).Length(), 0.6f, 1.6f);
+        // Tak samo wtedy, gdy ktoś już ją tam schował ręcznie.
+        _kit = _kit.WithPlace("p1", new KitPlace().WithMove(new(0, 0.9f, 1.8f)));
+        Assert.InRange(new Vector2(GetCenter().X, GetCenter().Y).Length(), 0.6f, 1.6f);
+
         Vector3 GetCenter()
         {
             _kit = _kit.WithPart(_kit.Parts[0] with { Motion = new(KitMotionKind.Bone, "Head") });
             var box = GetBox(GetPart(_kit.WithPlace("p1", _workshop.MoveToBone(_kit, "p1"))).Vertices.Select(vertex => vertex.Position));
             return (box.Min + box.Max) / 2;
         }
+    }
+
+    [Fact]
+    public void Skeleton_shows_places_free_bones_and_what_moves_with_them()
+    {
+        AddHat();
+        Assert.Equal(_workshop.Bones, _workshop.Skeleton.Select(bone => bone.Name));
+        Assert.Equal([true, false, false, false, false], _workshop.Skeleton.Select(bone => bone.IsFree));
+        Assert.Equal((2, new Vector3(0, 0, 4)), (_workshop.Skeleton[3].Parent, _workshop.Skeleton[3].Place));
+
+        var view = _workshop.Show(_kit, _kit.Look);
+        Assert.Equal([null, FindSlot("Głowa")], _workshop.FindPieces(view, "Head").Select(piece => piece.Slot).Order());
+        Assert.Equal(FindSlot("Broń"), Assert.Single(_workshop.FindPieces(view, "Sword")).Slot);
+        Assert.Empty(_workshop.FindPieces(view, "Root"));
+        Assert.Equal("Head", Assert.Single(_workshop.FindBones(view, piece => piece.Part == "p1")));
     }
 
     [Fact]

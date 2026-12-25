@@ -51,6 +51,9 @@ public sealed class ModelViewport : FrameworkElement
             view._hover = null;
         view.InvalidateVisual();
     });
+    public static readonly DependencyProperty BonesProperty = Register<IReadOnlyList<BonePoint>>(nameof(Bones), view => view.InvalidateVisual());
+    public static readonly DependencyProperty ChosenBoneProperty = DependencyProperty.Register(nameof(ChosenBone), typeof(int?), typeof(ModelViewport),
+        new((sender, _) => ((ModelViewport)sender).InvalidateVisual()));
     private static readonly DependencyPropertyKey ProblemKey = DependencyProperty.RegisterReadOnly(
         nameof(Problem), typeof(string), typeof(ModelViewport), new(""));
     public static readonly DependencyProperty ProblemProperty = ProblemKey.DependencyProperty;
@@ -65,6 +68,8 @@ public sealed class ModelViewport : FrameworkElement
     private PlaceGizmo? _gizmo; // Uchwyty z ostatniego rysowania. Pociągnięcie liczy się od tych, które złapano.
     private (PlaceGizmo Gizmo, int Axis)? _handle;
     private int? _hover;
+    private BoneOverlay? _bones;
+    private int? _hoverBone, _pressedBone;
     private WriteableBitmap? _image;
     private string? _shownSubject;
     private bool _isDrawing, _isOutdated, _isTicking;
@@ -105,6 +110,12 @@ public sealed class ModelViewport : FrameworkElement
     /// <summary>Część, przy której widać uchwyty do ustawiania, albo null. Poza uchwytami mysz działa tak jak zawsze.</summary>
     public PlaceTarget? Placed { get => (PlaceTarget?)GetValue(PlacedProperty); set => SetValue(PlacedProperty, value); }
 
+    /// <summary>Kości modelu do pokazania i zaznaczania albo null. Kolejność jest taka jak w szkielecie.</summary>
+    public IReadOnlyList<BonePoint>? Bones { get => (IReadOnlyList<BonePoint>?)GetValue(BonesProperty); set => SetValue(BonesProperty, value); }
+
+    /// <summary>Numer zaznaczonej kości albo null.</summary>
+    public int? ChosenBone { get => (int?)GetValue(ChosenBoneProperty); set => SetValue(ChosenBoneProperty, value); }
+
     /// <summary>
     /// Co przedstawia model. Gdy nowy model przedstawia to samo co poprzedni, na przykład po zmianie w edytorze, kamera zostaje na miejscu.
     /// Bez tej wartości każdy nowy model ustawia kamerę od nowa. W XAML musi być przed modelem.
@@ -121,6 +132,9 @@ public sealed class ModelViewport : FrameworkElement
 
     /// <summary>Kliknięto pojedynczy model albo pędzel przeszedł po nim. Podaje ten model, numer części i jej trójkąta.</summary>
     public event Action<ModelContent, int, int>? PartPicked;
+
+    /// <summary>Kliknięto kość. Podaje jej numer.</summary>
+    public event Action<int>? BonePicked;
 
     /// <summary>Puszczono przycisk, który malował albo ciągnął uchwyt.</summary>
     public event Action? Painted;
@@ -223,16 +237,18 @@ public sealed class ModelViewport : FrameworkElement
         context.DrawRectangle(Background, null, new(RenderSize));
         if (_image is not null)
             context.DrawImage(_image, new(RenderSize));
+        _bones = Bones is { } bones && Model is { Scene: null } shown && _image is not null ? new(bones, FindPose(shown), FindCamera(), RenderSize) : null;
+        _bones?.Draw(context, _hoverBone, ChosenBone, this);
         _gizmo = Placed is { } target && Model is { } model && _image is not null ? PlaceGizmo.Create(target, model, FindPose(model), FindCamera(), RenderSize) : null;
         _gizmo?.Draw(context, _handle?.Axis ?? _hover, key => (Brush)FindResource(key));
     }
 
-    private void Hover(int? handle)
+    private void Hover(int? handle, int? bone)
     {
-        if (handle == _hover)
+        if (handle == _hover && bone == _hoverBone)
             return;
-        _hover = handle;
-        Cursor = handle is null ? IsPainting ? Cursors.Pen : Cursors.SizeAll : Cursors.Hand;
+        (_hover, _hoverBone) = (handle, bone);
+        Cursor = handle is null && bone is null ? IsPainting ? Cursors.Pen : Cursors.SizeAll : Cursors.Hand;
         InvalidateVisual();
     }
 
@@ -249,6 +265,7 @@ public sealed class ModelViewport : FrameworkElement
         if (e.ClickCount == 2 && e.ChangedButton == MouseButton.Left && !IsPainting)
             ResetCamera();
         _mouse = _pressed = e.GetPosition(this);
+        _pressedBone = IsPainting ? null : _bones?.Find(_pressed);
         _isStroke = IsPainting && e.ChangedButton == MouseButton.Left;
         _isClick = !_isStroke && e.ChangedButton == MouseButton.Left && e.ClickCount == 1;
         CaptureMouse();
@@ -274,7 +291,12 @@ public sealed class ModelViewport : FrameworkElement
                 Painted?.Invoke();
         }
         if (_isClick && e.ChangedButton == MouseButton.Left)
-            Pick(_pressed);
+        {
+            if (_pressedBone is { } bone)
+                BonePicked?.Invoke(bone);
+            else
+                Pick(_pressed);
+        }
         _isClick = false;
         e.Handled = true;
     }
@@ -332,13 +354,14 @@ public sealed class ModelViewport : FrameworkElement
         var position = e.GetPosition(this);
         if (!IsMouseCaptured)
         {
-            Hover(_gizmo?.Find(position));
+            var handle = _gizmo?.Find(position);
+            Hover(handle, handle is null && !IsPainting ? _bones?.Find(position) : null);
             return;
         }
-        if (_handle is { } handle)
+        if (_handle is { } held)
         {
             _mouse = position;
-            PlaceDragged?.Invoke(handle.Gizmo.Drag(handle.Axis, _pressed, position));
+            PlaceDragged?.Invoke(held.Gizmo.Drag(held.Axis, _pressed, position));
             return;
         }
         var (x, y) = ((float)(position.X - _mouse.X), (float)(position.Y - _mouse.Y));
@@ -361,7 +384,7 @@ public sealed class ModelViewport : FrameworkElement
     {
         base.OnMouseLeave(e);
         if (_handle is null)
-            Hover(null);
+            Hover(null, null);
     }
 
     /// <summary>Inne okno może zabrać mysz w połowie ruchu.</summary>

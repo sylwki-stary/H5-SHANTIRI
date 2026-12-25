@@ -197,7 +197,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
     }
 
     public bool IsPainting => IsReady && IsCut && Slot is { IsWhole: false } && !_kit!.IsCutLocked;
-    public string MouseHint => IsPickingBone ? "Kliknij miejsce na ciele, z którym ma się ruszać część. Przeciąganie nadal obraca widok." : PlaceTarget is not null ? "Ciągnij kolorowe uchwyty przy części. Poza nimi mysz działa jak zawsze: lewy przycisk obraca widok, prawy przesuwa, kółko zbliża." : IsPainting ? "Lewy przycisk maluje, prawy obraca, środkowy przesuwa, kółko zbliża." : "Kliknij część na modelu, żeby ją wybrać.";
+    public string MouseHint => IsPickingBone ? "Kliknij kość albo miejsce na ciele, z którym ma się ruszać część. Przeciąganie nadal obraca widok." : PlaceTarget is not null ? "Ciągnij kolorowe uchwyty przy części. Poza nimi mysz działa jak zawsze: lewy przycisk obraca widok, prawy przesuwa, kółko zbliża." : IsPainting ? "Lewy przycisk maluje, prawy obraca, środkowy przesuwa, kółko zbliża." : BonePoints is not null ? "Kliknij kość, żeby coś do niej podpiąć. Romb to wolny zaczep, a zielone kości ruszają zaznaczoną częścią." : "Kliknij część na modelu, żeby ją wybrać.";
 
     // Miejsca i części
 
@@ -936,6 +936,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
         {
             _looks.Clear();
             _cuts.Clear();
+            _bone = null;
             (_slot, _tile, _view, Result, ExportPath) = (kit?.Slots.FirstOrDefault()?.Id, null, null, "", null);
             _views.Clear();
             ClearImport();
@@ -965,7 +966,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
             if (opening != _opening)
                 return;
             (_workshop, _animations) = (workshop, animations);
-            Bones = [.. workshop.Bones.Select(bone => new MotionBone(bone, BoneNames.Describe(bone, workshop.Bones)))];
+            Bones = [.. workshop.Bones.Select((bone, number) => new MotionBone(bone, DescribeBone(workshop, number)))];
         }
         catch (Exception e) when (IsDiskProblem(e))
         {
@@ -1082,6 +1083,8 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new(nameof(Model)));
         PropertyChanged?.Invoke(this, new(nameof(TotalText)));
         PropertyChanged?.Invoke(this, new(nameof(PlaceTarget)));
+        PropertyChanged?.Invoke(this, new(nameof(BonePoints)));
+        PropertyChanged?.Invoke(this, new(nameof(BoneText)));
         if (isFirst)
             Player.Show(_library, view.Model, _animations, Player.Selected is { Animation: not null } played ? played : FindIdle(), isSame: true);
         else

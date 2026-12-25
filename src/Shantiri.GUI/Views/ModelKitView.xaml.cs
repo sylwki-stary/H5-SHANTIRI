@@ -229,6 +229,21 @@ public partial class ModelKitView : UserControl, IResourceView, IStateView
         }
     }
 
+    private void PickBone(int bone) => Model.PickBone(bone);
+
+    private void ForgetBone(object sender, RoutedEventArgs e) => Model.ForgetBone();
+
+    private void Attach(object sender, RoutedEventArgs e) => Model.Attach(brings: false);
+
+    private void Bring(object sender, RoutedEventArgs e) => Model.Attach(brings: true);
+
+    private void AddToBone(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Title = "Wskaż część dla tej kości", Filter = "Model z Blendera|*.glb" };
+        if (dialog.ShowDialog(_window) == true)
+            Model.AddToBone(dialog.FileName);
+    }
+
     private void ShowBorrow(object sender, RoutedEventArgs e) => Model.ShowBorrow();
 
     private void CloseBorrow(object sender, RoutedEventArgs e) => Model.CloseBorrow();

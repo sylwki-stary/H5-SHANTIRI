@@ -431,6 +431,11 @@ internal static class StartupSmoke
         Click("MirrorButton");
         if (!await WaitFor(() => session.Kits.Load(out _) is [{ Parts: [{ IsMirrored: false, Group: not null } first, _, { IsMirrored: true } copy], Look.Additions.Count: 2 }] && copy.File == first.File))
             errors.WriteLine("Projektant modeli nie odbił dodatku na drugą stronę.");
+        Find<ToggleButton>(view).First(button => button.Name == "BonesToggle").IsChecked = true;
+        var hasBones = session.ModelDesigner!.Open(library, kit, session.Kits.GetFolder(kit)).Bones.Count > 0;
+        if (!await WaitFor(() => Find<ModelViewport>(view).First().Bones is { Count: > 0 } == hasBones))
+            errors.WriteLine("Projektant modeli nie pokazał szkieletu.");
+        Find<ToggleButton>(view).First(button => button.Name == "BonesToggle").IsChecked = false;
         // Mała gra z testu ma tylko jeden szkielet, więc wybór części innych jednostek jest pusty, ale musi się otworzyć i zamknąć.
         await WaitFor(() => IsEnabled("BorrowButton"));
         Click("BorrowButton");

@@ -87,6 +87,31 @@ internal sealed class ModelWorkshop : IModelWorkshop
         return view with { Bones = NameBones(view.Model.Parts.SelectMany(shown => shown.Mesh.Skin).SelectMany(ModelExporter.ReadInfluences)) };
     }
 
+    /// <summary>Kość ma w części co najmniej taki udział. Mniejszy to ślad po wygładzaniu wag.</summary>
+    private const float SmallestPull = 0.02f;
+
+    public IReadOnlyList<KitBone> Skeleton
+    {
+        get
+        {
+            if (field is not null || _source.Skeleton is not { } skeleton)
+                return field ?? [];
+            var used = _source.Parts.SelectMany(part => part.Content.Skin).SelectMany(ModelExporter.ReadInfluences).Select(influence => influence.Joint).ToHashSet();
+            return field = [.. skeleton.Bones.Select((bone, number) => new KitBone(bone.Name, bone.Parent, ExchangeAxes.Invert(bone.InverseBind).Translation, !used.Contains(number)))];
+        }
+    }
+
+    public IReadOnlySet<string> FindBones(KitView view, Func<KitPiece, bool> isChosen) =>
+        NameBones(view.Pieces.Index().Where(piece => isChosen(piece.Item)).SelectMany(piece => view.Model.Parts[piece.Index].Mesh.Skin).SelectMany(ModelExporter.ReadInfluences)).ToHashSet();
+
+    public IReadOnlyList<KitPiece> FindPieces(KitView view, string bone)
+    {
+        var joint = Bones.Index().First(known => known.Item == bone).Index;
+        return [.. view.Pieces.Select((piece, number) => (Piece: piece, Skin: view.Model.Parts[number].Mesh.Skin))
+            .Select(part => (part.Piece, Pull: part.Skin.SelectMany(ModelExporter.ReadInfluences).Where(influence => influence.Joint == joint).Sum(influence => influence.Weight) / Math.Max(1, part.Skin.Length)))
+            .Where(part => part.Pull >= SmallestPull).OrderByDescending(part => part.Pull).Select(part => part.Piece)];
+    }
+
     private string[] NameBones(IEnumerable<GltfInfluence> influences) => _source.Skeleton is not { } skeleton ? []
         : [.. influences.GroupBy(influence => influence.Joint, influence => influence.Weight).OrderByDescending(bone => bone.Sum()).Select(bone => skeleton.Bones[bone.Key].Name)];
 

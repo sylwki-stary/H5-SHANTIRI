@@ -275,6 +275,8 @@
 
         <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
           <Button DockPanel.Dock="Right" Content="Pokaż cały model" Click="ResetCamera" Margin="16,0,0,0" />
+          <ToggleButton DockPanel.Dock="Right" x:Name="BonesToggle" Content="Szkielet" IsChecked="{Binding ShowsBones}" MinHeight="30" Margin="16,0,-8,0" Visibility="{Binding CanShowBones, Converter={StaticResource ShowWhen}}"
+                        ToolTip="Pokazuje na modelu kości. Kliknij jedną, żeby podpiąć do niej dodatek." />
           <TextBlock Text="Rozsuń części" Style="{DynamicResource Secondary}" VerticalAlignment="Center" Margin="0,0,8,0" />
           <Slider x:Name="SpreadSlider" Maximum="1" Value="{Binding Spread}" SmallChange="0.05" LargeChange="0.2" IsMoveToPointEnabled="True" MaxWidth="260" HorizontalAlignment="Stretch"
                   VerticalAlignment="Center" AutomationProperties.Name="Rozsuń części" />
@@ -294,7 +296,7 @@
             <views:ModelViewport x:Name="Viewport" Subject="{Binding Subject}" Model="{Binding Model}" Pose="{Binding Pose}" IsPainting="{Binding IsPainting, Mode=OneWay}"
                                  Light="{Binding Lighting.Light}" SharpTextures="{Binding SharpTextures, Mode=OneWay}"
                                  Renderer="{Binding Renderer}" Background="{DynamicResource FrameBackground}" PartPicked="Pick" Painted="EndStroke"
-                                 Placed="{Binding PlaceTarget}" PlaceDragged="DragPart"
+                                 Placed="{Binding PlaceTarget}" PlaceDragged="DragPart" Bones="{Binding BonePoints, Mode=OneWay}" ChosenBone="{Binding ChosenBone, Mode=OneWay}" BonePicked="PickBone"
                                  AutomationProperties.Name="Składany model" FocusVisualStyle="{DynamicResource FocusFrameInside}" />
             <TextBlock Text="{Binding Problem}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="12" />
             <TextBlock Text="{Binding Problem, ElementName=Viewport}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="12" />
@@ -307,6 +309,23 @@
         <Grid Margin="12">
           <!-- Składanie -->
           <StackPanel Visibility="{Binding IsCompose, Converter={StaticResource ShowWhen}}">
+            <Border Style="{DynamicResource Card}" Margin="0,0,0,16" Padding="12" Visibility="{Binding HasBone, Converter={StaticResource ShowWhen}}">
+              <StackPanel>
+                <DockPanel Margin="0,0,0,6">
+                  <Button DockPanel.Dock="Right" x:Name="ForgetBoneButton" Content="Odznacz" Click="ForgetBone" Margin="8,0,0,0" />
+                  <TextBlock Text="Zaznaczona kość" Style="{DynamicResource Strong}" VerticalAlignment="Center" />
+                </DockPanel>
+                <ComboBox x:Name="ChosenBoneBox" ItemsSource="{Binding Bones}" SelectedItem="{Binding BoneInView}" AutomationProperties.Name="Zaznaczona kość" />
+                <TextBlock Text="{Binding BoneText}" Style="{DynamicResource Secondary}" TextWrapping="Wrap" Margin="0,6,0,10" />
+                <TextBlock Text="{Binding AttachText}" TextWrapping="Wrap" Margin="0,0,0,6" />
+                <WrapPanel>
+                  <Button x:Name="AttachButton" Content="Podepnij" Click="Attach" IsEnabled="{Binding CanAttach}" Margin="0,0,8,8" ToolTip="Dodatek zostaje na swoim miejscu, ale od teraz rusza się z tą kością." />
+                  <Button x:Name="BringButton" Content="Podepnij i przenieś tutaj" Click="Bring" IsEnabled="{Binding CanBring}" Margin="0,0,0,8" ToolTip="Dodatek rusza się z tą kością i ląduje przy niej. Obrót i wielkość zostają." />
+                </WrapPanel>
+                <Button x:Name="AddToBoneButton" Content="Dodaj tu część z pliku…" Click="AddToBone" IsEnabled="{Binding CanAddFiles}" HorizontalAlignment="Left"
+                        ToolTip="Wskaż plik .glb z Blendera. Część będzie dodatkiem przy tej kości." />
+              </StackPanel>
+            </Border>
             <TextBlock Text="{Binding PartName}" Style="{DynamicResource SectionHeading}" />
             <ItemsControl ItemsSource="{Binding PartFacts}" Focusable="False">
               <ItemsControl.ItemTemplate>
