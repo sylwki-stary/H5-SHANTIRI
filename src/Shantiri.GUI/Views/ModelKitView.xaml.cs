@@ -153,6 +153,22 @@ public partial class ModelKitView : UserControl, IResourceView, IStateView
 
     private void Pick(ModelContent model, int part, int triangle) => Model.Pick(model, part, triangle);
 
+    private void DragPart(PlaceDrag drag) => Model.Drag(drag);
+
+    private void ShowPlaced(object sender, RoutedEventArgs e) => Viewport.ShowPlaced();
+
+    private void Snug(object sender, RoutedEventArgs e) => Model.Snug();
+
+    private void ResetPlace(object sender, RoutedEventArgs e) => Model.ResetPlace();
+
+    private void UseOnEnter(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter)
+            return;
+        ((TextBox)sender).GetBindingExpression(TextBox.TextProperty).UpdateSource();
+        e.Handled = true;
+    }
+
     private void EndStroke() => Model.EndStroke();
 
     private void ResetCamera(object sender, RoutedEventArgs e) => Viewport.ResetCamera();

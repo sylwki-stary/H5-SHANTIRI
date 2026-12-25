@@ -35,6 +35,11 @@
   <SolidColorBrush x:Key="PartColor7" Color="#DB8AB4" />
   <SolidColorBrush x:Key="PartColor8" Color="#A9A27A" />
 
+  <!-- Uchwyty do ustawiania części: bok, przód i tył, góra i dół. -->
+  <SolidColorBrush x:Key="AxisX" Color="#F0705C" />
+  <SolidColorBrush x:Key="AxisY" Color="#7AD18C" />
+  <SolidColorBrush x:Key="AxisZ" Color="#5FA8F5" />
+
   <!-- Kolor systemowy, którego WPF używa w rogu między paskami przewijania. -->
   <SolidColorBrush x:Key="{x:Static SystemColors.ControlBrushKey}" Color="#1E1F22" />
 </ResourceDictionary>

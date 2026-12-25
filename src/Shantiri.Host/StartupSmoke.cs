@@ -412,6 +412,18 @@ internal static class StartupSmoke
         await WaitFor(() => IsEnabled("AddFilesButton"));
         if (session.Kits.Load(out _) is not [{ Parts: [{ Slot: null }, { Slot: not null } own] }] || !File.Exists(Path.Combine(session.Kits.GetFolder(kit), own.File)))
             errors.WriteLine("Projektant modeli nie dodał pliku wskazanego w składaniu.");
+        // Suwak i uchwyty ustawiają część, a zestaw to zapamiętuje.
+        Find<ListBox>(view).First(list => list.Name == "TileItems").SelectedIndex = 1;
+        await Task.Delay(100);
+        Find<ToggleButton>(view).First(button => button.Name == "PlaceToggle").IsChecked = true;
+        if (!await WaitFor(() => Find<ModelViewport>(view).First().Placed is not null && FindPlaceSliders().Length == 3))
+            errors.WriteLine("Projektant modeli nie pokazał ustawiania części.");
+        else
+        {
+            FindPlaceSliders()[2].Value = 10;
+            if (!await WaitFor(() => session.Kits.Load(out _) is [{ Parts: [{ Place.IsOriginal: true }, { Place.Z: > 0 }] }]))
+                errors.WriteLine("Projektant modeli nie zapamiętał położenia części.");
+        }
         await WaitFor(() => IsEnabled("SaveButton"));
         Click("SaveButton");
         await WaitForMods(1);
@@ -427,6 +439,8 @@ internal static class StartupSmoke
             else
                 errors.WriteLine($"Projektant modeli ma nieczynny przycisk {name}.");
         }
+
+        Slider[] FindPlaceSliders() => [.. Find<Slider>(Find<ItemsControl>(view).First(list => list.Name == "PlaceItems"))];
 
         bool IsEnabled(string name) => Find<Button>(view).First(button => button.Name == name).IsEnabled;
 

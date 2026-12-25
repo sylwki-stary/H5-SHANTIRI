@@ -27,6 +27,8 @@ internal sealed class ModelWorkshop : IModelWorkshop
     private readonly Lock _lock = new();
     private readonly Dictionary<(ModelMaterial, Vector3), ModelMaterial> _tints = [];
     private readonly Dictionary<string, (DateTime Time, ReadyPart Part)> _ready = [];
+    private readonly Dictionary<string, (ReadyPart Part, KitPlace Place, byte[] Cut, PlacedPart Placed)> _placed = [];
+    private readonly Lazy<PartPlacer> _placer;
 
     public ModelWorkshop(ResourceLibrary game, string model, string folder, IAnimator animator, Func<byte[], TextureImage>? decode)
     {
@@ -37,11 +39,13 @@ internal sealed class ModelWorkshop : IModelWorkshop
         _source = ModelExchange.ReadGame(_clean, _clean.GetFile(model) ?? Model, out _original, _ => false);
         _mesh = new(_source.Parts);
         _size = Math.Max(1e-3f, Vector3.Distance(_source.Content.Min, _source.Content.Max));
+        _placer = new(() => new(CreateBody()));
         _scene = new(() => new ModelExporter(_source, animator).Export().Scene);
     }
 
     public ResourceFile Model { get; }
     public string Shape => _mesh.Shape;
+    public float Height => Math.Max(1e-3f, _source.Content.Max.Z - _source.Content.Min.Z);
 
     public KitView Show(ModelKit kit, KitLook look, float spread = 0) => Build(kit, look, spread, null);
 
@@ -75,7 +79,7 @@ internal sealed class ModelWorkshop : IModelWorkshop
     public KitView ShowPart(ModelKit kit, string? slot, string? part)
     {
         CheckShape(kit);
-        var view = Finish(part is not null ? CreateOwn(slot, part, Load(kit, part), Vector3.Zero) : CreateOriginal(kit, FindSlot(kit, slot), Vector3.Zero));
+        var view = Finish(part is not null ? CreateOwn(slot, part, Place(kit, part), Vector3.Zero) : CreateOriginal(kit, FindSlot(kit, slot), Vector3.Zero));
         return view with { Bones = NameBones(view.Model.Parts.SelectMany(shown => shown.Mesh.Skin).SelectMany(ModelExporter.ReadInfluences)) };
     }
 
@@ -192,7 +196,7 @@ internal sealed class ModelWorkshop : IModelWorkshop
             names.Add(part.Name);
         foreach (var (_, id) in FindOwn(kit, look))
         {
-            var (part, name) = (Load(kit, id), kit.FindPart(id)!.Name);
+            var (part, name) = (Place(kit, id).Part, kit.FindPart(id)!.Name);
             int[] numbers = [.. part.Materials.Select(AddMaterial)];
             foreach (var (index, mesh) in part.Meshes.Index())
             {
@@ -250,13 +254,13 @@ internal sealed class ModelWorkshop : IModelWorkshop
             if (kept[slot])
                 pieces.AddRange(CreateOriginal(kit, slot, moves[slot]));
         if (tried is not null)
-            pieces.AddRange(CreateOwn(look.Choices.Keys.FirstOrDefault(), "", tried, Vector3.Zero));
+            pieces.AddRange(CreateOwn(look.Choices.Keys.FirstOrDefault(), "", new(tried, Vector3.Zero), Vector3.Zero));
         else
             foreach (var (slot, id) in FindOwn(kit, look))
             {
-                var part = Load(kit, id);
+                var part = Place(kit, id);
                 pieces.AddRange(CreateOwn(slot, id, part, slot is not null ? moves[FindSlot(kit, slot)] : spread == 0 ? Vector3.Zero
-                    : FindMove(part.Meshes.SelectMany(mesh => mesh.Vertices).Select(vertex => vertex.Position)) * spread * 2));
+                    : FindMove(part.Part.Meshes.SelectMany(mesh => mesh.Vertices).Select(vertex => vertex.Position)) * spread * 2));
             }
         return Finish(pieces);
     }
@@ -300,13 +304,43 @@ internal sealed class ModelWorkshop : IModelWorkshop
         }
     }
 
-    private IEnumerable<(ModelPart, KitPiece)> CreateOwn(string? slot, string id, ReadyPart part, Vector3 move)
+    private IEnumerable<(ModelPart, KitPiece)> CreateOwn(string? slot, string id, PlacedPart placed, Vector3 move)
     {
+        var part = placed.Part;
         foreach (var (index, mesh) in part.Meshes.Index())
         {
             var built = PartBuilder.Build(mesh, [], [.. Enumerable.Repeat(-1, mesh.Indices.Length)], _source.Skeleton is not null, out _);
-            yield return (new(built.ToMeshPart(move), part.Looks[index]) { MeshName = PartReader.NameMesh(id, index) }, new(slot, id, []));
+            yield return (new(built.ToMeshPart(move), part.Looks[index]) { MeshName = PartReader.NameMesh(id, index) }, new(slot, id, []) { Center = placed.Center });
         }
+    }
+
+    public KitPlace Snug(ModelKit kit, string part)
+    {
+        CheckShape(kit);
+        return _placer.Value.Snug(Load(kit, part), kit.FindPart(part)!.Place);
+    }
+
+    /// <summary>Część po poprawce położenia z zestawu.</summary>
+    private PlacedPart Place(ModelKit kit, string id)
+    {
+        var (part, known) = (Load(kit, id), kit.FindPart(id)!);
+        lock (_lock)
+            if (_placed.TryGetValue(id, out var last) && last.Part == part && last.Place == known.Place && last.Cut == kit.Cut)
+                return last.Placed;
+        var placed = _placer.Value.Place(part, known.Place, known.Slot is { } slot && !known.Place.IsOriginal ? CreateEdge(kit, FindSlot(kit, slot)).Places : []);
+        lock (_lock)
+            _placed[id] = (part, known.Place, kit.Cut, placed);
+        return placed;
+    }
+
+    /// <summary>Ciało z gry, do którego przylegają części. Siatka z własną kością, na przykład broń w ręce, do niego nie należy.</summary>
+    private BodySurface CreateBody()
+    {
+        var meshes = _source.Parts.GroupBy(part => part.Mesh)
+            .Select(mesh => (Parts: mesh.ToArray(), Bones: mesh.SelectMany(part => part.Content.Skin).SelectMany(ModelExporter.ReadInfluences).Select(influence => influence.Joint).ToHashSet())).ToArray();
+        var body = meshes.Where(mesh => mesh.Bones.Count != 1 || meshes.Any(other => other.Parts != mesh.Parts && other.Bones.Overlaps(mesh.Bones))).ToArray();
+        return new([.. (body.Length > 0 ? body : meshes).SelectMany(mesh => mesh.Parts)
+            .SelectMany(part => part.Content.Indices.Select(index => part.Content.Vertices[index])).Select(vertex => (vertex.Position, vertex.Normal))]);
     }
 
     private ReadyPart Load(ModelKit kit, string id)

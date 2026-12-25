@@ -28,6 +28,9 @@ public interface IModelWorkshop
     /// <summary>Wzór siatki, dla której jest ten warsztat. Zestaw z innym nie pasuje.</summary>
     string Shape { get; }
 
+    /// <summary>Wysokość modelu z gry.</summary>
+    float Height { get; }
+
     /// <summary>Model złożony z wybranych części.</summary>
     /// <param name="spread">Jak daleko rozsunąć części, od 0 do 1.</param>
     KitView Show(ModelKit kit, KitLook look, float spread = 0);
@@ -60,6 +63,10 @@ public interface IModelWorkshop
     /// <summary>Miejsce, do którego krawędzi pasuje część z tego pliku, albo null, gdy wygląda na dodatek.</summary>
     string? GuessSlot(ModelKit kit, string path);
 
+    /// <summary>Dosuwa część do ciała bez zmiany jej kształtu, aż się go dotknie.</summary>
+    /// <returns>Nowa wartość <see cref="KitPart.Place"/>.</returns>
+    KitPlace Snug(ModelKit kit, string part);
+
     /// <summary>Składa pliki gry z wybranych części. Zapisuje je <see cref="IModelExchange.Save"/>.</summary>
     ModelImport Compose(ModelKit kit, KitLook look);
 }
@@ -76,7 +83,11 @@ public sealed record KitView(ModelContent Model, IReadOnlyList<KitPiece> Pieces)
 /// <param name="Slot">Miejsce albo null, gdy to dodatek.</param>
 /// <param name="Part">Znacznik własnej części albo null, gdy część jest z gry.</param>
 /// <param name="Triangles">Numery trójkątów modelu z gry. Puste dla własnej części.</param>
-public sealed record KitPiece(string? Slot, string? Part, int[] Triangles);
+public sealed record KitPiece(string? Slot, string? Part, int[] Triangles)
+{
+    /// <summary>Środek obrotu własnej części, już po przesunięciu.</summary>
+    public Vector3 Center { get; init; }
+}
 
 /// <summary>Wynik sprawdzenia części z edytora.</summary>
 /// <param name="View">Oryginał z tą częścią na miejscu.</param>

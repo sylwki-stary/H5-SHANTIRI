@@ -1,3 +1,4 @@
+using System.Numerics;
 using Shantiri.Core;
 using Xunit;
 
@@ -103,6 +104,37 @@ public sealed class ModelKitTests : IDisposable
         Assert.Equal(part, store.FindSame(kit, "head", [1, 2, 3]));
         Assert.Null(store.FindSame(kit, null, [1, 2, 3]));
         Assert.Null(store.FindSame(kit, "head", [1, 2, 4]));
+    }
+
+    [Fact]
+    public void Place_of_a_part_is_kept_in_the_kit_and_an_older_kit_has_none()
+    {
+        var store = new ModelKitStore(_folder.Path);
+        var place = new KitPlace(X: 0.5f, TurnY: 30, SizeZ: 1.2f, Pull: 0.75f);
+        var kit = store.Add(Kit).WithPlace("b", place);
+        store.Save(kit);
+
+        Assert.Equal([KitPlace.Original, place, KitPlace.Original], Assert.Single(store.Load(out _)).Parts.Select(part => part.Place));
+        var path = Path.Combine(store.GetFolder(kit), "zestaw.json");
+        var old = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!;
+        foreach (var part in old["Parts"]!.AsArray())
+            Assert.True(part!.AsObject().Remove("Place"));
+        File.WriteAllText(path, old.ToJsonString());
+        Assert.All(Assert.Single(store.Load(out _)).Parts, part => Assert.True(part.Place.IsOriginal));
+    }
+
+    [Theory]
+    [InlineData(20, 30, 40)]
+    [InlineData(-170, 60, 175)]
+    [InlineData(0, 90, 25)]
+    [InlineData(35, -90, 0)]
+    public void Turn_can_be_read_back_from_the_rotation(float x, float y, float z)
+    {
+        var rotation = new KitPlace(TurnX: x, TurnY: y, TurnZ: z).Rotation;
+        var again = KitPlace.Original.WithRotation(rotation).Rotation;
+
+        foreach (var axis in new[] { Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ })
+            Assert.InRange(Vector3.Distance(Vector3.TransformNormal(axis, rotation), Vector3.TransformNormal(axis, again)), 0, 1e-3f);
     }
 
     [Fact]

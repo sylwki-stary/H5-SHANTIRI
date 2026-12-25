@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.IO;
 using System.Numerics;
+using System.Windows.Threading;
 using Shantiri.Core;
 
 namespace Shantiri.GUI.Views;
@@ -24,11 +25,12 @@ internal enum KitPage
 internal sealed class ModelKitModel : INotifyPropertyChanged
 {
     private const int RememberedViews = 6;
+    private const float SmallestSize = 0.05f, LargestSize = 10;
 
     private readonly CoreSession _session;
     private readonly IReadOnlyList<Vector3> _colors;
     private readonly PartPictures _pictures;
-    private readonly History<KitLook> _looks = new();
+    private readonly History<KitWork> _looks = new();
     private readonly History<(IReadOnlyList<KitSlot> Slots, byte[] Cut)> _cuts = new();
     private readonly Queue<KitView> _views = []; // Trójkąt wskazany w poprzednim widoku nadal da się rozpoznać.
     private List<ModelKit> _kits;
@@ -40,6 +42,9 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
     private string? _slot; // Null to dodatki.
     private string? _tile; // Ostatnio wybrana część miejsca z dodatkami.
     private byte[]? _strokeStart;
+    private KitWork? _placeStart; // Stan sprzed ustawiania części, którego nie ma jeszcze w historii ani na dysku.
+    private KitPlace? _dragStart;
+    private readonly DispatcherTimer _placing = new() { Interval = TimeSpan.FromSeconds(0.7) }; // Ruch suwaka to jedna zmiana.
     private int _opening, _checking, _pictureVersion;
     private bool _isShowing, _isOutdated, _isFilling, _isSaving, _isAdding;
     private IReadOnlyList<string> _mods = [];
@@ -55,6 +60,9 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
         (_session, _colors) = (session, colors);
         _pictures = new(session.Renderer) { Background = background };
         Player = new(session);
+        _placing.Tick += (_, _) => EndPlacing();
+        PlaceRows = CreatePlaceRows();
+        PullRow = new("Dociśnij kształt", null, "%", 0, 100, 1, (0, 100), () => Placed.Pull * 100, value => Place(place => place with { Pull = (float)value / 100 }));
         Player.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName is null or nameof(AnimationPlayer.Pose))
@@ -177,11 +185,14 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
         {
             field = value;
             ShowView();
+            PropertyChanged?.Invoke(this, new(nameof(Spread)));
+            PropertyChanged?.Invoke(this, new(nameof(PlaceTarget)));
+            PropertyChanged?.Invoke(this, new(nameof(MouseHint)));
         }
     }
 
     public bool IsPainting => IsReady && IsCut && Slot is { IsWhole: false } && !_kit!.IsCutLocked;
-    public string MouseHint => IsPainting ? "Lewy przycisk maluje, prawy obraca, środkowy przesuwa, kółko zbliża." : "Kliknij część na modelu, żeby ją wybrać.";
+    public string MouseHint => PlaceTarget is not null ? "Ciągnij kolorowe uchwyty przy części. Poza nimi mysz działa jak zawsze: lewy przycisk obraca widok, prawy przesuwa, kółko zbliża." : IsPainting ? "Lewy przycisk maluje, prawy obraca, środkowy przesuwa, kółko zbliża." : "Kliknij część na modelu, żeby ją wybrać.";
 
     // Miejsca i części
 
@@ -258,6 +269,217 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
                 .. picture.Problem.Length > 0 ? (PropertyText[])[new("Problem", picture.Problem)] : [],
                 .. ShownPart is null ? [] : (PropertyText[])[new("Zastępuje", ShownPart.IsAddition ? "nic, leży na modelu" : $"oryginalną część: {SlotTitle}")],
             ];
+        }
+    }
+
+    // Położenie części
+
+    /// <summary>Dopasować można własną część, którą widać na modelu.</summary>
+    public bool CanPlace => IsReady && IsCompose && ShownPart is { } part && (!part.IsAddition || _kit!.Look.Additions.Contains(part.Id));
+    public string PlaceHint => IsReady && IsCompose && HasOwnPart && !CanPlace ? "Załóż tę część, żeby dopasować jej położenie." : "";
+
+    /// <summary>Widać uchwyty i suwaki położenia.</summary>
+    public bool IsPlacing
+    {
+        get => field && CanPlace;
+        set
+        {
+            if (value == IsPlacing)
+                return;
+            EndPlacing();
+            field = value;
+            if (value)
+            {
+                Player.Pause(); // Ruszającą się część trudno złapać.
+                Spread = 0;
+            }
+            Refresh();
+        }
+    }
+
+    public PlaceTool Tool
+    {
+        get;
+        set
+        {
+            field = value;
+            Refresh();
+        }
+    }
+
+    public bool IsMoving { get => Tool == PlaceTool.Move; set => Choose(value, PlaceTool.Move); }
+    public bool IsTurning { get => Tool == PlaceTool.Turn; set => Choose(value, PlaceTool.Turn); }
+    public bool IsSizing { get => Tool == PlaceTool.Size; set => Choose(value, PlaceTool.Size); }
+
+    private void Choose(bool isChosen, PlaceTool tool)
+    {
+        if (isChosen && tool != Tool)
+            Tool = tool;
+    }
+
+    /// <summary>Wiersze każdego narzędzia. To zawsze te same obiekty, żeby odświeżenie nie zabierało miejsca klawiatury.</summary>
+    private IReadOnlyDictionary<PlaceTool, PlaceRow[]> PlaceRows { get; }
+    public IReadOnlyList<PlaceRow> ToolRows => PlaceRows[Tool];
+    public PlaceRow PullRow { get; }
+
+    /// <summary>Osobna siatka, na przykład broń, nie leży na ciele.</summary>
+    public bool CanPull => CanPlace && !IsWholePart;
+    private bool IsWholePart => ShownPart is { Slot: not null } && Slot is { IsWhole: true };
+
+    /// <summary>Część na linii cięcia trzyma się reszty ciała, więc nie ma jej dokąd dosuwać.</summary>
+    public bool CanSnug => CanPlace && ShownPart!.IsAddition;
+    public bool CanResetPlace => CanPlace && !ShownPart!.Place.IsOriginal;
+    public string EdgeHint => CanPlace && !ShownPart!.IsAddition && !IsWholePart ? "Brzeg przy linii cięcia zostaje na miejscu, żeby nie zrobiła się szpara." : "";
+
+    public PlaceTarget? PlaceTarget
+    {
+        get
+        {
+            if (!IsPlacing || Spread > 0 || _view is not { } view)
+                return null;
+            int[] parts = [.. view.Pieces.Index().Where(piece => piece.Item.Part == ShownPart!.Id).Select(piece => piece.Index)];
+            return parts.Length == 0 ? null : new(Tool, view.Pieces[parts[0]].Center, Tool == PlaceTool.Size ? ShownPart!.Place.Rotation : Matrix4x4.Identity, parts);
+        }
+    }
+
+    private Dictionary<PlaceTool, PlaceRow[]> CreatePlaceRows()
+    {
+        return new()
+        {
+            [PlaceTool.Move] =
+            [
+                CreateMove("W bok", "AxisX", () => Placed.X, (place, value) => place with { X = value }),
+                CreateMove("W przód", "AxisY", () => -Placed.Y, (place, value) => place with { Y = -value }), // Przód modelu patrzy w grze w stronę ujemnych Y.
+                CreateMove("W górę", "AxisZ", () => Placed.Z, (place, value) => place with { Z = value }),
+            ],
+            [PlaceTool.Turn] =
+            [
+                CreateTurn("Pochylenie do przodu", "AxisX", () => Placed.TurnX, (place, value) => place with { TurnX = value }),
+                CreateTurn("Przechylenie na bok", "AxisY", () => Placed.TurnY, (place, value) => place with { TurnY = value }),
+                CreateTurn("Obrót w poziomie", "AxisZ", () => Placed.TurnZ, (place, value) => place with { TurnZ = value }),
+            ],
+            [PlaceTool.Size] =
+            [
+                CreateSize("Cała część", "Accent", () => Placed.Size, (place, value) => place with { Size = value }),
+                CreateSize("Szerokość", "AxisX", () => Placed.SizeX, (place, value) => place with { SizeX = value }),
+                CreateSize("Głębokość", "AxisY", () => Placed.SizeY, (place, value) => place with { SizeY = value }),
+                CreateSize("Wysokość", "AxisZ", () => Placed.SizeZ, (place, value) => place with { SizeZ = value }),
+            ],
+        };
+
+        PlaceRow CreateMove(string name, string color, Func<float> read, Func<KitPlace, float, KitPlace> write) => new(name, color, "%", -25, 25, 0.2, (-200, 200),
+            () => read() / Height * 100, value => Place(place => write(place, (float)(value / 100 * Height))));
+
+        PlaceRow CreateTurn(string name, string color, Func<float> read, Func<KitPlace, float, KitPlace> write) => new(name, color, "°", -180, 180, 1, (-180, 180),
+            () => read(), value => Place(place => write(place, (float)value)));
+
+        PlaceRow CreateSize(string name, string color, Func<float> read, Func<KitPlace, float, KitPlace> write) => new(name, color, "%", 25, 200, 1, (SmallestSize * 100, LargestSize * 100),
+            () => read() * 100, value => Place(place => write(place, (float)value / 100)));
+    }
+
+    private float Height => _workshop?.Height ?? 1;
+
+    private KitPlace Placed => ShownPart?.Place ?? KitPlace.Original;
+
+    /// <summary>Zmiana z suwaka albo z pola.</summary>
+    private void Place(Func<KitPlace, KitPlace> change)
+    {
+        SetPlace(change(Placed));
+        _placing.Stop();
+        _placing.Start();
+    }
+
+    /// <summary>Zmiana z uchwytu na podglądzie.</summary>
+    public void Drag(PlaceDrag drag)
+    {
+        if (!IsPlacing)
+            return;
+        _placing.Stop();
+        if (_dragStart is null)
+        {
+            EndPlacing(); // Wcześniejszy ruch suwaka to osobna zmiana.
+            _dragStart = Placed;
+        }
+        SetPlace((drag.Tool, drag.Axis) switch
+        {
+            (PlaceTool.Move, _) => _dragStart.WithMove(_dragStart.Move + drag.Move),
+            (PlaceTool.Turn, 0) => _dragStart.WithRotation(_dragStart.Rotation * Matrix4x4.CreateRotationX(drag.Amount)),
+            (PlaceTool.Turn, 1) => _dragStart.WithRotation(_dragStart.Rotation * Matrix4x4.CreateRotationY(drag.Amount)),
+            (PlaceTool.Turn, _) => _dragStart.WithRotation(_dragStart.Rotation * Matrix4x4.CreateRotationZ(drag.Amount)),
+            (_, 0) => _dragStart with { SizeX = Limit(_dragStart.SizeX) },
+            (_, 1) => _dragStart with { SizeY = Limit(_dragStart.SizeY) },
+            (_, 2) => _dragStart with { SizeZ = Limit(_dragStart.SizeZ) },
+            _ => _dragStart with { Size = Limit(_dragStart.Size) },
+        });
+
+        float Limit(float size) => Math.Clamp(size * drag.Amount, SmallestSize, LargestSize);
+    }
+
+    private void SetPlace(KitPlace place)
+    {
+        if (!CanPlace || ShownPart is not { } part || part.Place == place)
+            return;
+        _placeStart ??= KitWork.Read(_kit!);
+        Change(_kit!.WithPlace(part.Id, place));
+        ShowView();
+        ShowPlace();
+    }
+
+    private void ShowPlace()
+    {
+        foreach (var row in ToolRows)
+            row.Refresh();
+        PullRow.Refresh();
+        PropertyChanged?.Invoke(this, new(nameof(CanResetPlace)));
+    }
+
+    /// <summary>Zapisuje ustawienie części jako jedną zmianę.</summary>
+    private void EndPlacing()
+    {
+        _placing.Stop();
+        _dragStart = null;
+        if (_placeStart is not { } start || _kit is null)
+            return;
+        _placeStart = null;
+        _looks.Add(start);
+        Change(_kit);
+        ForgetPlaced(start);
+        ShowRows();
+        Refresh();
+    }
+
+    private void ForgetPlaced(KitWork before)
+    {
+        foreach (var part in _kit!.Parts.Where(part => before.Places.TryGetValue(part.Id, out var place) && place != part.Place))
+            _pictures.Forget($"część:{part.Id}");
+        _pictures.Forget("wariant:");
+    }
+
+    public void ResetPlace()
+    {
+        EndPlacing();
+        SetPlace(KitPlace.Original);
+        EndPlacing();
+    }
+
+    /// <summary>Przysuwa część do ciała, aż się go dotknie.</summary>
+    public async void Snug()
+    {
+        if (!CanSnug || _workshop is not { } workshop)
+            return;
+        EndPlacing();
+        var (kit, part) = (_kit!, ShownPart!);
+        try
+        {
+            var place = await Task.Run(() => workshop.Snug(kit, part.Id));
+            if (_workshop != workshop || ShownPart != part)
+                return;
+            SetPlace(place);
+            EndPlacing();
+        }
+        catch (Exception e) when (IsDiskProblem(e))
+        {
+            Fail(e.Message);
         }
     }
 
@@ -389,20 +611,22 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
 
     public void Undo()
     {
+        EndPlacing();
         if (!CanUndo)
             return;
         if (IsCompose)
-            PutLook(_looks.Undo(_kit!.Look));
+            PutWork(_looks.Undo(KitWork.Read(_kit!)));
         else
             PutCut(_cuts.Undo((_kit!.Slots, _kit.Cut)));
     }
 
     public void Redo()
     {
+        EndPlacing();
         if (!CanRedo)
             return;
         if (IsCompose)
-            PutLook(_looks.Redo(_kit!.Look));
+            PutWork(_looks.Redo(KitWork.Read(_kit!)));
         else
             PutCut(_cuts.Redo((_kit!.Slots, _kit.Cut)));
     }
@@ -433,13 +657,18 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
     {
         if (_kit is null || !IsReady || look.IsSame(_kit.Look))
             return;
-        _looks.Add(_kit.Look);
-        PutLook(look);
+        EndPlacing();
+        var work = KitWork.Read(_kit);
+        _looks.Add(work);
+        PutWork(work with { Look = look });
     }
 
-    private void PutLook(KitLook look)
+    private void PutWork(KitWork work)
     {
-        Change(_kit! with { Look = look });
+        var before = KitWork.Read(_kit!);
+        Change(work.Put(_kit!));
+        if (work.Places.Any(place => before.Places.TryGetValue(place.Key, out var known) && known != place.Value))
+            ForgetPlaced(before);
         Result = "";
         ShowRows();
         ShowView();
@@ -598,8 +827,8 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
     private void Change(ModelKit kit)
     {
         _kits[_kits.FindIndex(known => known.Folder == kit.Folder)] = _kit = kit;
-        if (_strokeStart is not null)
-            return; // Zapisze to koniec pociągnięcia pędzla.
+        if (_strokeStart is not null || _placeStart is not null)
+            return; // Zapisze to koniec pociągnięcia pędzla albo ustawiania części.
         try
         {
             _session.Kits.Save(kit);
@@ -658,6 +887,7 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new(nameof(Subject)));
         PropertyChanged?.Invoke(this, new(nameof(Model)));
         PropertyChanged?.Invoke(this, new(nameof(TotalText)));
+        PropertyChanged?.Invoke(this, new(nameof(PlaceTarget)));
         if (isFirst)
             Player.Show(_library, view.Model, _animations, Player.Selected is { Animation: not null } played ? played : FindIdle(), isSame: true);
         else
@@ -680,6 +910,7 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
         }
         if (IsImport || piece.Slot == _slot && piece.Part == _tile)
             return;
+        EndPlacing();
         (_slot, _tile) = (piece.Slot, piece.Slot is null ? piece.Part : null);
         ShowRows();
         Refresh();
@@ -699,6 +930,7 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
 
     public void EndStroke()
     {
+        EndPlacing();
         if (_strokeStart is not { } start || _kit is null)
             return;
         _strokeStart = null;
@@ -805,6 +1037,7 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
 
     public void RemovePart()
     {
+        EndPlacing();
         if (ShownPart is not { } part)
             return;
         Change(_kit!.WithoutPart(part.Id));
@@ -1085,7 +1318,7 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
     /// <summary>Od razu pokazuje nową część na modelu.</summary>
     private void Wear(ModelKit kit, KitPart part)
     {
-        _looks.Add(kit.Look);
+        _looks.Add(KitWork.Read(kit));
         Change(kit with { Look = part.IsAddition ? kit.Look.Toggle(part.Id) : kit.Look.Choose(part.Slot!, part.Id) });
         (_slot, _tile) = (part.Slot, part.IsAddition ? part.Id : null);
         Page = KitPage.Compose;
@@ -1203,7 +1436,13 @@ internal sealed class ModelKitModel : INotifyPropertyChanged
 
     private static bool IsDiskProblem(Exception e) => e is IOException or UnauthorizedAccessException or InvalidDataException;
 
-    private void Refresh() => PropertyChanged?.Invoke(this, new(null));
+    private void Refresh()
+    {
+        PropertyChanged?.Invoke(this, new(null));
+        foreach (var row in ToolRows)
+            row.Refresh();
+        PullRow.Refresh();
+    }
 }
 
 /// <summary>Nazwa i wartość w opisie.</summary>

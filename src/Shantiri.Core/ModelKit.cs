@@ -14,6 +14,9 @@ public sealed record KitPart(string Id, string Name, string? Slot, string File, 
 {
     [JsonIgnore]
     public bool IsAddition => Slot is null;
+
+    /// <summary>Poprawka położenia, taka sama w każdym wyglądzie zestawu.</summary>
+    public KitPlace Place { get; init; } = KitPlace.Original;
 }
 
 /// <summary>Wybrane części. Miejsce, którego tu nie ma, zajmuje część z gry.</summary>
@@ -102,6 +105,8 @@ public sealed record ModelKit(string Name, string Model)
         Look = Look.Without(id),
         Variants = [.. Variants.Select(variant => variant with { Look = variant.Look.Without(id) })],
     };
+
+    public ModelKit WithPlace(string part, KitPlace place) => this with { Parts = [.. Parts.Select(known => known.Id == part ? known with { Place = place } : known)] };
 
     /// <summary>Zapisuje wygląd pod nazwą. Istniejący wariant o tej nazwie zastępuje.</summary>
     public ModelKit WithVariant(string name)
