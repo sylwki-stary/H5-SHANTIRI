@@ -40,6 +40,7 @@ internal sealed class KitMesh
             }
         }
         Places = [.. places.Keys.Select(key => key.Place)];
+        Size = Places.Length == 0 ? 0 : Vector3.Distance(Places.Aggregate(Vector3.Min), Places.Aggregate(Vector3.Max));
         Shape = Convert.ToHexString(hash.GetHashAndReset())[..16];
 
         var edges = new Dictionary<(int, int), List<int>>();
@@ -60,6 +61,9 @@ internal sealed class KitMesh
     /// <summary>Różne miejsca, w których są wierzchołki.</summary>
     public Vector3[] Places { get; }
 
+    /// <summary>Przekątna całego modelu.</summary>
+    public float Size { get; }
+
     /// <summary>Po trzy numery miejsc na trójkąt.</summary>
     public int[] Corners { get; }
 
@@ -76,6 +80,12 @@ internal sealed class KitMesh
     public int GetGlobal(int part, int triangle) => _starts[part] + triangle;
 
     public Vector3 GetCenter(int triangle) => (Places[Corners[triangle * 3]] + Places[Corners[triangle * 3 + 1]] + Places[Corners[triangle * 3 + 2]]) / 3;
+
+    public float GetArea(int triangle)
+    {
+        var (a, b, c) = (Places[Corners[triangle * 3]], Places[Corners[triangle * 3 + 1]], Places[Corners[triangle * 3 + 2]]);
+        return Vector3.Cross(b - a, c - a).Length() / 2;
+    }
 
     public IEnumerable<(int Bone, float Weight)> GetWeights(int triangle)
     {

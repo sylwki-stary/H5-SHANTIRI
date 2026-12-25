@@ -114,13 +114,13 @@ internal sealed class PieceFinder
         return small.Where(other =>
         {
             Vector3[] places = [.. other.SelectMany(GetCorners).Distinct()];
-            float[] distances = [.. places.Select(place => Measure(surface, place))];
+            float[] distances = [.. places.Select(surface.GetDistance)];
             if (distances.Any(distance => distance > limit))
                 return false;
             // Rzemień sakiewki dotyka też paska, ale rusza się z sakiewką.
             var own = FindMotion(other);
             var closer = Compare(own, motion) - Compare(own, restMotion);
-            return rest is null || (Math.Abs(closer) > ClearMotion ? closer > 0 : distances.Average() <= places.Average(place => Measure(rest, place)));
+            return rest is null || (Math.Abs(closer) > ClearMotion ? closer > 0 : distances.Average() <= places.Average(rest.GetDistance));
         }).SelectMany(other => other);
 
         bool IsInside(Vector3 place) => Vector3.Max(place, min) == place && Vector3.Min(place, max) == place;
@@ -128,12 +128,6 @@ internal sealed class PieceFinder
         BodySurface CreateSurface(List<int> triangles) => new([.. triangles.SelectMany(GetCorners).Select(place => (place, Vector3.UnitZ))]);
 
         static float Compare(Dictionary<int, float> one, Dictionary<int, float> other) => one.Sum(bone => Math.Min(bone.Value, other.GetValueOrDefault(bone.Key)));
-
-        static float Measure(BodySurface surface, Vector3 place)
-        {
-            var (triangle, share) = surface.FindNearest(place);
-            return Vector3.Distance(surface.GetCorner(triangle * 3) * share.X + surface.GetCorner(triangle * 3 + 1) * share.Y + surface.GetCorner(triangle * 3 + 2) * share.Z, place);
-        }
     }
 
     /// <summary>Kości, które ruszają tymi trójkątami, i ich udziały, razem 1. Puste, gdy część nie ma kości.</summary>

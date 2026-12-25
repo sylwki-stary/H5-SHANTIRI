@@ -1,3 +1,4 @@
+using System.Numerics;
 using Shantiri.Assets.Exchange;
 using Shantiri.Core;
 
@@ -32,6 +33,15 @@ internal static class CutPlanner
 
     /// <summary>Siatka, w której każde inne miejsce ma mniejszy udział, zostaje w całości.</summary>
     private const float SmallShare = 0.05f;
+
+    /// <summary>Tyle spódnicy tuniki rusza się co najmniej z tułowiem.</summary>
+    private const float SkirtShare = 0.3f;
+
+    /// <summary>O tyle mocniej z nogami rusza się to, co jest pod spódnicą, i ma na jej wysokości taką część jej powierzchni. Spodnie nic pod sobą nie mają.</summary>
+    private const float ClearShare = 0.1f, LegsShare = 0.5f;
+
+    /// <summary>Szew albo lamówka spódnicy ma najwyżej taką część jej powierzchni i leży tak blisko niej, licząc w wielkościach modelu.</summary>
+    private const float TrimShare = 0.25f, TrimDistance = 0.012f;
 
     public static (KitSlot[] Slots, byte[] Cut) Plan(ExchangeSource source, KitMesh mesh)
     {
@@ -116,12 +126,53 @@ internal static class CutPlanner
     /// <summary>Poprawia pierwszy podział: osobne kawałki siatki trafiają w całości do jednego miejsca, a linie są gładkie.</summary>
     public static void Settle(KitMesh mesh, string[] slots)
     {
-        foreach (var island in mesh.FindIslands((_, _) => true))
+        var islands = mesh.FindIslands((_, _) => true);
+        JoinSkirts(mesh, slots, islands);
+        foreach (var island in islands)
             if (island.GroupBy(triangle => slots[triangle]).MaxBy(group => group.Count()) is { } main && main.Count() >= WholeShare * island.Count)
                 if (main.Count() == island.Count || island.Count < mesh.Count / 4)
                     foreach (var triangle in island)
                         slots[triangle] = main.Key;
         Smooth(mesh, slots);
+    }
+
+    /// <summary>
+    /// Daje tułowiowi całą spódnicę tuniki, razem z podszewką, szwami i lamówką. Rusza się ona po części z udami, więc podział według kości przecina ją
+    /// w połowie. Dotyczy tylko spódnicy, która jest osobnym kawałkiem siatki i ma pod sobą nogi.
+    /// </summary>
+    private static void JoinSkirts(KitMesh mesh, string[] slots, List<List<int>> islands)
+    {
+        float[] areas = [.. Enumerable.Range(0, mesh.Count).Select(mesh.GetArea)];
+        var pieces = islands.Where(island => island.All(triangle => slots[triangle] is Torso or Legs)).Select(island =>
+        {
+            var (area, legs) = (island.Sum(triangle => areas[triangle]), island.Where(triangle => slots[triangle] == Legs).Sum(triangle => areas[triangle]));
+            return (Triangles: island, Area: area, Legs: area > 0 ? legs / area : 0);
+        }).Where(piece => piece.Legs > 0).ToArray();
+        var skirts = pieces.Where(piece =>
+        {
+            if (piece.Legs <= 1 - WholeShare || piece.Legs > 1 - SkirtShare)
+                return false;
+            var (low, high) = (piece.Triangles.Min(triangle => mesh.GetCenter(triangle).Z), piece.Triangles.Max(triangle => mesh.GetCenter(triangle).Z));
+            return pieces.Where(other => other.Legs > piece.Legs + ClearShare).SelectMany(other => other.Triangles).Where(triangle => mesh.GetCenter(triangle).Z >= low && mesh.GetCenter(triangle).Z <= high)
+                .Sum(triangle => areas[triangle]) >= LegsShare * piece.Legs * piece.Area;
+        }).ToArray();
+        if (skirts.Length == 0)
+            return;
+
+        var chosen = skirts.Select(piece => piece.Triangles).ToHashSet();
+        var trims = pieces.Where(piece => !chosen.Contains(piece.Triangles)).ToLookup(piece => piece.Area <= TrimShare * skirts.Max(skirt => skirt.Area), piece => piece.Triangles);
+        var (skirt, below) = (CreateSurface(chosen), CreateSurface(trims[false]));
+        foreach (var island in trims[true])
+        {
+            Vector3[] places = [.. island.SelectMany(triangle => Enumerable.Range(triangle * 3, 3)).Select(corner => mesh.Corners[corner]).Distinct().Select(place => mesh.Places[place])];
+            if (places.All(place => skirt.GetDistance(place) <= TrimDistance * mesh.Size) && places.Average(skirt.GetDistance) <= places.Average(below.GetDistance))
+                chosen.Add(island);
+        }
+        foreach (var triangle in chosen.SelectMany(island => island))
+            slots[triangle] = Torso;
+
+        BodySurface CreateSurface(IEnumerable<List<int>> solids) =>
+            new([.. solids.SelectMany(island => island).SelectMany(triangle => Enumerable.Range(triangle * 3, 3)).Select(corner => (mesh.Places[mesh.Corners[corner]], Vector3.UnitZ))]);
     }
 
     /// <summary>Wygładza linie: trójkąt otoczony innym miejscem przechodzi do niego, a oderwany skrawek do sąsiada.</summary>
@@ -149,6 +200,8 @@ internal static class CutPlanner
     {
         if (name.Contains("shield", StringComparison.OrdinalIgnoreCase))
             return "Tarcza";
+        if (name.Contains("arrow", StringComparison.OrdinalIgnoreCase))
+            return "Strzała";
         if (BoneNames.WeaponWords.Any(word => name.Contains(word, StringComparison.OrdinalIgnoreCase)))
             return "Broń";
         // Maya dodaje to słowo do nazwy każdej siatki.

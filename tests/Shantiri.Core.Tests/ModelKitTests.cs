@@ -69,6 +69,13 @@ public sealed class ModelKitTests : IDisposable
     }
 
     [Theory]
+    [InlineData("Arrow_joint", true)]
+    [InlineData("Bow_root", true)]
+    [InlineData("L_Elbow", false)]
+    [InlineData("Belt", false)]
+    public void Arrow_is_held_like_a_weapon(string bone, bool isHeld) => Assert.Equal(isHeld, BoneNames.IsWeapon(bone));
+
+    [Theory]
     [InlineData("L_Hand", "R_Hand", true, "Lewa dłoń (L_Hand)")]
     [InlineData("R_Hand", "L_Hand", false, "Prawa dłoń (R_Hand)")]
     [InlineData("L_ForeArm_Twist", "R_ForeArm_Twist", true, "Lewe przedramię, skręt (L_ForeArm_Twist)")]
@@ -76,10 +83,11 @@ public sealed class ModelKitTests : IDisposable
     [InlineData("L_Finger2", "R_Finger2", true, "Lewy palec 2 (L_Finger2)")]
     [InlineData("Spine", "Spine", null, "Kręgosłup (Spine)")]
     [InlineData("L_Leg", "L_Leg", null, "Goleń (L_Leg)")]
+    [InlineData("Arrow_joint", "Arrow_joint", null, "Strzała (Arrow_joint)")]
     [InlineData("r1", "r1", null, "r1")]
     public void Bones_have_sides_and_polish_names(string bone, string pair, bool? isLeft, string name)
     {
-        string[] all = ["L_Hand", "R_Hand", "L_ForeArm_Twist", "R_ForeArm_Twist", "Bip Left Thigh", "Bip Right Thigh", "L_Finger2", "R_Finger2", "Spine", "L_Leg", "r1"];
+        string[] all = ["L_Hand", "R_Hand", "L_ForeArm_Twist", "R_ForeArm_Twist", "Bip Left Thigh", "Bip Right Thigh", "L_Finger2", "R_Finger2", "Spine", "L_Leg", "Arrow_joint", "r1"];
         Assert.Equal((pair, isLeft, name), (BoneSides.FindPair(bone, all), BoneSides.IsLeft(bone, all), BoneNames.Describe(bone, all)));
     }
 

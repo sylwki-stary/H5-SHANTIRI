@@ -20,7 +20,7 @@ public static class BoneNames
     [
         ("armor", "pancerz", Form.Masculine), ("armour", "pancerz", Form.Masculine), ("forearm", "przedramię", Form.Neuter), ("clavic", "obojczyk", Form.Masculine), ("shoulder", "ramię", Form.Neuter),
         ("elbow", "łokieć", Form.Masculine), ("wrist", "nadgarstek", Form.Masculine), ("thumb", "kciuk", Form.Masculine), ("finger", "palec", Form.Masculine), ("palm", "śródręcze", Form.Neuter),
-        ("hand", "dłoń", Form.Feminine), ("shield", "tarcza", Form.Feminine), ("spike", "kolec", Form.Masculine), .. WeaponWords.Select(word => (word, "broń", Form.Feminine)), ("arm", "ramię", Form.Neuter),
+        ("hand", "dłoń", Form.Feminine), ("shield", "tarcza", Form.Feminine), ("spike", "kolec", Form.Masculine), ("arrow", "strzała", Form.Feminine), .. WeaponWords.Select(word => (word, "broń", Form.Feminine)), ("arm", "ramię", Form.Neuter),
         ("thig", "udo", Form.Neuter), ("knee", "kolano", Form.Neuter), ("calf", "łydka", Form.Feminine), ("shin", "goleń", Form.Feminine), ("ankle", "kostka", Form.Feminine), ("foot", "stopa", Form.Feminine),
         ("toe", "palce stopy", Form.Plural), ("leg", "noga", Form.Feminine), ("spine", "kręgosłup", Form.Masculine), ("chest", "klatka piersiowa", Form.Feminine), ("pelvis", "biodra", Form.Plural), ("hip", "biodra", Form.Plural),
         ("neck", "szyja", Form.Feminine), ("jaw", "szczęka", Form.Feminine), ("beard", "broda", Form.Feminine), ("hair", "włosy", Form.Plural), ("head", "głowa", Form.Feminine), ("skull", "czaszka", Form.Feminine),
@@ -28,8 +28,8 @@ public static class BoneNames
         ("cape", "peleryna", Form.Feminine), ("global", "cały model", Form.Masculine), ("root", "cały model", Form.Masculine),
     ];
 
-    /// <summary>Czy po nazwie widać, że kość trzyma broń albo tarczę, a nie część ciała.</summary>
-    public static bool IsWeapon(string bone) => Words.FirstOrDefault(known => bone.Contains(known.Word, StringComparison.OrdinalIgnoreCase)).Name is "broń" or "tarcza";
+    /// <summary>Czy po nazwie widać, że kość trzyma broń, strzałę albo tarczę, a nie część ciała.</summary>
+    public static bool IsWeapon(string bone) => Words.FirstOrDefault(known => bone.Contains(known.Word, StringComparison.OrdinalIgnoreCase)).Name is "broń" or "strzała" or "tarcza";
 
     /// <summary>Polska nazwa razem z nazwą z gry, na przykład „Lewe przedramię (L_ForeArm)”. Nieznana kość ma tylko nazwę z gry.</summary>
     /// <param name="all">Nazwy wszystkich kości szkieletu.</param>
