@@ -61,6 +61,27 @@ public sealed class SceneAnimatorTests
     }
 
     [Fact]
+    public void Battle_units_blend_the_last_move_and_stand_in_their_places()
+    {
+        var model = new ModelContent("unit", [new(new([], [], []), new())], default, default, []) { Skeleton = CreateSkeleton("Root") };
+        var (idle, walk) = (new AnimationContent(CreateClip("Root", new(4, 0, 0)), 1, 0, []), new AnimationContent(CreateClip("Root", new(0, 4, 0)), 1, 2, []));
+        var unit = new BattleUnit("unit", model, new Dictionary<string, AnimationContent>(), 1, 5, false);
+        var place = Matrix4x4.CreateTranslation(10, 0, 0);
+
+        // Klip trwa 2 sekundy, więc w połowie kość jest 2 jednostki od początku. Marsz cofa model o 2 na sekundę.
+        var pose = new ClipAnimator().GetPose([new(unit, place, walk, 1, 0) { Last = idle, LastTime = 1, Weight = 0.25f }, new(unit, place, walk, 1, 0), new(unit, place, null, 0, 0)], 7);
+
+        Assert.Equal(7, pose.Seconds);
+        Assert.Empty(pose.Opacity);
+        Assert.All(pose.Models, found => Assert.Equal(place, found.Place));
+        AssertNear(new(2 * 0.75f, (2 + 2) * 0.25f, 0), pose.Models[0].Pose.Bones[0].Translation);
+        AssertNear(new(0, 4, 0), pose.Models[1].Pose.Bones[0].Translation);
+        Assert.Equal((0, 1), (pose.Models[2].Pose.Bones.Length, pose.Models[2].Pose.Opacity.Length));
+
+        static void AssertNear(Vector3 expected, Vector3 actual) => Assert.Equal(0, Vector3.Distance(expected, actual), 0.001f);
+    }
+
+    [Fact]
     public void Actors_may_start_later_and_travel()
     {
         var actor = new ModelContent("actor", [new(new([], [], []), new())], default, default, []) { Skeleton = CreateSkeleton("Root") };
@@ -102,6 +123,8 @@ public sealed class SceneAnimatorTests
             Calls++;
             return pose;
         }
+
+        public ModelPose GetPose(IReadOnlyList<BattleActor> actors, float seconds) => throw new NotSupportedException();
 
         public BoneTransform GetTransform(ClipContent clip, BoneTrack track, float time) => throw new NotSupportedException();
     }

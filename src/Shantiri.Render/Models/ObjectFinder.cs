@@ -19,7 +19,7 @@ internal static class ObjectFinder
     /// <param name="aspect">Szerokość obrazu podzielona przez wysokość.</param>
     public static SceneObject? Find(SceneContent scene, SceneCamera camera, ModelPose? pose, Vector2 point, float aspect)
     {
-        var ray = CreateRay(camera, point, aspect);
+        var ray = camera.GetRay(point, aspect);
         var (found, nearest) = ((SceneObject?)null, float.MaxValue);
         // Grunt nie jest obiektem, ale zasłania to, co jest za nim.
         foreach (var prop in scene.Props)
@@ -35,7 +35,7 @@ internal static class ObjectFinder
         if (found is null && nearest < float.MaxValue)
         {
             var place = ray.Start + ray.Direction * nearest;
-            var down = new Ray(place with { Z = 0 } + Vector3.UnitZ * 1000, -Vector3.UnitZ);
+            var down = new SceneRay(place with { Z = 0 } + Vector3.UnitZ * 1000, -Vector3.UnitZ);
             // Późniejszy obiekt leży na wcześniejszym.
             found = scene.Marks.LastOrDefault(mark => mark.Ground.Any(part => FindHit(part, part.Mesh.Vertices, down, isGround: false, out _) < float.MaxValue))?.Source;
         }
@@ -48,11 +48,10 @@ internal static class ObjectFinder
         {
             if (!Matrix4x4.Invert(place, out var inverse))
                 return;
-            // Odległość na promieniu jest w obu układach ta sama, bo kierunek nie jest skracany.
-            var local = new Ray(Vector3.Transform(ray.Start, inverse), Vector3.TransformNormal(ray.Direction, inverse));
+            var local = ray.Transform(inverse);
             // Ruch wychodzi poza pudełko pozy z pliku.
             var margin = bones.Length > 0 ? (model.Max - model.Min) / 2 + new Vector3(1) : new(0.01f);
-            if (!HitsBox(model.Min - margin, model.Max + margin, local))
+            if (local.FindBox(model.Min - margin, model.Max + margin) is null)
                 return;
             for (var i = 0; i < model.Parts.Count; i++)
             {
@@ -69,7 +68,7 @@ internal static class ObjectFinder
     /// <summary>Część i jej trójkąt, które widać w danym punkcie obrazu pojedynczego modelu.</summary>
     public static ModelHit? Find(ModelContent model, SceneCamera camera, ModelPose? pose, Vector2 point, float aspect)
     {
-        var ray = CreateRay(camera, point, aspect);
+        var ray = camera.GetRay(point, aspect);
         var (found, nearest) = ((ModelHit?)null, float.MaxValue);
         for (var i = 0; i < model.Parts.Count; i++)
         {
@@ -82,15 +81,8 @@ internal static class ObjectFinder
         return found;
     }
 
-    private static Ray CreateRay(SceneCamera camera, Vector2 point, float aspect)
-    {
-        var view = ViewTransform.Create(camera, camera.Target, 1, aspect);
-        var half = MathF.Tan(camera.FieldOfView * MathF.PI / 360);
-        return new(view.Eye, view.Forward + view.Right * (point.X * aspect * half) + view.Up * (point.Y * half));
-    }
-
     /// <summary>Najbliższe trafienie w część albo największa liczba, gdy promień ją mija.</summary>
-    private static float FindHit(ModelPart part, MeshVertex[] vertices, Ray ray, bool isGround, out (int Triangle, Vector3 Share) hit)
+    private static float FindHit(ModelPart part, MeshVertex[] vertices, SceneRay ray, bool isGround, out (int Triangle, Vector3 Share) hit)
     {
         hit = (-1, Vector3.Zero);
         var material = part.Material;
@@ -131,31 +123,11 @@ internal static class ObjectFinder
         static int Locate(float value, int size, bool wraps) => (int)Math.Clamp((wraps ? value - MathF.Floor(value) : value) * size, 0, size - 1);
     }
 
-    private static bool HitsBox(Vector3 min, Vector3 max, Ray ray)
-    {
-        var (enter, exit) = (0f, float.MaxValue);
-        for (var axis = 0; axis < 3; axis++)
-        {
-            var (start, step) = (ray.Start[axis], ray.Direction[axis]);
-            if (step == 0)
-            {
-                if (start < min[axis] || start > max[axis])
-                    return false;
-                continue;
-            }
-            var (first, second) = ((min[axis] - start) / step, (max[axis] - start) / step);
-            (enter, exit) = (Math.Max(enter, Math.Min(first, second)), Math.Min(exit, Math.Max(first, second)));
-        }
-        return enter <= exit;
-    }
-
-    private static float HitsBall(Vector3 center, Ray ray)
+    private static float HitsBall(Vector3 center, SceneRay ray)
     {
         var toCenter = center - ray.Start;
         var (length, along) = (ray.Direction.LengthSquared(), Vector3.Dot(toCenter, ray.Direction));
         var gap = along * along - length * (toCenter.LengthSquared() - MarkRadius * MarkRadius);
         return gap < 0 || along <= 0 ? float.MaxValue : (along - MathF.Sqrt(gap)) / length;
     }
-
-    private readonly record struct Ray(Vector3 Start, Vector3 Direction);
 }

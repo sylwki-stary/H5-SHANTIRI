@@ -1,0 +1,152 @@
+<!-- Po lewej wybór obu jednostek, na środku pole bitwy, po prawej rozkazy. -->
+<UserControl x:Class="Shantiri.GUI.Views.BattleView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:views="clr-namespace:Shantiri.GUI.Views">
+  <UserControl.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="Shared.xaml" />
+      </ResourceDictionary.MergedDictionaries>
+      <Style x:Key="Order" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+        <Setter Property="Margin" Value="0,0,8,8" />
+      </Style>
+    </ResourceDictionary>
+  </UserControl.Resources>
+
+  <Grid x:Name="Field">
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="250" MinWidth="200" />
+      <ColumnDefinition Width="4" />
+      <ColumnDefinition MinWidth="320" />
+      <ColumnDefinition Width="4" />
+      <ColumnDefinition Width="280" MinWidth="240" />
+    </Grid.ColumnDefinitions>
+
+    <HeaderedContentControl Header="Jednostki" Style="{DynamicResource Panel}">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Top">
+          <RadioButton x:Name="EditLeftRadio" GroupName="BattleEdited" IsChecked="{Binding EditsLeft}" Margin="0,0,0,6" AutomationProperties.Name="Wybierz moją jednostkę">
+            <StackPanel>
+              <TextBlock Text="{Binding Left.Title}" />
+              <TextBlock Text="{Binding Left.Info}" Style="{DynamicResource Caption}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+            </StackPanel>
+          </RadioButton>
+          <RadioButton x:Name="EditRightRadio" GroupName="BattleEdited" IsChecked="{Binding EditsRight}" Margin="0,0,0,12" AutomationProperties.Name="Wybierz przeciwnika">
+            <StackPanel>
+              <TextBlock Text="{Binding Right.Title}" />
+              <TextBlock Text="{Binding Right.Info}" Style="{DynamicResource Caption}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+            </StackPanel>
+          </RadioButton>
+        </StackPanel>
+        <DockPanel DataContext="{Binding Edited}">
+          <TextBox DockPanel.Dock="Top" x:Name="UnitSearch" Text="{Binding Picker.Text, UpdateSourceTrigger=PropertyChanged, Delay=200}" Tag="Szukaj" Margin="0,0,0,8" AutomationProperties.Name="Szukaj jednostki" />
+          <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0" Visibility="{Binding HasUnit, Converter={StaticResource ShowWhen}}">
+            <TextBlock Text="Wygląd i ruchy" Style="{DynamicResource Caption}" Margin="0,0,0,2" />
+            <ComboBox x:Name="SourceBox" ItemsSource="{Binding Sources}" SelectedItem="{Binding Source}" AutomationProperties.Name="Skąd są wygląd i ruchy"
+                      ToolTip="Jednostka z gry razem z modami albo prosto z Twojego projektu, także przed zapisem do moda" />
+            <Grid Margin="0,8,0,0">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition />
+                <ColumnDefinition Width="8" />
+                <ColumnDefinition />
+              </Grid.ColumnDefinitions>
+              <StackPanel>
+                <TextBlock Text="Bok w polach" Style="{DynamicResource Caption}" Margin="0,0,0,2" />
+                <ComboBox x:Name="SizeBox" ItemsSource="{x:Static views:BattleChoice.Sizes}" SelectedItem="{Binding Size}" AutomationProperties.Name="Bok zajętego kwadratu w polach" />
+              </StackPanel>
+              <StackPanel Grid.Column="2">
+                <TextBlock Text="Szybkość" Style="{DynamicResource Caption}" Margin="0,0,0,2" />
+                <ComboBox x:Name="SpeedBox" ItemsSource="{x:Static views:BattleChoice.Speeds}" SelectedItem="{Binding Speed}" AutomationProperties.Name="Szybkość" ToolTip="Ile pól prosto przechodzi w jednej turze" />
+              </StackPanel>
+            </Grid>
+            <CheckBox x:Name="FliesBox" Content="Lata" IsChecked="{Binding Flies}" Margin="0,8,0,0" ToolTip="Leci prosto do celu, także nad przeciwnikiem" />
+            <CheckBox x:Name="JumpsBox" Content="Teleportuje się" IsChecked="{Binding Jumps}" IsEnabled="{Binding CanJump}" Margin="0,4,0,0" ToolTipService.ShowOnDisabled="True"
+                      ToolTip="Zamiast iść znika (ruch moveStart) i pojawia się u celu (moveEnd). Jednostka musi mieć oba ruchy." />
+            <TextBlock Text="{Binding FactsText}" Style="{StaticResource OptionalText}" Margin="0,8,0,0" />
+          </StackPanel>
+          <Grid>
+            <TextBlock Text="{Binding Picker.UnitsText}" Style="{StaticResource OptionalText}" Margin="0,4,0,0" />
+            <ListBox x:Name="UnitItems" ItemsSource="{Binding Picker.Units}" SelectedItem="{Binding Picker.Unit}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Jednostki z gry">
+              <ListBox.ItemTemplate>
+                <DataTemplate>
+                  <StackPanel ToolTip="{Binding File.Path}">
+                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding Info}" Style="{DynamicResource Caption}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                  </StackPanel>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </Grid>
+        </DockPanel>
+      </DockPanel>
+    </HeaderedContentControl>
+    <GridSplitter Grid.Column="1" />
+
+    <HeaderedContentControl Grid.Column="2" Header="Pole bitwy" Style="{DynamicResource Panel}" Background="{DynamicResource FrameBackground}">
+      <Grid>
+        <TextBlock Text="{Binding EmptyText}" Style="{StaticResource OptionalText}" MaxWidth="460" HorizontalAlignment="Center" VerticalAlignment="Center" />
+        <DockPanel>
+          <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0" Visibility="{Binding IsReady, Converter={StaticResource ShowWhen}}">
+            <Button DockPanel.Dock="Right" Style="{DynamicResource IconButton}" Tag="{DynamicResource IconFit}" Margin="8,0,0,0" Click="ResetCamera" ToolTip="Kamera z początku walki (dwuklik w podgląd)" AutomationProperties.Name="Kamera z początku walki" />
+            <WrapPanel>
+              <Button x:Name="PauseButton" Content="{Binding PauseText}" MinWidth="72" Click="TogglePause" Margin="0,0,8,0" ToolTip="Zatrzymuje bitwę, żeby obejrzeć jedną chwilę z każdej strony" />
+              <ComboBox ItemsSource="{x:Static views:SpeedChoice.All}" SelectedItem="{Binding Pace}" Width="72" Margin="0,0,12,0" AutomationProperties.Name="Tempo podglądu" ToolTip="Tempo samego podglądu. Nie zmienia ruchów." />
+              <CheckBox Content="Dźwięk" IsChecked="{Binding PlaysSound}" VerticalAlignment="Center" Margin="0,0,12,0" />
+              <ComboBox ItemsSource="{Binding Lighting.Lights}" SelectedItem="{Binding Lighting.SelectedLight}" MaxWidth="200" AutomationProperties.Name="Światło" ToolTip="Światło z gry" />
+            </WrapPanel>
+          </DockPanel>
+          <Grid MinHeight="120" Visibility="{Binding IsReady, Converter={StaticResource ShowWhen}}">
+            <views:ModelViewport x:Name="Viewport" Subject="battle" Model="{Binding Shown, Mode=OneWay}" Pose="{Binding Pose, Mode=OneWay}" Light="{Binding Lighting.Light}" Options="{Binding Preview, Mode=OneWay}"
+                                 SharpTextures="{Binding SharpTextures, Mode=OneWay}" Renderer="{Binding Renderer}" Background="{DynamicResource FrameBackground}" Cursor="Hand"
+                                 Pointed="Point" RayPicked="Click" AutomationProperties.Name="Pole bitwy" FocusVisualStyle="{DynamicResource FocusFrameInside}" />
+            <views:PreviewBar Viewport="{Binding ElementName=Viewport}" />
+            <StackPanel Margin="12" IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Bottom" MaxWidth="560">
+              <TextBlock x:Name="ProblemBlock" Text="{Binding Problem}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" />
+              <TextBlock Text="{Binding Problem, ElementName=Viewport}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" />
+              <TextBlock x:Name="HintBlock" Text="{Binding HintText}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource PrimaryText}" />
+            </StackPanel>
+          </Grid>
+        </DockPanel>
+      </Grid>
+    </HeaderedContentControl>
+    <GridSplitter Grid.Column="3" />
+
+    <HeaderedContentControl Grid.Column="4" Header="Rozkazy" Style="{DynamicResource Panel}">
+      <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False" Visibility="{Binding IsReady, Converter={StaticResource ShowWhen}}">
+        <StackPanel>
+          <TextBlock Text="Kto ma ruch" Style="{DynamicResource Strong}" Margin="0,0,0,6" />
+          <RadioButton x:Name="LeftActiveRadio" GroupName="BattleActive" Content="Moja jednostka" IsChecked="{Binding IsLeftActive}" Margin="0,0,0,4" />
+          <RadioButton x:Name="RightActiveRadio" GroupName="BattleActive" Content="Przeciwnik" IsChecked="{Binding IsRightActive}" />
+          <CheckBox x:Name="PlacingBox" Content="Przestawiaj bez marszu" IsChecked="{Binding IsPlacing}" Margin="0,8,0,0" ToolTip="Kliknięcie pola od razu stawia na nim jednostkę, która ma ruch" />
+
+          <TextBlock Text="Atak wręcz" Style="{DynamicResource Strong}" Margin="0,20,0,6" />
+          <ComboBox x:Name="StrikeBox" ItemsSource="{Binding Strikes}" SelectedItem="{Binding Strike}" AutomationProperties.Name="Cios" ToolTip="Gra losuje między attack00 a attack01. Tutaj możesz sprawdzić jeden wybrany." />
+          <CheckBox x:Name="KillsBox" Content="Cios zabija" IsChecked="{Binding Kills}" Margin="0,8,0,0" />
+          <CheckBox x:Name="RetaliatesBox" Content="Przeciwnik oddaje" IsChecked="{Binding Retaliates}" Margin="0,4,0,8" />
+          <Button x:Name="AttackButton" Content="Atakuj przeciwnika" Style="{DynamicResource PrimaryButton}" HorizontalAlignment="Left" Click="Attack" IsEnabled="{Binding CanAttack}" ToolTip="To samo co kliknięcie przeciwnika na polu" />
+          <TextBlock x:Name="RefusalBlock" Text="{Binding Refusal}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite" />
+
+          <TextBlock Text="Ruch w miejscu" Style="{DynamicResource Strong}" Margin="0,20,0,8" />
+          <WrapPanel>
+            <Button x:Name="DieButton" Content="Śmierć" Tag="death" Style="{StaticResource Order}" Click="Play" IsEnabled="{Binding CanDie}" />
+            <Button Content="Radość" Tag="happy" Style="{StaticResource Order}" Click="Play" IsEnabled="{Binding CanCheer}" ToolTip="Gdy ginie oddział wroga" />
+            <Button Content="Smutek" Tag="sorrow" Style="{StaticResource Order}" Click="Play" IsEnabled="{Binding CanGrieve}" ToolTip="Gdy ginie sojusznik albo po przegranej" />
+            <Button Content="Zwycięstwo" Tag="victory" Style="{StaticResource Order}" Click="Play" IsEnabled="{Binding CanWin}" />
+            <Button Content="Ożywienie" Style="{StaticResource Order}" Click="Stir" IsEnabled="{Binding CanStir}" ToolTip="Drobny ruch z czekania. Gra odtwarza go też po najechaniu myszą na własną jednostkę." />
+          </WrapPanel>
+          <DockPanel>
+            <Button x:Name="PlayButton" DockPanel.Dock="Right" Content="Zagraj" Click="PlayChosen" IsEnabled="{Binding CanOrder}" Margin="8,0,0,0" />
+            <ComboBox x:Name="MoveBox" ItemsSource="{Binding Moves}" SelectedItem="{Binding Move}" AutomationProperties.Name="Dowolny ruch jednostki" />
+          </DockPanel>
+          <TextBlock Text="Obrona nie ma w grze własnego ruchu. Jednostka stoi dalej w swojej postawie." Style="{DynamicResource Secondary}" TextWrapping="Wrap" Margin="0,8,0,0" />
+
+          <Button x:Name="RestartButton" Content="Od nowa" Click="Restart" HorizontalAlignment="Left" Margin="0,20,0,0" ToolTip="Podnosi zabitych i przerywa rozkaz. Jednostki zostają na polach, na których je ustawiono." />
+
+          <TextBlock Text="Przebieg" Style="{DynamicResource Strong}" Margin="0,20,0,6" />
+          <TextBlock x:Name="LogBlock" Text="{Binding Log}" Style="{StaticResource OptionalText}" />
+        </StackPanel>
+      </ScrollViewer>
+    </HeaderedContentControl>
+  </Grid>
+</UserControl>

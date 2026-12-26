@@ -237,6 +237,21 @@ public sealed record SceneCamera(Vector3 Target, float Distance, float Yaw, floa
 {
     /// <summary>Przechył na bok w stopniach, dodatni opuszcza prawą stronę. Ma go tylko kamera z nagranego przejazdu.</summary>
     public float Roll { get; init; }
+
+    /// <param name="point">Miejsce na obrazie: od -1 do 1, w prawo i w górę.</param>
+    /// <param name="aspect">Szerokość obrazu podzielona przez wysokość.</param>
+    // H5-Render: docs/engine/16-camera.md, VA 007CD4F0 (Forward), 007CD600 (Right), 007CD120 (Up) i 007CD770 (oko)
+    public SceneRay GetRay(Vector2 point, float aspect)
+    {
+        var (yawSin, yawCos) = MathF.SinCos(Yaw * MathF.PI / 180);
+        var (pitchSin, pitchCos) = MathF.SinCos(Pitch * MathF.PI / 180);
+        var (rollSin, rollCos) = MathF.SinCos(Roll * MathF.PI / 180);
+        var forward = new Vector3(-yawSin * pitchCos, yawCos * pitchCos, pitchSin);
+        var level = new Vector3(yawCos, yawSin, 0);
+        var right = level * rollCos - Vector3.Cross(level, forward) * rollSin;
+        var half = MathF.Tan(FieldOfView * MathF.PI / 360);
+        return new(Target - forward * Distance, forward + right * (point.X * aspect * half) + Vector3.Cross(right, forward) * (point.Y * half));
+    }
 }
 
 /// <param name="Background">Kolor tła, każda składowa od 0 do 1.</param>

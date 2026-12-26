@@ -25,6 +25,12 @@
   <SolidColorBrush x:Key="TileBlocked" Color="#D9705F" />
   <SolidColorBrush x:Key="TileEntry" Color="#6CBF7F" />
   <SolidColorBrush x:Key="TileHole" Color="#7A7F88" />
+  <SolidColorBrush x:Key="BattleGround" Color="#3F423B" />
+  <SolidColorBrush x:Key="BattleTile" Color="#A9A27A" />
+  <SolidColorBrush x:Key="BattleReach" Color="#6FA3D4" />
+  <SolidColorBrush x:Key="BattleGoal" Color="#8FE0A0" />
+  <SolidColorBrush x:Key="BattleActive" Color="#E8BC6E" />
+  <SolidColorBrush x:Key="BattleTarget" Color="#E0705E" />
   <!-- Miejsca na części modelu. Sąsiednie mają się wyraźnie różnić także na cieniowanym modelu. -->
   <SolidColorBrush x:Key="PartColor1" Color="#E0705E" />
   <SolidColorBrush x:Key="PartColor2" Color="#6FA3D4" />

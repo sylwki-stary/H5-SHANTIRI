@@ -12,6 +12,9 @@ internal sealed class BoneMotion(SkeletonContent skeleton, ClipContent clip, flo
     private readonly Dictionary<string, BoneTrack> _tracks = clip.Tracks.DistinctBy(track => track.Bone).ToDictionary(track => track.Bone);
     private readonly Dictionary<(int Bone, float Time), Matrix4x4> _places = [];
 
+    /// <summary>Ruch, który jeszcze przechodzi w ten, albo null.</summary>
+    public MotionBlend? Blend { get; init; }
+
     /// <summary>Dla każdej kości ruch względem pozy z siatki.</summary>
     public Matrix4x4[] GetBones(float time) => [.. skeleton.Bones.Select((bone, i) => bone.InverseBind * GetPlace(i, time))];
 
@@ -30,12 +33,26 @@ internal sealed class BoneMotion(SkeletonContent skeleton, ClipContent clip, flo
         if (_places.TryGetValue((index, time), out var known))
             return known;
         var bone = skeleton.Bones[index];
-        var local = ToMatrix(_tracks.TryGetValue(bone.Name, out var track) ? Sample(track, time, ClipAnimator.FindFrame(clip, time)) : bone.Rest);
+        var local = ToMatrix(GetLocal(index, time));
         // Klip chodu sam przesuwa model w stronę -Y. Gra cofa go o tyle samo, bo po mapie przesuwa cały obiekt, więc w podglądzie idzie w miejscu.
         // H5-Render: docs/pseudocode/animation.md, VA 00892080. W grze dzieje się tak tylko na trasie, a tu przy każdym klipie z tą prędkością.
-        var place = local * (bone.Parent < 0 ? Matrix4x4.CreateTranslation(0, time * speed, 0) : GetPlace(bone.Parent, time));
+        var place = local * (bone.Parent < 0 ? Matrix4x4.CreateTranslation(0, FindShift(time), 0) : GetPlace(bone.Parent, time));
         _places.Add((index, time), place);
         return place;
+    }
+
+    // Przy przejściu z chodu i do chodu miesza się też samo cofanie modelu, bo każdy klip przesuwa go inaczej.
+    private float FindShift(float time) => Blend is { } blend ? float.Lerp(blend.Last.FindShift(blend.Time), time * speed, blend.Weight) : time * speed;
+
+    // H5-Render: docs/pseudocode/granny-sampling.md §4 (granny2.dll 50028B90): średnia ważona, a obroty z wyrównanym znakiem.
+    private BoneTransform GetLocal(int index, float time)
+    {
+        var bone = skeleton.Bones[index];
+        var own = _tracks.TryGetValue(bone.Name, out var track) ? Sample(track, time, ClipAnimator.FindFrame(clip, time)) : bone.Rest;
+        if (Blend is not { } blend)
+            return own;
+        var last = blend.Last.GetLocal(index, blend.Time);
+        return new(Vector3.Lerp(last.Position, own.Position, blend.Weight), Quaternion.Lerp(last.Rotation, own.Rotation, blend.Weight), Matrix4x4.Lerp(last.Scale, own.Scale, blend.Weight));
     }
 
     // Pusta krzywa daje wartość neutralną, a nie pozę spoczynkową kości.
@@ -56,3 +73,7 @@ internal sealed class BoneMotion(SkeletonContent skeleton, ClipContent clip, flo
         return matrix;
     }
 }
+
+/// <summary>Zatrzymany w jednej chwili poprzedni ruch.</summary>
+/// <param name="Weight">Udział nowego ruchu, od 0 do 1.</param>
+internal sealed record MotionBlend(BoneMotion Last, float Time, float Weight);

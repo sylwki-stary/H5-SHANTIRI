@@ -97,6 +97,10 @@ public interface IAnimator
     /// <param name="passed">Czas klipu, który minął we wcześniejszych powtórzeniach. Efekty bez końca liczą go dalej, a pozostałe zaczynają od nowa.</param>
     ModelPose GetPose(ModelContent model, AnimationContent animation, float time, float passed = 0);
 
+    /// <summary>Jednostki na polu bitwy, razem z efektami ich ruchów. Poza pasuje do modelu, który sam nie ma części.</summary>
+    /// <param name="seconds">Zegar ruchomych tekstur.</param>
+    ModelPose GetPose(IReadOnlyList<BattleActor> actors, float seconds);
+
     /// <summary>Miejsce kości względem nadrzędnej w jednej chwili klipu.</summary>
     /// <param name="track">Ścieżka tej kości z tego klipu.</param>
     BoneTransform GetTransform(ClipContent clip, BoneTrack track, float time);

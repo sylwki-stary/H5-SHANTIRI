@@ -199,6 +199,12 @@ public sealed class ModelViewport : FrameworkElement
     /// <summary>Kliknięto scenę. Obiekt jest pusty, gdy w tym miejscu żadnego nie ma.</summary>
     public event Action<SceneObject?>? Picked;
 
+    /// <summary>Mysz bez wciśniętego przycisku wskazuje inne miejsce. Promień jest pusty, gdy wyszła poza podgląd.</summary>
+    public event Action<SceneRay?>? Pointed;
+
+    /// <summary>Kliknięto podgląd. Podaje promień, który przechodzi przez to miejsce.</summary>
+    public event Action<SceneRay>? RayPicked;
+
     /// <summary>Kliknięto pojedynczy model albo pędzel przeszedł po nim. Podaje ten model i miejsce na nim.</summary>
     public event Action<ModelContent, ModelHit>? PartPicked;
 
@@ -532,7 +538,10 @@ public sealed class ModelViewport : FrameworkElement
             if (_pressedBone is { } bone)
                 PickBone(bone);
             else
+            {
+                RayPicked?.Invoke(FindRay(_pressed));
                 Pick(_pressed);
+            }
         }
         _isClick = false;
         e.Handled = true;
@@ -566,6 +575,8 @@ public sealed class ModelViewport : FrameworkElement
         if (Model == model)
             Picked?.Invoke(found);
     }
+
+    private SceneRay FindRay(Point place) => FindPoint(place) is var (point, aspect) ? FindCamera().GetRay(point, aspect) : default;
 
     private (Vector2 Point, float Aspect) FindPoint(Point place) =>
         (new((float)(2 * place.X / ActualWidth - 1), (float)(1 - 2 * place.Y / ActualHeight)), (float)(ActualWidth / ActualHeight));
@@ -606,6 +617,7 @@ public sealed class ModelViewport : FrameworkElement
         {
             var handle = _gizmo?.Find(position);
             Hover(handle, handle is null && !IsPainting ? _bones?.Find(position) : null);
+            Pointed?.Invoke(FindRay(position));
             return;
         }
         if (_handle is { } held)
@@ -633,6 +645,7 @@ public sealed class ModelViewport : FrameworkElement
     protected override void OnMouseLeave(MouseEventArgs e)
     {
         base.OnMouseLeave(e);
+        Pointed?.Invoke(null);
         if (_handle is null)
             Hover(null, null);
     }

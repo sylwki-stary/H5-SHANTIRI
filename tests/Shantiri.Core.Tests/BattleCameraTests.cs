@@ -1,3 +1,4 @@
+using System.Numerics;
 using Xunit;
 
 namespace Shantiri.Core.Tests;
@@ -37,5 +38,18 @@ public sealed class BattleCameraTests
         // Oko jest o 42 od punktu dwa pod gruntem, a środek jednostki o jeden nad nim.
         Assert.Equal(42 - 3 * MathF.Sqrt(0.5f), BattleCamera.FindDepth(42, 1, -45), 0.001f);
         Assert.Equal(42, BattleCamera.FindDepth(42, 1, 0), 0.001f);
+    }
+
+    [Fact]
+    public void Scene_camera_sees_the_field_like_the_game()
+    {
+        var ray = BattleCamera.CreateScene().GetRay(default, 1);
+
+        // Oko jest o 42 od punktu dwa pod środkiem pola.
+        Assert.Equal(42, Vector3.Distance(ray.Start, new(0, 0, -2)), 0.001f);
+        Assert.Equal(0, Vector3.Distance(ray.GetPoint(42), new(0, 0, -2)), 0.001f);
+        // Górny brzeg obrazu jest dalej w głąb pola, a prawy bardziej w prawo.
+        Assert.True(BattleCamera.CreateScene().GetRay(new(0, 1), 1).Direction.Z > ray.Direction.Z);
+        Assert.True(BattleCamera.CreateScene().GetRay(new(1, 0), 1).Direction.X > 0);
     }
 }

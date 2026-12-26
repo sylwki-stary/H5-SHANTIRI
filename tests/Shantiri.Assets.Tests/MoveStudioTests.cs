@@ -305,7 +305,7 @@ public sealed class MoveStudioTests : IDisposable
     private static float ReadMarker(IResourceLibrary library) => Read(library, "attack00").Clip.Markers.Single(marker => marker.Text == "action").Time;
 
     /// <summary>Zmienia samo tempo, bez liczenia pozy.</summary>
-    private sealed class FastShaper : IMoveShaper
+    internal sealed class FastShaper : IMoveShaper
     {
         public MoveAbilities Check(ModelContent model) => new(true, true, true, true);
 

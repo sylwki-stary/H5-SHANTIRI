@@ -41,14 +41,17 @@ internal static class TileGround
             .Select(offset => new Vector3(MathF.Abs(offset.X) + Side / 2, MathF.Abs(offset.Y) + Side / 2, offset.Z).Length())
             .DefaultIfEmpty(0).Max();
 
-    private static ModelPart CreatePart(MapTile[] tiles, Vector3 color)
+    private static ModelPart CreatePart(MapTile[] tiles, Vector3 color) => CreatePart(tiles.Select(tile => (new Vector2(tile.X, tile.Y) * Side, Side)), color, Opacity);
+
+    /// <summary>Kolorowe kwadraty na gruncie, które nie zasłaniają cieni.</summary>
+    /// <param name="squares">Środek i bok każdego.</param>
+    internal static ModelPart CreatePart(IEnumerable<(Vector2 Center, float Side)> squares, Vector3 color, byte opacity)
     {
-        const float reach = Side / 2 - Margin;
-        var vertices = tiles.SelectMany(tile => new[] { (-1, -1), (1, -1), (1, 1), (-1, 1) }.Select(corner =>
-            new MeshVertex(new(tile.X * Side + corner.Item1 * reach, tile.Y * Side + corner.Item2 * reach, Height), Vector3.UnitZ, default, default, uint.MaxValue)));
-        var indices = tiles.SelectMany((_, i) => new[] { 0, 1, 2, 0, 2, 3 }.Select(corner => (ushort)(4 * i + corner)));
-        var pixel = new TextureImage(1, 1, [Channel(color.Z), Channel(color.Y), Channel(color.X), Opacity]);
-        return new(new([.. vertices], [.. indices], []), new()
+        var vertices = squares.SelectMany(square => new[] { (-1, -1), (1, -1), (1, 1), (-1, 1) }.Select(corner =>
+            new MeshVertex(new(square.Center + new Vector2(corner.Item1, corner.Item2) * (square.Side / 2 - Margin), Height), Vector3.UnitZ, default, default, uint.MaxValue))).ToArray();
+        var indices = Enumerable.Range(0, vertices.Length / 4).SelectMany(i => new[] { 0, 1, 2, 0, 2, 3 }.Select(corner => (ushort)(4 * i + corner)));
+        var pixel = new TextureImage(1, 1, [Channel(color.Z), Channel(color.Y), Channel(color.X), opacity]);
+        return new(new(vertices, [.. indices], []), new()
         {
             Texture = new([pixel], false, false), Alpha = MaterialAlpha.Overlay, IsSelfLit = true, IsTwoSided = true, CastsShadow = false, IsMark = true,
         });

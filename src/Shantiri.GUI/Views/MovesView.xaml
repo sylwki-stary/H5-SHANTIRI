@@ -154,6 +154,7 @@
                                     ToolTip="Kliknij oś, żeby przejść do tej chwili. Przeciągnij znacznik, żeby przenieść go do innej pozy. „Trafienie” to chwila, w której cel dostaje cios. „Wejście” i „wyjście” to miejsca, w których gra łączy ten ruch z sąsiednimi. Romb to ustawiona poza: kliknij ją, przeciągnij albo usuń klawiszem Delete." />
                 <DockPanel Margin="0,8,0,0">
                   <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button x:Name="BattleButton" Content="Na pole bitwy" Click="OpenBattle" ToolTip="Stawia jednostkę z ruchami z tego projektu na makiecie pola bitwy. Nie trzeba ich wcześniej zapisywać do moda." />
                     <CheckBox x:Name="CompareBox" Content="Oryginał obok" IsChecked="{Binding IsComparing}" VerticalAlignment="Center" Margin="12,0,0,0" ToolTip="Ruch z gry, w swoim tempie i od tej samej chwili" />
                     <Button Style="{DynamicResource IconButton}" Tag="{DynamicResource IconFit}" Margin="8,0,0,0" Click="ResetCamera" ToolTip="Pokaż cały model (dwuklik w podgląd)" AutomationProperties.Name="Pokaż cały model" />
                   </StackPanel>

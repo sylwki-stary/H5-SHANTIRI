@@ -19,14 +19,17 @@ internal static class SceneAnimator
                 poses.Add((actor.Model, actor.Animation, actor.Delay), found = GetPose(actor, seconds - actor.Delay, animator));
             return new PosedModel(actor.Model, actor.Route is { } route ? actor.Place * Matrix4x4.CreateTranslation(route.Find(seconds)) : actor.Place, found) { Outline = actor.Outline, Source = actor.Source };
         })];
-        return pose with
-        {
-            Models = [.. actors.Where(actor => actor.Model.Parts.Count > 0), .. actors.SelectMany(PlaceModels), .. pose.Models],
-            Sprites = [.. actors.SelectMany(PlaceSprites), .. pose.Sprites],
-            Lights = [.. scene.Lights, .. actors.SelectMany(PlaceLights), .. pose.Lights],
-            Trails = [.. actors.SelectMany(PlaceTrails), .. pose.Trails],
-        };
+        return Merge(pose, actors, scene.Lights);
     }
+
+    /// <summary>Dokłada do pozy ustawione modele razem z ich efektami.</summary>
+    public static ModelPose Merge(ModelPose pose, IReadOnlyList<PosedModel> actors, IReadOnlyList<PointLight> lights) => pose with
+    {
+        Models = [.. actors.Where(actor => actor.Model.Parts.Count > 0), .. actors.SelectMany(PlaceModels), .. pose.Models],
+        Sprites = [.. actors.SelectMany(PlaceSprites), .. pose.Sprites],
+        Lights = [.. lights, .. actors.SelectMany(PlaceLights), .. pose.Lights],
+        Trails = [.. actors.SelectMany(PlaceTrails), .. pose.Trails],
+    };
 
     // Modele efektu należą do tego samego obiektu.
     private static IEnumerable<PosedModel> PlaceModels(PosedModel actor) =>
