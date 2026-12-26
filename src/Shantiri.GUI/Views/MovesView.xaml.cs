@@ -61,6 +61,13 @@ public partial class MovesView : UserControl, IResourceView, IPlaceView
     /// <summary>Klawisze zakładek. Woła je okno.</summary>
     internal void HandleKeys(KeyEventArgs e) => ProjectTabs.HandleKeys(e);
 
+    private void OpenBattle(object sender, RoutedEventArgs e)
+    {
+        Model.Settle();
+        if (Session.Moves.Find(Session.Moves.CurrentId) is { } project)
+            ((MainWindow)Window.GetWindow(this)!).Shell.Show<BattleView>(ViewIds.Battle, view => view.Show(project.Edits.Path, project.Id));
+    }
+
     private void CreateProject(object sender, RoutedEventArgs e) => Model.Start.Create();
 
     private void CreateOnEnter(object sender, KeyEventArgs e)

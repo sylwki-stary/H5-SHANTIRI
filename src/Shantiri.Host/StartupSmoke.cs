@@ -147,6 +147,7 @@ internal static class StartupSmoke
                 await CheckSettings(window, session, errors);
                 await CheckLibrary(window, session, Path.Combine(work, "Czesc.glb"), errors);
                 await CheckMoves(window, session, game, errors);
+                await CheckBattle(window, errors);
                 window.Shell.Show(ViewIds.Assets, TestTexture);
                 await Task.Delay(200);
                 var tiles = Find<ToggleButton>(window).First(button => button.Name == "TilesToggle");
@@ -230,6 +231,32 @@ internal static class StartupSmoke
     }
 
     /// <summary>Dokłada do gry jednostkę ze szkieletem, zmienia tempo jej ruchu, ustawia pozę, zapisuje je w modzie, przywraca oryginał, cofa, dołącza drugi ruch i zakłada drugi projekt.</summary>
+    /// <summary>Jednostka z próby ruchów staje na polu bitwy naprzeciw samej siebie, uderza, a „Od nowa” przerywa jej minutowy cios.</summary>
+    private static async Task CheckBattle(MainWindow window, StringWriter errors)
+    {
+        window.Shell.Navigate(ViewIds.Battle);
+        await Task.Delay(200);
+        var view = Find<BattleView>(window).Single();
+        var units = Find<ListBox>(view).First(list => list.Name == "UnitItems");
+        units.SelectedItem = units.Items.Cast<object>().First(item => item.ToString()!.StartsWith("Moving", StringComparison.Ordinal));
+        var viewport = Find<ModelViewport>(view).Single();
+        if (!await WaitFor(() => viewport is { HasImage: true, Pose.Models.Count: 3 } && FindButton("AttackButton").IsEnabled))
+        {
+            errors.WriteLine($"Makieta pola bitwy nie pokazała jednostek. {ReadTexts()}");
+            return;
+        }
+        FindButton("AttackButton").RaiseEvent(new(ButtonBase.ClickEvent));
+        if (!await WaitFor(() => Find<TextBlock>(view).First(text => text.Name == "LogBlock").Text.Contains("attack00", StringComparison.Ordinal) && !FindButton("AttackButton").IsEnabled))
+            errors.WriteLine($"Jednostka na makiecie nie uderzyła. {ReadTexts()}");
+        FindButton("RestartButton").RaiseEvent(new(ButtonBase.ClickEvent));
+        if (!await WaitFor(() => FindButton("AttackButton").IsEnabled))
+            errors.WriteLine($"„Od nowa” nie przerwało ciosu. {ReadTexts()}");
+
+        Button FindButton(string name) => Find<Button>(view).First(button => button.Name == name);
+
+        string ReadTexts() => string.Join(' ', Find<TextBlock>(view).Where(text => text.IsVisible).Select(text => text.Text));
+    }
+
     private static async Task CheckMoves(MainWindow window, CoreSession session, string game, StringWriter errors)
     {
         const string unit = "Characters/Moving.(Character).xdb";

@@ -129,6 +129,14 @@ Mniejsze tematy są folderami w module, na przykład `Render/Lighting`, a nie os
 - **Broń** ma w grze własną kość obok ciała, a w dłoni trzyma ją sam klip. `WeaponGrips` poznaje po ruchu, kto ją w danej chwili trzyma, i po zmianie prowadzi ją za tą samą dłonią albo za tułowiem.
 - **Kogo dotyczy.** Klip może należeć do kilku jednostek, więc przed zapisem okno pyta (`KitReach`, tak jak w projektancie modeli). „Wszystkie z tymi ruchami” zapisuje klip pod ścieżką z gry. „Tylko ta jednostka” kopiuje całą drogę: `ObjectCopier` robi kopię zestawu i opisu animacji w `Shantiri/<ścieżka postaci>/`, a klip dostaje nowy numer. Pod starą ścieżką zmienia się tylko plik postaci, bo po niej gra poznaje jednostkę. Ruchy bez zmian nadal prowadzą do plików gry. Gdy postać albo zestaw zmienił już w modzie projektant modeli lub import, osobnej kopii zrobić się nie da i okno to mówi.
 
+### Pole bitwy
+
+- **Podział.** Cała makieta liczy się w `Core` bez okna i bez rysowania: `BattleField` zna siatkę 16 × 12, zajęte pola i proste, `BattleReach` zasięg i drogi, a `BattleStage` prowadzi obie jednostki. `BattleUnits` czyta je z gry, z projektu ruchów albo z zestawu części. Okno to `BattleView`, a siatkę i zaznaczenia rysuje `BattleGround` tym samym sposobem co pola obiektów w `TileGround`.
+- **Plan zamiast klatek.** Rozkaz od razu układa cały ciąg ruchów obu stron z chwilami w milisekundach, tak jak gra. Podgląd pyta tylko, co widać w danej chwili, więc pauza i prędkość niczego nie zmieniają w przebiegu.
+- **Dwa modele naraz.** `IAnimator.GetPose` z listą `BattleActor` łączy pozy jednostek w jeden model sceny. Przejście między czekaniem a marszem trwa 300 ms i miesza kości, a atak, trafienie i śmierć zaczynają się od razu, jak w grze.
+- **Mysz.** `ModelViewport` podaje promień pod kursorem (`SceneRay`), a `BattleStage.Point` mówi, czy to pole, czy jednostka. Strona, z której wskazuje się przeciwnika, wybiera pole do ciosu.
+- **To nie walka.** Nie ma tur, obrażeń ani zdolności. Wielkość, szybkość, lot i teleport są z opisu stwora i można je zmienić. Szybkość zero podnosimy do jednego, żeby jednostkę dało się przesunąć.
+
 ## Efekty
 
 - **Kontrakt** jest w `Core/EffectContent.cs`. `EffectReader` z `Assets` czyta nagrania i obrazki, `EffectAnimator` z `Animation` liczy z nich cząsteczki i światła jednej chwili, a `Render` je rysuje. Wynik trafia do `ModelPose`.

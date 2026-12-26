@@ -22,6 +22,15 @@ public static class BattleCamera
     /// <summary>Odległość na początku walki. Na zwykłym polu to zarazem największa.</summary>
     public static float FindStart(double screenWidth, double screenHeight) => Farthest * MathF.Sqrt(Math.Max(1, FindShape(screenWidth, screenHeight)));
 
+    /// <summary>Kamera z początku walki na ekranie 4:3, dla sceny z polem bitwy, którego środek leży w punkcie 0, 0.</summary>
+    public static SceneCamera CreateScene()
+    {
+        // Gra celuje pod grunt. Na tej samej prostej leży punkt na gruncie i wokół niego wygodniej obracać widok.
+        var (sin, cos) = MathF.SinCos(-StartPitch * MathF.PI / 180);
+        var shift = TargetDepth / sin;
+        return new(new(0, -shift * cos, 0), Farthest - shift, 0, StartPitch, FindFieldOfView(3, 4, 3));
+    }
+
     /// <summary>
     /// Pionowy kąt widzenia dla podglądu o tej wysokości. Podgląd jest wtedy jak wycinek ze środka gry na pełnym ekranie, więc model ma tyle samo
     /// pikseli co w grze.

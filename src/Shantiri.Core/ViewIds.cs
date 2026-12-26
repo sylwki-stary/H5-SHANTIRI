@@ -10,6 +10,7 @@ public static class ViewIds
     public const string MapObject = "mapobject";
     public const string ModelKit = "modelkit";
     public const string Moves = "moves";
+    public const string Battle = "battle";
     public const string Library = "library";
     public const string Settings = "settings";
 }

@@ -157,6 +157,8 @@ public sealed class GameCheckTests : IDisposable
     {
         public ModelPose GetPose(ModelContent model, AnimationContent animation, float time, float passed = 0) => new([], []);
 
+        public ModelPose GetPose(IReadOnlyList<BattleActor> actors, float seconds) => throw new NotSupportedException();
+
         public BoneTransform GetTransform(ClipContent clip, BoneTrack track, float time) => default;
     }
 

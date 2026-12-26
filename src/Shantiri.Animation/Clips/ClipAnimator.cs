@@ -7,11 +7,21 @@ namespace Shantiri.Animation.Clips;
 /// <summary>Zamienia klip i czas na położenia kości i krycie części.</summary>
 public sealed class ClipAnimator : IAnimator
 {
-    public ModelPose GetPose(ModelContent model, AnimationContent animation, float time, float passed = 0)
+    public ModelPose GetPose(ModelContent model, AnimationContent animation, float time, float passed = 0) => GetPose(model, animation, time, passed, null);
+
+    public ModelPose GetPose(IReadOnlyList<BattleActor> actors, float seconds) => SceneAnimator.Merge(new([], []) { Seconds = seconds },
+        [.. actors.Select(actor => new PosedModel(actor.Unit.Model, actor.Place, actor.Move is { } move ? GetPose(actor.Unit.Model, move, actor.Time, actor.Passed, FindBlend(actor))
+            : new([], [.. actor.Unit.Model.Parts.Select(_ => 1f)])))], []);
+
+    // Efekt poprzedniego ruchu znika od razu, a mieszają się tylko kości. H5-Render: docs/pseudocode/animation.md „Wymiana animacji na scenie”, VA 00B1A260
+    private static MotionBlend? FindBlend(BattleActor actor) => actor is { Last: { } last, Weight: < 1, Unit.Model.Skeleton: { } skeleton }
+        ? new(new(skeleton, last.Clip, last.MovementSpeed), Math.Clamp(actor.LastTime, 0, last.Clip.Duration), actor.Weight) : null;
+
+    private ModelPose GetPose(ModelContent model, AnimationContent animation, float time, float passed, MotionBlend? blend)
     {
         var clip = animation.Clip;
         time = Math.Clamp(time, 0, clip.Duration);
-        var motion = model.Skeleton is { } skeleton ? new BoneMotion(skeleton, clip, animation.MovementSpeed) : null;
+        var motion = model.Skeleton is { } skeleton ? new BoneMotion(skeleton, clip, animation.MovementSpeed) { Blend = blend } : null;
         var effect = new EffectAnimator(animation, time, passed, (bone, moment) => motion?.Find(bone, moment) ?? Matrix4x4.Identity);
         var pose = GetPose(model, clip, motion, time) with
         {
