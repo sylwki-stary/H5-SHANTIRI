@@ -28,10 +28,10 @@ public sealed record MoveEdit
     public bool IsMirrored { get; init; }
     public bool IsReversed { get; init; }
 
-    /// <summary>Przy innej sile stopy zostają tam, gdzie stawia je gra.</summary>
+    /// <summary>Przy innej sile i w ustawionych pozach stopy zostają tam, gdzie stawia je gra.</summary>
     public bool HoldsFeet { get; init; } = true;
 
-    /// <summary>Przy innej sile dłonie nie puszczają broni.</summary>
+    /// <summary>Przy innej sile i w ustawionych pozach dłonie nie puszczają broni.</summary>
     public bool HoldsWeapon { get; init; } = true;
 
     /// <summary>Z czego składa się ruch, zanim zmieni się jego tempo, siła i strona.</summary>
@@ -39,6 +39,9 @@ public sealed record MoveEdit
 
     /// <summary>Znaczniki przesunięte w złożonym ruchu.</summary>
     public IReadOnlyList<MovedMarker> Markers { get; init; } = [];
+
+    /// <summary>Pozy ustawione ręcznie w złożonym ruchu, w kolejności dodania.</summary>
+    public IReadOnlyList<MovePose> Poses { get; init; } = [];
 
     /// <summary>Dźwięk i efekt przesuwają się razem z trafieniem.</summary>
     public bool FollowsHit { get; init; } = true;
@@ -55,17 +58,21 @@ public sealed record MoveEdit
 
     /// <summary>Zmienia się coś w samym ruchu, nie licząc jego złożenia.</summary>
     [JsonIgnore]
-    public bool ChangesPoses => Tempo != 1 || Windup != 1 || Strike != 1 || Back != 1 || Power != 1 || IsMirrored || IsReversed || Markers.Count > 0;
+    public bool ChangesPoses => Tempo != 1 || Windup != 1 || Strike != 1 || Back != 1 || Power != 1 || IsMirrored || IsReversed || Markers.Count > 0 || Poses.Count > 0;
 
     public MoveEdit MoveMarker(int index, float time) => this with { Markers = [.. Markers.Where(marker => marker.Index != index), new(index, time)] };
+
+    public MoveEdit SetPose(int index, MovePose pose) => this with { Poses = [.. Poses.Select((known, i) => i == index ? pose : known)] };
+
+    public MoveEdit RemovePose(int index) => this with { Poses = [.. Poses.Where((_, i) => i != index)] };
 
     public bool Equals(MoveEdit? other) => other is not null
         && (Tempo, Windup, Strike, Back, Power) == (other.Tempo, other.Windup, other.Strike, other.Back, other.Power)
         && (IsMirrored, IsReversed, HoldsFeet, HoldsWeapon) == (other.IsMirrored, other.IsReversed, other.HoldsFeet, other.HoldsWeapon)
         && (Mix, FollowsHit, SoundShift, EffectShift) == (other.Mix, other.FollowsHit, other.SoundShift, other.EffectShift)
-        && Markers.SequenceEqual(other.Markers);
+        && Markers.SequenceEqual(other.Markers) && Poses.SequenceEqual(other.Poses);
 
-    public override int GetHashCode() => HashCode.Combine(Tempo, Windup, Strike, Back, Power, IsMirrored, IsReversed, Mix);
+    public override int GetHashCode() => HashCode.Combine(Tempo, Windup, Strike, Back, Power, IsMirrored, IsReversed, Mix) ^ Poses.Count;
 }
 
 /// <summary>Zmienione ruchy jednej jednostki, według <see cref="ModelAnimation.Key"/>.</summary>

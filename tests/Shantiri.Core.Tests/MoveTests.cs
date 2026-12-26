@@ -51,6 +51,45 @@ public sealed class MoveTests : IDisposable
     }
 
     [Fact]
+    public void Bone_goes_smoothly_between_the_poses_that_set_it()
+    {
+        var track = new PoseTrack([Lift(0.8f, "Hand", 2), Lift(0.4f, "Hand", 1), Lift(0.6f, "Head", 1)], 2, isLooped: false);
+
+        Assert.Equal([0, 0, 0.5f, 1, 1.5f, 2, 1, 0], new[] { 0, 0.15f, 0.275f, 0.4f, 0.6f, 0.8f, 0.925f, 1.05f }.Select(time => MathF.Round(track.Find("Hand", time).Move.Z, 3)));
+        Assert.Equal(BoneOffset.None, track.Find("Foot", 0.4f));
+        // Poza bez kości przywraca w tym miejscu ruch z gry.
+        var stopped = new PoseTrack([Lift(0.4f, "Hand", 1), new(0.6f, []), Lift(0.8f, "Hand", 2)], 2, isLooped: false);
+        Assert.Equal(0, stopped.Find("Hand", 0.6f).Share);
+        // Dołożona poza niczego nie zmienia.
+        Assert.Equal(1.5f, track.Read(0.6f).Bones.Single(bone => bone.Bone == "Hand").Move.Z, 1e-4f);
+    }
+
+    [Fact]
+    public void Pose_at_the_edge_returns_before_it_unless_it_holds()
+    {
+        Assert.Equal(0, new PoseTrack([Lift(0.1f, "Hand", 1)], 1, isLooped: false).Find("Hand", 0).Share);
+        Assert.Equal(1, new PoseTrack([Lift(0, "Hand", 1)], 1, isLooped: false).Find("Hand", 0).Share);
+        var held = new PoseTrack([Lift(0.5f, "Hand", 1) with { Holds = true }], 1, isLooped: false);
+        Assert.Equal((1, 1), (held.Find("Hand", 0).Share, held.Find("Hand", 1).Share));
+        // Poza, która po przycięciu wypadła poza ruch, czeka.
+        Assert.Empty(new PoseTrack([Lift(-0.1f, "Hand", 1), Lift(1.1f, "Hand", 1)], 1, isLooped: false).Bones);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Looped_move_ends_the_way_it_starts(bool holds)
+    {
+        var track = new PoseTrack([Lift(0.1f, "Hand", 1) with { Holds = holds }, Lift(0.9f, "Hand", 3)], 1, isLooped: true);
+
+        Assert.Equal(track.Find("Hand", 0).Move.Z, track.Find("Hand", 1).Move.Z, 1e-4f);
+        Assert.Equal(holds ? 2 : 0, track.Find("Hand", 0).Move.Z, 1e-4f);
+        Assert.Equal(1, new PoseTrack([Lift(0.5f, "Hand", 1) with { Holds = true }], 1, isLooped: true).Find("Hand", 0.05f).Share, 1e-4f);
+    }
+
+    private static MovePose Lift(float time, string bone, float height) => new(time, [new PosedBone(bone) { Move = new(0, 0, height) }]);
+
+    [Fact]
     public void Move_that_went_back_to_the_original_disappears()
     {
         var edits = Create().Set("attack", new() { Power = 1.4f }).Set("move", new());
@@ -89,10 +128,13 @@ public sealed class MoveTests : IDisposable
     [Fact]
     public void Moves_are_remembered_and_a_damaged_file_is_kept_aside()
     {
-        var edit = new MoveEdit { Tempo = 1.5f, IsMirrored = true, HoldsWeapon = false }.MoveMarker(2, 0.75f);
+        var edit = new MoveEdit { Tempo = 1.5f, IsMirrored = true, HoldsWeapon = false, Poses = [Lift(0.3f, "Hand", 0.1f) with { Blend = 0.4f, Holds = true }, new(0.6f, [])] }.MoveMarker(2, 0.75f);
         var session = CreateSession();
         session.Moves = session.Moves.Add("Chłop", Create().Set("attack", edit));
         Assert.Equal(edit, CreateSession().Moves.Items.Single().Edits.Find("attack"));
+
+        Assert.NotEqual(edit, edit.RemovePose(1));
+        Assert.False(new MoveEdit { Poses = [new(0, [])] }.IsOriginal);
 
         var file = Path.Combine(_folder.Path, "Data", "moves.json");
         File.WriteAllText(file, "{ zepsute");

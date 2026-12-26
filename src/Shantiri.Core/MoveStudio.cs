@@ -6,10 +6,18 @@ namespace Shantiri.Core;
 /// <param name="Parts">Da się oddzielić nogi, tułów i ręce, więc każda część może mieć inny ruch.</param>
 public sealed record MoveAbilities(bool Mirror, bool Feet, bool Weapon, bool Parts);
 
+/// <summary>Kość, którą da się ustawić w pozie.</summary>
+/// <param name="Bone">Numer kości w szkielecie.</param>
+/// <param name="CanMove">Można ją też przesunąć: ciało, broń, a dłoń i stopa pociągną za sobą całą kończynę. Pozostałe tylko się obracają, bo kości mają stałą długość.</param>
+public sealed record PoseBone(int Bone, bool CanMove);
+
 /// <summary>Liczy zmieniony ruch. Implementuje go moduł Animation. Można go wołać z dowolnego wątku.</summary>
 public interface IMoveShaper
 {
     MoveAbilities Check(ModelContent model);
+
+    /// <summary>Kości, których ustawienie coś zmienia w wyglądzie modelu.</summary>
+    IReadOnlyList<PoseBone> FindPoseBones(ModelContent model);
 
     /// <summary>Składa ruch z kilku. Wynik jest punktem wyjścia dla <see cref="Shape"/>.</summary>
     /// <param name="find">Podaje nazwę i animację z gry według klucza.</param>
@@ -24,7 +32,7 @@ public interface IMoveShaper
 /// <summary>Jednostka otwarta do zmiany ruchów.</summary>
 /// <param name="Animations">Ruchy z gry, bez zmian zapisanych w modach przez SHANTIRI.</param>
 /// <param name="Added">Nazwy ruchów, które są tylko w modzie, na przykład dodane z pliku .glb.</param>
-public sealed record MoveUnit(ResourceFile File, ModelContent Model, IReadOnlyList<ModelAnimation> Animations, IReadOnlyList<string> Added, MoveAbilities Abilities);
+public sealed record MoveUnit(ResourceFile File, ModelContent Model, IReadOnlyList<ModelAnimation> Animations, IReadOnlyList<string> Added, MoveAbilities Abilities, IReadOnlyList<PoseBone> PoseBones);
 
 /// <param name="Sharers">Inne postacie, które używają zmienianych ruchów. Dostaną zmiany, chyba że jednostka ma mieć własne kopie.</param>
 /// <param name="Replaced">Ruchy, które w modzie zmienił już import z pliku .glb. Zapis je zastąpi.</param>

@@ -46,7 +46,7 @@ public sealed class MoveStudio(IMoveShaper shaper) : IMoveStudio
         if (animations.Count == 0)
             throw new InvalidDataException(game.HasLinks ? "Ten obiekt nie ma animacji." : "Nie znaleziono jeszcze animacji tego obiektu. Trwa odczyt powiązań między plikami.");
         var known = animations.SelectMany(animation => animation.Name.Split(", ")).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return new(file, model, animations, [.. Find(game).SelectMany(animation => animation.Name.Split(", ")).Where(name => !known.Contains(name)).Distinct()], shaper.Check(model));
+        return new(file, model, animations, [.. Find(game).SelectMany(animation => animation.Name.Split(", ")).Where(name => !known.Contains(name)).Distinct()], shaper.Check(model), shaper.FindPoseBones(model));
 
         IReadOnlyList<ModelAnimation> Find(ResourceLibrary source) => source.GetFile(file.Path) is not { } known ? []
             : ObjectDesign.FindClips(source.FindAnimations(known, source.ReadObject(known)).Where(animation => animation is { IsEffect: false, Effect: null, Field: { Link.File: not null } or { Object.Id: not null } }));

@@ -157,6 +157,91 @@ public sealed class MoveShaperTests
         Assert.InRange(Vector3.Distance(Pose(strike, 0.5f)[LeftHand], Pose(mixed, 0.5f)[LeftHand]), 0, 0.01f);
     }
 
+    [Fact]
+    public void Posed_arm_blends_with_the_move_and_takes_the_spear_along()
+    {
+        var original = CreateBend();
+        var pose = Turn(0.5f, "R_Shoulder", Vector3.UnitX, 0.8f) with { Blend = 0.2f };
+        var changed = _shaper.Shape(Model, "attack00", original, new() { Poses = [pose] });
+
+        Assert.Equal(original.Clip.Duration, changed.Clip.Duration);
+        foreach (var time in new[] { 0, 0.25f, 0.75f, 1 })
+            Compare(Pose(original, time), Pose(changed, time), 0.005f);
+        var (before, after) = (Pose(original, 0.5f), Pose(changed, 0.5f));
+        Assert.InRange(Vector3.Distance(before[LeftHand], after[LeftHand]), 0, 0.001f);
+        var shoulder = Array.IndexOf(Names, "R_Shoulder");
+        var expected = before[shoulder] + Vector3.Transform(before[RightHand] - before[shoulder], Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.8f));
+        Assert.InRange(Vector3.Distance(expected, after[RightHand]), 0, 0.005f);
+        foreach (var time in new[] { 0.35f, 0.45f, 0.5f, 0.6f })
+            Assert.InRange(Vector3.Distance(Pose(changed, time)[Spear], Pose(changed, time)[RightHand]), 0, 0.02f);
+    }
+
+    [Fact]
+    public void Lowered_hips_keep_the_feet_on_the_ground()
+    {
+        var original = CreateBend();
+        var lower = new MovePose(0.5f, [new PosedBone("Hip") { Move = new(0, 0, -0.2f) }]);
+        var (before, after) = (Pose(original, 0.5f), Pose(_shaper.Shape(Model, "attack00", original, new() { Poses = [lower] }), 0.5f));
+
+        Assert.Equal(-0.2f, after[1].Z - before[1].Z, 0.001f);
+        foreach (var foot in new[] { "L_Foot", "R_Foot" })
+            Assert.InRange(Vector3.Distance(before[Array.IndexOf(Names, foot)], after[Array.IndexOf(Names, foot)]), 0, 0.005f);
+        var free = Pose(_shaper.Shape(Model, "attack00", original, new() { Poses = [lower], HoldsFeet = false }), 0.5f);
+        Assert.Equal(-0.2f, free[Array.IndexOf(Names, "L_Foot")].Z, 0.005f);
+    }
+
+    [Fact]
+    public void Moved_hand_and_foot_pull_their_limbs()
+    {
+        var original = CreateBend();
+        var move = new Vector3(0.05f, -0.05f, 0.1f);
+        var pose = new MovePose(0, [new("L_Hand") { Move = move }, new("R_Foot") { Move = move }]);
+        var (before, after) = (Pose(original, 0), Pose(_shaper.Shape(Model, "attack00", original, new() { Poses = [pose] }), 0));
+
+        foreach (var bone in new[] { "L_Hand", "R_Foot" }.Select(name => Array.IndexOf(Names, name)))
+        {
+            Assert.InRange(Vector3.Distance(before[bone] + move, after[bone]), 0, 0.005f);
+            // Kości się nie rozciągają.
+            Assert.Equal(Vector3.Distance(Places[bone], Places[Parents[bone]]), Vector3.Distance(after[bone], after[Parents[bone]]), 0.005f);
+        }
+        Assert.InRange(Vector3.Distance(before[RightHand], after[RightHand]), 0, 0.001f);
+    }
+
+    [Fact]
+    public void Hand_turned_by_the_user_stays_turned_and_the_leg_too()
+    {
+        var original = CreateBend();
+        var pose = Turn(0, "L_Thigh", Vector3.UnitX, -0.6f);
+        var (before, after) = (Pose(original, 0), Pose(_shaper.Shape(Model, "attack00", original, new() { Poses = [pose] }), 0));
+
+        var foot = Array.IndexOf(Names, "L_Foot");
+        Assert.True(Vector3.Distance(before[foot], after[foot]) > 0.3f);
+        Assert.InRange(Vector3.Distance(before[^4], after[^4]), 0, 0.001f);
+    }
+
+    [Fact]
+    public void Turned_weapon_stays_in_the_hand()
+    {
+        var original = CreateBend();
+        var changed = _shaper.Shape(Model, "attack00", original, new() { Poses = [Turn(0.5f, "Spear", Vector3.UnitZ, 1)] });
+
+        Assert.InRange(Vector3.Distance(Pose(original, 0.5f)[RightHand], Pose(changed, 0.5f)[RightHand]), 0, 0.001f);
+        Assert.InRange(Vector3.Distance(Pose(changed, 0.5f)[Spear], Pose(changed, 0.5f)[RightHand]), 0, 0.02f);
+        var (before, after) = (_animator.GetPose(Model with { Parts = [] }, original, 0.5f).Bones[Spear], _animator.GetPose(Model with { Parts = [] }, changed, 0.5f).Bones[Spear]);
+        Assert.Equal(MathF.Cos(1), Vector3.Dot(Vector3.TransformNormal(Vector3.UnitY, before), Vector3.TransformNormal(Vector3.UnitY, after)), 0.01f);
+    }
+
+    [Fact]
+    public void Poses_can_be_set_on_bones_of_the_body_and_the_weapon()
+    {
+        var bones = _shaper.FindPoseBones(Model).ToDictionary(bone => Names[bone.Bone], bone => bone.CanMove);
+
+        // Siatka w tym teście to sama włócznia, więc tylko ona coś zmienia w wyglądzie.
+        Assert.Equal([new("Spear", true)], bones);
+    }
+
+    private static MovePose Turn(float time, string bone, Vector3 axis, float angle) => new(time, [new PosedBone(bone) { Turn = Quaternion.CreateFromAxisAngle(axis, angle) }]);
+
     private static ModelAnimation Key(string name) => new(name, "", new("", name, []));
 
     /// <summary>Krok trwa pół sekundy: nogi wychylają się raz w przód i raz w tył, a cały szkielet idzie w stronę -Y.</summary>

@@ -125,7 +125,7 @@ internal sealed class MoveMixer(MoveRig rig, Func<string, (string Name, Animatio
     {
         var (otherName, content) = find(layer.Move);
         var other = new Play(rig, content.Clip, content.MovementSpeed, 0, content.Clip.Duration, FindRate(content, original));
-        var (isOwnLooped, isOtherLooped) = (MoveShaper.IsLooped(name), MoveShaper.IsLooped(otherName));
+        var (isOwnLooped, isOtherLooped) = (PoseTrack.IsLooped(name), PoseTrack.IsLooped(otherName));
         // Postawa i marsz powtarzają się tyle razy, ile trzeba, a pojedynczy ruch gra raz i dopasowuje tempo.
         var length = isOwnLooped && !isOtherLooped ? other.Length : own.Length;
         var ownRepeats = isOwnLooped ? Math.Max(1, (int)MathF.Round(length / own.Length)) : 1;

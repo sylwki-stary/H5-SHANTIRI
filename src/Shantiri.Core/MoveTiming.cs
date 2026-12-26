@@ -65,6 +65,9 @@ public sealed class MoveTiming
     /// <summary>Początek i koniec samego uderzenia w zmienionym klipie. Null, gdy klip nie ma trafienia.</summary>
     public (float From, float To)? StrikeRange => !HasHit ? null : _isReversed ? (Duration - _phases[1].End, Duration - _phases[1].Start) : (_phases[1].Start, _phases[1].End);
 
+    /// <summary>Ta chwila klipu z gry należy do ruchu.</summary>
+    public bool Covers(float source) => source >= 0 && source <= _source;
+
     public float ToSource(float time)
     {
         time = Math.Clamp(_isReversed ? Duration - time : time, 0, Duration);

@@ -216,6 +216,8 @@ public sealed class MoveStudioTests : IDisposable
     {
         public MoveAbilities Check(ModelContent model) => new(true, true, true, true);
 
+        public IReadOnlyList<PoseBone> FindPoseBones(ModelContent model) => [];
+
         /// <summary>Tylko dołącza ruchy, bez przejścia między nimi.</summary>
         public MixedMove Compose(ModelContent model, ModelAnimation animation, AnimationContent original, MoveMix mix, Func<string, (string Name, AnimationContent Content)> find)
         {
