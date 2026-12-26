@@ -24,6 +24,12 @@ internal sealed class RelativeModel
     private const float SameShare = 0.8f;
     private const int SmallestPiece = 4;
 
+    /// <summary>Bryłą rusza jedna kość, gdy inne ruszają najwyżej resztą jej trójkątów.</summary>
+    private const float RigidShare = 0.95f;
+
+    /// <summary>Nowsza wersja programu może podzielić ten sam model odrobinę inaczej.</summary>
+    private const float PlannedShare = 0.98f;
+
     private readonly ExchangeSource _source;
     private readonly ImportedVertex[][] _vertices;
     private readonly BoneMatch _bones;
@@ -76,7 +82,12 @@ internal sealed class RelativeModel
                 slots[triangle] = own.Id;
         }
         if (exact < SameShare * Mesh.Count)
+        {
             CutPlanner.Settle(Mesh, slots);
+            if (IsPlanned(kit, target, mesh))
+                CutByBones(kit, slots, [.. cut.Select(number => plan[number].Id)]);
+            JoinSolids(slots, [.. Enumerable.Range(0, Mesh.Count).Select(FindMainBone)]);
+        }
 
         return [.. slots.Index().Where(triangle => triangle.Item.Length > 0).GroupBy(triangle => triangle.Item, triangle => triangle.Index).Where(group => group.Count() >= SmallestPiece).Select(group =>
         {
@@ -88,6 +99,41 @@ internal sealed class RelativeModel
         }).OrderBy(piece => piece.Slot is null ? int.MaxValue : kit.Slots.ToList().IndexOf(piece.Slot))];
 
         (int, int, int) Round(Vector3 place) => ((int)MathF.Round(place.X / (SamePlace * surface.Size)), (int)MathF.Round(place.Y / (SamePlace * surface.Size)), (int)MathF.Round(place.Z / (SamePlace * surface.Size)));
+    }
+
+    /// <summary>Czy linie zestawu są nadal tam, gdzie zaproponował je program. Przesuniętych pędzlem kości nie znają.</summary>
+    private static bool IsPlanned(ModelKit kit, ExchangeSource target, KitMesh mesh)
+    {
+        var (slots, cut) = CutPlanner.Plan(target, mesh);
+        return cut.Index().Count(triangle => slots[triangle.Item].Id == kit.Slots[kit.Cut[triangle.Index]].Id) >= PlannedShare * mesh.Count;
+    }
+
+    /// <summary>
+    /// Dzieli według kości bryły, przez które przechodzi linia. Płyta na udzie leży tuż pod tuniką, więc najbliższe miejsce ciała dzieliłoby ją
+    /// przypadkowo, inaczej na każdej nodze.
+    /// </summary>
+    private void CutByBones(ModelKit kit, string[] slots, string[] planned)
+    {
+        foreach (var triangle in Mesh.FindIslands((_, _) => true).Where(solid => solid.Any(triangle => slots[triangle] != slots[solid[0]])).SelectMany(solid => solid))
+            if (kit.Slots.Any(slot => slot.Id == planned[triangle]))
+                slots[triangle] = planned[triangle];
+    }
+
+    /// <summary>
+    /// Osobne bryły, którymi rusza ta sama jedna kość, trafiają razem do jednego miejsca, na przykład naramiennik z okuciami i kolcami. Drugi model może
+    /// mieć w tym miejscu zupełnie inną zbroję, więc najbliższe miejsce ciała bywa dla każdej z nich inne.
+    /// </summary>
+    private void JoinSolids(string[] slots, int[] bones)
+    {
+        var solids = Mesh.FindIslands((_, _) => true).Select(island => (Triangles: island, Main: island.CountBy(triangle => bones[triangle]).MaxBy(bone => bone.Value)))
+            .Where(solid => solid.Main.Key >= 0 && solid.Main.Value >= RigidShare * solid.Triangles.Count);
+        foreach (var group in solids.GroupBy(solid => solid.Main.Key, solid => solid.Triangles))
+        {
+            var triangles = group.SelectMany(solid => solid).ToArray();
+            var main = triangles.GroupBy(triangle => slots[triangle]).MaxBy(slot => slot.Sum(Mesh.GetArea))!.Key;
+            foreach (var triangle in triangles)
+                slots[triangle] = main;
+        }
     }
 
     /// <summary>Kości, które w tej jednostce ruszają tylko osobną rzeczą, na przykład bronią.</summary>

@@ -1513,6 +1513,75 @@ public sealed class KitTests : IDisposable
     }
 
     [Fact]
+    public void Model_bound_to_the_bones_in_another_pose_comes_out_the_same()
+    {
+        _game.Exchange.Export(_library, _library.GetFile(Captain)!, File);
+        var expected = TakeBoxes();
+
+        // Tak zapisany jest Fanatyk z Renegatów: kości Zbrojnego, ale siatka połączona z nimi w postawie do walki.
+        var scene = GltfReader.Read(System.IO.File.ReadAllBytes(File));
+        var skin = Assert.Single(scene.Skins);
+        Matrix4x4[] places = [.. skin.InverseBind.Select(ExchangeAxes.Invert)];
+        var posed = new Dictionary<int, Matrix4x4>();
+        Matrix4x4 Pose(int joint)
+        {
+            if (posed.TryGetValue(joint, out var known))
+                return known;
+            var parent = Array.IndexOf(skin.Joints, scene.Nodes[skin.Joints[joint]].Parent);
+            // Kostki zestaw nie ma, więc nie ma też do czego jej wyprostować. Rusza się tylko razem z nogą.
+            var turn = scene.Nodes[skin.Joints[joint]].Name == "L_Ankle" ? Matrix4x4.Identity : Matrix4x4.CreateFromYawPitchRoll(0.3f * (joint + 1), 0.5f, 0.2f * joint);
+            return posed[joint] = turn * (parent < 0 ? places[joint] : places[joint] * skin.InverseBind[parent] * Pose(parent));
+        }
+        // Punkt z kilkoma kośćmi ma wrócić tam, gdzie był, więc średnia liczy się z ruchów w stronę powrotu.
+        Matrix4x4[] back = [.. places.Select((place, joint) => ExchangeAxes.Invert(Pose(joint)) * place)];
+        Matrix4x4 FindMove(GltfInfluence[] skin) => ExchangeAxes.Invert(skin.Aggregate(new Matrix4x4(), (sum, influence) => sum + back[influence.Joint] * influence.Weight));
+        GltfPrimitive Move(GltfPrimitive part) => part with
+        {
+            Positions = [.. part.Positions.Select((position, i) => Vector3.Transform(position, FindMove(part.Skin[i])))],
+            Normals = [.. part.Normals.Select((normal, i) => Vector3.TransformNormal(normal, FindMove(part.Skin[i])))],
+        };
+        System.IO.File.WriteAllBytes(File, GltfWriter.Write(scene with
+        {
+            Animations = [],
+            Meshes = [.. scene.Meshes.Select(mesh => mesh with { Primitives = [.. mesh.Primitives.Select(Move)] })],
+            Skins = [skin with { InverseBind = [.. places.Select((_, joint) => ExchangeAxes.Invert(Pose(joint)))] }],
+        }));
+
+        Assert.True(_workshop.IsFitting(_designer.ReadAsset(File).Facts.Bones));
+        Assert.Equal(expected, TakeBoxes());
+
+        (string, int, (Vector3, Vector3))[] TakeBoxes() => [.. _workshop.TakeFile(_kit, File, "Kapitan", LibraryKind.Model).Select(piece =>
+            (piece.Name, piece.Triangles, Round(GetBox(new SceneConverter(GltfReader.Read(piece.Content), null, new Dictionary<string, string>()).Parts.SelectMany(part => part.Vertices).Select(vertex => vertex.Position)))))];
+    }
+
+    [Fact]
+    public void Solids_moved_by_one_bone_stay_together()
+    {
+        _game.Exchange.Export(_library, _library.GetFile(Captain)!, File);
+        var before = _workshop.TakeFile(_kit, File, "Kapitan", LibraryKind.Model);
+        var scene = GltfReader.Read(System.IO.File.ReadAllBytes(File));
+        var spine = Array.FindIndex(scene.Skins[0].Joints, joint => scene.Nodes[joint].Name == "Spine");
+        // Naramiennik i jego kolec, który sięga aż obok głowy.
+        ImportedPart[] armour = [CreateBox("Naramiennik", 0, new(3, 0, 5), new(2, 2, 2), _ => [new(spine, 1)]), CreateBox("Kolec", 0, new(3, 0, 9), new(0.5f, 0.5f, 1), _ => [new(spine, 1)])];
+        System.IO.File.WriteAllBytes(File, GltfWriter.Write(scene with
+        {
+            Meshes = [.. scene.Meshes.Select(mesh => mesh.Name != "BodyShape" ? mesh : mesh with { Primitives = [armour.Select(part => PartReader.ToPrimitive(part, 0)).Aggregate(Assert.Single(mesh.Primitives), Join)] })],
+        }));
+
+        var after = _workshop.TakeFile(_kit, File, "Kapitan", LibraryKind.Model);
+        Assert.Equal(before.Select(piece => (piece.Name, piece.Triangles + (piece.Slot == FindSlot("Tułów") ? 24 : 0))), after.Select(piece => (piece.Name, piece.Triangles)));
+
+        static GltfPrimitive Join(GltfPrimitive one, GltfPrimitive other) => one with
+        {
+            Positions = [.. one.Positions, .. other.Positions],
+            Normals = [.. one.Normals, .. other.Normals],
+            Texture = [.. one.Texture, .. other.Texture],
+            Skin = [.. one.Skin, .. other.Skin],
+            Indices = [.. one.Indices, .. other.Indices.Select(index => index + one.Positions.Length)],
+        };
+    }
+
+    [Fact]
     public void Part_with_the_bones_of_the_unit_goes_to_its_place()
     {
         Save(CreateBox("Miecz", 0, new(3, 0, 2), new(0.5f, 0.5f, 3), _ => [new(4, 1)]));
