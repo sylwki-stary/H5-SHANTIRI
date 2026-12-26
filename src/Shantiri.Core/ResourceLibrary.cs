@@ -121,15 +121,16 @@ public interface IResourceLibrary
     IResourceLibrary WithFiles(IReadOnlyDictionary<string, byte[]> files);
 
     /// <summary>
-    /// Przygotowuje plik z dysku: obiekt XDB razem z plikami, które wskazuje i które też są na dysku, a dla tekstury i dźwięku także obraz
-    /// albo nagranie. Niczego nie zapisuje.
+    /// Przygotowuje plik z dysku: obiekt XDB razem z plikami, które wskazuje i które też są na dysku, dla tekstury i dźwięku także obraz
+    /// albo nagranie, a dla modelu plik .glb. Niczego nie zapisuje.
     /// </summary>
     /// <param name="path">Plik na dysku.</param>
     /// <param name="type">Typ obiektu, który ma powstać.</param>
     /// <param name="old">Obiekt, który jest teraz w tym miejscu. Od niego nowa tekstura i dźwięk biorą ustawienia.</param>
     /// <param name="decode">Czyta obrazy inne niż DDS i PNG.</param>
+    /// <param name="scale">Wielkość modelu z pliku .glb. Jeden oznacza taką, jak w pliku.</param>
     /// <exception cref="InvalidDataException">Plik tu nie pasuje albo jest uszkodzony.</exception>
-    ImportedFile ImportFile(string path, string type, ResourceFile? old, Func<byte[], TextureImage>? decode = null);
+    ImportedFile ImportFile(string path, string type, ResourceFile? old, Func<byte[], TextureImage>? decode = null, float scale = 1);
 
     /// <summary>Przygotowuje zestaw animacji z jednym ruchem pod podanymi nazwami. Niczego nie zapisuje.</summary>
     ImportedFile CreateAnimationSet(ResourceFile clip, IReadOnlyList<string> names);

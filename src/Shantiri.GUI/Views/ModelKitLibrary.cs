@@ -75,6 +75,7 @@ internal sealed class ModelKitLibrary : LibraryRows
     private readonly Dictionary<(string Id, string Stamp), bool> _fits = [];
     private readonly List<(FitKey Key, IReadOnlyList<LibraryPiece> Pieces, string Problem)> _fitted = [];
     private readonly HashSet<(string Item, string Piece)> _skipped = [];
+    private readonly Dictionary<string, HashSet<string>> _wanted = []; // Części wybrane w komplecie. Pozostałe są pominięte.
     private IModelWorkshop? _workshop;
     private IResourceLibrary? _library;
     private IReadOnlyList<ModelAnimation> _animations = [];
@@ -125,20 +126,23 @@ internal sealed class ModelKitLibrary : LibraryRows
     /// <param name="unit">Nazwa modelu jednostki.</param>
     /// <param name="animation">Animacja, w której stoi jednostka, albo null.</param>
     /// <param name="items">Elementy, które mają być od razu zaznaczone.</param>
-    public void Show(IModelWorkshop workshop, ModelKit kit, string unit, IResourceLibrary library, IReadOnlyList<ModelAnimation> animations, AnimationChoice? animation, IReadOnlyList<LibraryItem> items)
+    public void Show(IModelWorkshop workshop, ModelKit kit, string unit, IResourceLibrary library, IReadOnlyList<ModelAnimation> animations, AnimationChoice? animation, IReadOnlyList<LibrarySetItem> items)
     {
         Close();
         (_workshop, _kit, _unit, _library, _animations, _animation) = (workshop, kit, unit, library, animations, animation);
         _fits.Clear();
         if (items.Count > 0)
         {
-            (Text, Kind, OnlyFavorites) = ("", AnyKind, false);
-            OnlyFitting &= items.All(IsShown);
+            Set = AnySet;
+            ClearFilters();
+            Want(items);
         }
         Shelf.Load();
+        LibraryTile[] tiles = [.. items.Select(item => Shelf.Find(item.Item)).OfType<LibraryTile>()];
+        OnlyFitting &= tiles.All(tile => IsShown(tile.Item));
         Filter();
-        if (items.Count > 0)
-            Select(items.Select(item => Shelf.Find(item.Id)).OfType<LibraryTile>());
+        if (tiles.Length > 0)
+            Select(tiles);
         Fit();
     }
 
@@ -148,6 +152,8 @@ internal sealed class ModelKitLibrary : LibraryRows
         _work?.Cancel();
         _fitted.Clear();
         _skipped.Clear();
+        _wanted.Clear();
+        Set = AnySet;
         Select([]);
         Tiles = [];
         _pictures.Forget(PictureKey);
@@ -155,7 +161,30 @@ internal sealed class ModelKitLibrary : LibraryRows
         Refresh();
     }
 
-    protected override bool IsShown(LibraryItem item) => !OnlyFitting || (item.Facts is not null || item.Units is not null) && item.Suits(_unit, IsFitting(item));
+    // Komplet
+
+    protected override void ShowSet() => Want(Set.Items);
+
+    private void Want(IReadOnlyList<LibrarySetItem> items)
+    {
+        _wanted.Clear();
+        _skipped.Clear();
+        Tiles = []; // Te same części mogą być teraz inaczej zaznaczone.
+        foreach (var item in items)
+            if (item.Pieces is { } pieces)
+                _wanted[item.Item] = [.. pieces];
+    }
+
+    private bool IsWanted(LibraryTile tile, LibraryPiece piece) => !_skipped.Contains((tile.Id, piece.Key)) && (!_wanted.TryGetValue(tile.Id, out var keys) || keys.Contains(piece.Key));
+
+    public override IReadOnlyList<LibrarySetItem> SetItems => [.. Selected.Select(tile =>
+    {
+        var tiles = Tiles.Where(piece => piece.Item == tile).ToArray();
+        return tiles.Length == 0 ? new(tile.Id, _wanted.TryGetValue(tile.Id, out var keys) ? [.. keys] : null)
+            : new LibrarySetItem(tile.Id, tiles.All(piece => piece.IsChosen || !piece.CanChoose) ? null : [.. tiles.Where(piece => piece.IsChosen).Select(piece => piece.Piece.Key)]);
+    }).Where(item => item.Pieces is not { Count: 0 })];
+
+    protected override bool IsShown(LibraryItem item) => HasSet || !OnlyFitting || (item.Facts is not null || item.Units is not null) && item.Suits(_unit, IsFitting(item));
 
     private bool IsFitting(LibraryItem item)
     {
@@ -258,13 +287,17 @@ internal sealed class ModelKitLibrary : LibraryRows
             return;
         var workshop = _workshop!;
         Tiles = [.. fitted.SelectMany(tile => tile.Known.Pieces.Select((piece, number) => new PieceTile(tile.Tile, piece, _kit!.Slots.FirstOrDefault(slot => slot.Id == piece.Slot)?.Name ?? (piece.Key.Length > 0 ? piece.Key : piece.Name),
-            _pictures.Get($"{PictureKey}{tile.Known.Key}:{number}", () => workshop.ShowPiece(piece)), !_skipped.Contains((tile.Tile.Id, piece.Key)), Choose)))];
+            _pictures.Get($"{PictureKey}{tile.Known.Key}:{number}", () => workshop.ShowPiece(piece)), IsWanted(tile.Tile, piece), Choose)))];
     }
 
     private void Choose(PieceTile tile)
     {
         if (tile.IsChosen)
+        {
             _skipped.Remove((tile.Item.Id, tile.Piece.Key));
+            if (_wanted.TryGetValue(tile.Item.Id, out var keys))
+                keys.Add(tile.Piece.Key);
+        }
         else
             _skipped.Add((tile.Item.Id, tile.Piece.Key));
         Fit();
@@ -397,7 +430,7 @@ internal sealed partial class ModelKitModel
     public bool IsLibrary { get; private set; }
 
     /// <param name="items">Elementy, które mają być od razu przymierzone.</param>
-    public void ShowLibrary(IReadOnlyList<LibraryItem>? items = null)
+    public void ShowLibrary(IReadOnlyList<LibrarySetItem>? items = null)
     {
         if (!CanAddFiles || _kit is null || _workshop is not { } workshop || _library is not { } library)
             return;
@@ -428,7 +461,7 @@ internal sealed partial class ModelKitModel
 
     /// <summary>Otwiera zestaw z elementami wybranymi w zakładce Biblioteka.</summary>
     /// <param name="isTried">Najpierw je przymierza. Bez tego od razu dodaje całe.</param>
-    public async void Use(string folder, IReadOnlyList<LibraryItem> items, bool isTried)
+    public async void Use(string folder, IReadOnlyList<LibrarySetItem> items, bool isTried)
     {
         if (_kits.FirstOrDefault(kit => kit.Folder == folder) is not { } kit)
             return;
@@ -447,7 +480,9 @@ internal sealed partial class ModelKitModel
         if (isTried)
             ShowLibrary(items);
         else
-            AddItems([.. items.Select(item => new LibraryTake(item, PartLibrary.FindStamp(_session.PartLibrary.GetPath(item)), null, null, null))]);
+            AddItems([.. from item in items
+                         join known in _session.PartLibrary.Items on item.Item equals known.Id
+                         select new LibraryTake(known, PartLibrary.FindStamp(_session.PartLibrary.GetPath(known)), null, null, item.Pieces)]);
     }
 
     /// <summary>Dopasowuje elementy do jednostki i zapisuje ich kopie w zestawie, na listach do wyboru.</summary>
@@ -489,6 +524,15 @@ internal sealed partial class ModelKitModel
                             continue;
                         }
                         kit = _session.Kits.AddPart(kit, piece, new(item.Id, take.Stamp, piece.Key, take.Limit), out var part);
+                        if (!item.Finish.IsOriginal)
+                        {
+                            // Materiał, który część ma już z gry, nie jest zmianą.
+                            var id = part.Id;
+                            part = part with { Finish = item.Finish.Without(await Task.Run(() => workshop.FindFinish(kit, id))) };
+                            kit = kit.WithPart(part);
+                            if (_workshop != workshop)
+                                return;
+                        }
                         added.Add(part);
                         if (piece.OpenPoints > 0)
                             problems.Add($"{piece.Name}: brzeg części nie domyka się w {ResourceText.Count(piece.OpenPoints, "punkcie", "punktach", "punktach")}.");

@@ -235,6 +235,8 @@
               <TextBox x:Name="LibrarySearch" Text="{Binding Text, UpdateSourceTrigger=PropertyChanged, Delay=200}" Tag="Szukaj po nazwie i etykietach" Margin="0,0,0,8" AutomationProperties.Name="Szukaj w bibliotece" />
               <WrapPanel>
                 <ComboBox ItemsSource="{Binding Kinds}" SelectedItem="{Binding Kind}" Width="150" Margin="0,0,12,8" AutomationProperties.Name="Rodzaj elementu" />
+                <ComboBox x:Name="SetFilter" ItemsSource="{Binding Sets}" SelectedItem="{Binding Set}" Width="170" Margin="0,0,12,8" AutomationProperties.Name="Komplet"
+                          Visibility="{Binding HasSets, Converter={StaticResource ShowWhen}}" ToolTip="Komplet to elementy zapisane razem. Wybrany od razu trafia na jednostkę." />
                 <CheckBox x:Name="OnlyFitting" Content="Tylko pasujące" IsChecked="{Binding OnlyFitting}" VerticalAlignment="Center" Margin="0,0,12,8" ToolTip="Elementy ze szkieletem tej jednostki, przypisane do niej i uniwersalne" />
                 <CheckBox Content="Ulubione" IsChecked="{Binding OnlyFavorites}" VerticalAlignment="Center" Margin="0,0,12,8" />
                 <TextBlock Text="{Binding CountText}" Style="{DynamicResource Secondary}" VerticalAlignment="Center" Margin="0,0,0,8" />
@@ -315,6 +317,12 @@
                 <Button x:Name="AddLibraryButton" Content="{Binding AddText}" Style="{DynamicResource PrimaryButton}" Click="AddFromLibrary" IsEnabled="{Binding CanAdd}" Margin="0,0,8,0" />
                 <Button x:Name="CloseLibraryButton" Content="Wróć" Click="CloseLibrary" />
               </WrapPanel>
+              <DockPanel Margin="0,10,0,0" ToolTip="Zapamiętuje zaznaczone elementy i wybrane części, żeby następnym razem założyć je jednym wyborem">
+                <TextBlock Text="Zapisz jako komplet" VerticalAlignment="Center" Margin="0,0,8,0" />
+                <Button x:Name="SaveSetButton" DockPanel.Dock="Right" Content="Zapisz" Click="SaveSet" IsEnabled="{Binding CanSaveSet}" Margin="8,0,0,0" />
+                <TextBox x:Name="SetNameBox" Text="{Binding SetName, UpdateSourceTrigger=PropertyChanged}" Tag="Nazwa kompletu" KeyDown="SaveSetOnEnter" AutomationProperties.Name="Nazwa kompletu" />
+              </DockPanel>
+              <TextBlock Text="{Binding SetHint}" Style="{StaticResource OptionalText}" Margin="0,4,0,0" />
             </StackPanel>
             <Border Background="{DynamicResource FrameBackground}">
               <Grid>
@@ -525,6 +533,12 @@
               <TextBlock Text="Nazwa części" Style="{DynamicResource Caption}" Margin="0,0,0,2" />
               <TextBox Text="{Binding PartNewName}" AutomationProperties.Name="Nazwa części" />
               <Button Content="Usuń część z zestawu" Click="RemovePart" HorizontalAlignment="Left" Margin="0,8,0,0" />
+            </StackPanel>
+            <StackPanel Visibility="{Binding IsCompose, Converter={StaticResource ShowWhen}}">
+              <Button x:Name="ShareButton" Content="Odłóż do biblioteki" Click="SharePart" IsEnabled="{Binding CanShare}" HorizontalAlignment="Left" Margin="0,8,0,0"
+                      ToolTip="Kopia tej części razem z kolorami, malowaniem, kształtem i położeniem trafi do biblioteki. Założysz ją przy innej jednostce." />
+              <TextBlock Text="{Binding ShareHint}" Style="{StaticResource OptionalText}" Margin="0,4,0,0" />
+              <TextBlock x:Name="PartShareText" Text="{Binding PartShareText}" Style="{StaticResource ResultText}" TextWrapping="Wrap" Margin="0,4,0,0" AutomationProperties.LiveSetting="Polite" />
             </StackPanel>
 
             <StackPanel Visibility="{Binding HasAddition, Converter={StaticResource ShowWhen}}" Margin="0,12,0,0">
@@ -1002,6 +1016,13 @@
                       ToolTip="Zapamiętuje w zestawie obecny wygląd. Wariantów może być dowolnie dużo, a w jednym modzie jednostka ma jeden wygląd." />
               <TextBox x:Name="VariantBox" Text="{Binding VariantName, UpdateSourceTrigger=PropertyChanged}" Tag="Nazwa wariantu" KeyDown="SaveVariantOnEnter" AutomationProperties.Name="Nazwa wariantu" />
             </DockPanel>
+            <TextBlock Text="Założone części jako komplet w bibliotece" Style="{DynamicResource Caption}" Margin="0,8,0,2" />
+            <DockPanel Margin="0,0,0,4">
+              <Button DockPanel.Dock="Right" x:Name="ShareLookButton" Content="Odłóż komplet" Click="ShareLook" IsEnabled="{Binding CanShareLook}" Margin="8,0,0,0"
+                      ToolTip="Wszystkie własne części, które jednostka ma teraz na sobie, trafią do biblioteki razem jako jeden komplet." />
+              <TextBox x:Name="ShareNameBox" Text="{Binding SetName, UpdateSourceTrigger=PropertyChanged}" Tag="Nazwa kompletu" AutomationProperties.Name="Nazwa kompletu do biblioteki" />
+            </DockPanel>
+            <TextBlock Text="{Binding LookShareText}" Style="{StaticResource ResultText}" TextWrapping="Wrap" Margin="0,0,0,8" AutomationProperties.LiveSetting="Polite" />
             <ItemsControl x:Name="VariantItems" ItemsSource="{Binding Variants}" Focusable="False">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>

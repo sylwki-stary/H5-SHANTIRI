@@ -45,7 +45,7 @@ public partial class LibraryView : UserControl, IStateView
 
     private void AddFiles(object sender, RoutedEventArgs e)
     {
-        var dialog = new OpenFileDialog { Title = "Wskaż pliki do biblioteki", Filter = "Modele glTF|*.glb", Multiselect = true };
+        var dialog = new OpenFileDialog { Title = "Wskaż pliki do biblioteki", Filter = "Modele glTF i paczki|*.glb;*.biblioteka", Multiselect = true };
         if (dialog.ShowDialog(Window.GetWindow(this)) == true)
             Add(dialog.FileNames);
     }
@@ -84,7 +84,35 @@ public partial class LibraryView : UserControl, IStateView
         e.Handled = true;
     }
 
-    private void ClearFilters(object sender, RoutedEventArgs e) => Model.ClearFilters();
+    private void ClearFilters(object sender, RoutedEventArgs e) => Model.ShowAll();
+
+    private void SaveSet(object sender, RoutedEventArgs e) => Model.SaveSet();
+
+    private void SaveSetOnEnter(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter)
+            return;
+        Model.SaveSet();
+        e.Handled = true;
+    }
+
+    private void RenameSet(object sender, RoutedEventArgs e) => Model.RenameSet();
+
+    private void RemoveSet(object sender, RoutedEventArgs e)
+    {
+        if (MessageBox.Show(Window.GetWindow(this)!, $"Usunąć komplet „{Model.Set.Name}”? Jego elementy zostaną w bibliotece.", ProductInfo.Name, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes)
+            Model.RemoveSet();
+    }
+
+    private void WritePack(object sender, RoutedEventArgs e)
+    {
+        var dialog = new SaveFileDialog { Title = "Zapisz zaznaczone elementy w paczce", Filter = "Paczka biblioteki|*.biblioteka", FileName = Model.PackName };
+        if (dialog.ShowDialog(Window.GetWindow(this)) == true)
+            Model.WritePack(dialog.FileName);
+    }
+
+    /// <summary>Zapisuje zaznaczone elementy w tym pliku.</summary>
+    public void WritePack(string path) => Model.WritePack(path);
 
     private void FindUnits(object sender, RoutedEventArgs e) => Model.FindUnits();
 
@@ -96,7 +124,7 @@ public partial class LibraryView : UserControl, IStateView
     {
         if (Model is not { CanUse: true, SelectedKit: { } kit })
             return;
-        LibraryItem[] items = [.. Model.Selected.Select(tile => tile.Item)];
+        var items = Model.SetItems;
         ((MainWindow)Window.GetWindow(this)!).Shell.Show<ModelKitView>(ViewIds.ModelKit, view => view.Use(kit.Folder, items, isTried));
     }
 

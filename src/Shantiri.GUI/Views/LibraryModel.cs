@@ -51,9 +51,19 @@ internal sealed class LibraryModel : LibraryRows
         }
     } = AnyFaction;
 
-    public bool CanClear => Text.Length > 0 || Kind != AnyKind || OnlyFavorites || Unit != AnyUnit || FactionFilter != AnyFaction;
+    public bool CanClear => HasSet || Text.Length > 0 || Kind != AnyKind || OnlyFavorites || Unit != AnyUnit || FactionFilter != AnyFaction;
 
-    public void ClearFilters() => (Unit, FactionFilter, OnlyFavorites, Kind, Text) = (AnyUnit, AnyFaction, false, AnyKind, "");
+    public override void ClearFilters()
+    {
+        base.ClearFilters();
+        (Unit, FactionFilter) = (AnyUnit, AnyFaction);
+    }
+
+    public void ShowAll()
+    {
+        Set = AnySet;
+        ClearFilters();
+    }
 
     protected override bool IsShown(LibraryItem item) => Unit switch
     {
@@ -185,6 +195,13 @@ internal sealed class LibraryModel : LibraryRows
             Shelf.Replace(First!, path);
     }
 
+    /// <summary>Nazwa pliku, którą program proponuje dla paczki.</summary>
+    public string PackName => ModelKitStore.Clean(HasSet ? Set.Name : IsSingle ? First!.Name : "Biblioteka", "Biblioteka") + PartLibrary.PackExtension;
+
+    public bool CanPack => HasSelected && !Shelf.IsAdding;
+
+    public void WritePack(string path) => Shelf.WritePack(path, Ids);
+
     public void Remove() => Shelf.Remove(Ids);
 
     public string RemoveQuestion => IsSingle ? $"Usunąć z biblioteki „{First!.Name}”?" : $"Usunąć z biblioteki {ResourceText.Count(Selected.Count, "zaznaczony element", "zaznaczone elementy", "zaznaczonych elementów")}?";
@@ -304,7 +321,7 @@ internal sealed class LibraryModel : LibraryRows
         var added = await Shelf.Add(paths);
         if (added.Count == 0)
             return;
-        ClearFilters();
+        ShowAll();
         Select(added.Select(Shelf.Find).OfType<LibraryTile>());
     }
 }

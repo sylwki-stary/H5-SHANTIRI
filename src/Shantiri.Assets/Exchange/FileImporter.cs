@@ -19,7 +19,8 @@ internal sealed class FileImporter(ResourceLibrary library)
     private readonly Dictionary<string, byte[]> _files = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<string> _notes = [];
 
-    public ImportedFile Import(string path, string type, ResourceFile? old, Func<byte[], TextureImage>? decode)
+    /// <param name="scale">Wielkość modelu z edytora grafiki względem pliku.</param>
+    public ImportedFile Import(string path, string type, ResourceFile? old, Func<byte[], TextureImage>? decode, float scale = 1)
     {
         var name = Path.GetFileName(path);
         var stem = ModelEdits.Clean(name.Split('.')[0]);
@@ -28,9 +29,10 @@ internal sealed class FileImporter(ResourceLibrary library)
         var target = Path.GetExtension(path).ToLowerInvariant() switch
         {
             ".xdb" => ImportObject(path, $"{folder}/{ModelEdits.Clean(name)}", type, content),
+            ".glb" when type == "Model" => ModelBuilder.Build(library, path, folder, stem, scale, decode, _files, _notes),
             ".wav" or ".ogg" when type == "Sound" => ImportSound(folder, stem, content, old),
             _ when type == "Texture" => ImportTexture(folder, stem, content, old, decode),
-            _ => throw new InvalidDataException($"Tu pasuje tylko plik XDB z obiektem typu {type}{(type == "Sound" ? " albo nagranie WAV lub OGG" : "")}.{(type == "Model" ? " Model z edytora grafiki (.glb) wczytuje widok Obiekt w zakładce „Wymiana”." : "")}"),
+            _ => throw new InvalidDataException($"Tu pasuje tylko plik XDB z obiektem typu {type}{(type == "Sound" ? " albo nagranie WAV lub OGG" : type == "Model" ? " albo model z edytora grafiki (.glb)" : "")}."),
         };
         return new(target, _files, _notes);
     }

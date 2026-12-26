@@ -954,7 +954,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
         Change(work.Put(_kit!));
         if (before.FindChanged(_kit!).Any())
             ForgetPlaced(before);
-        Result = "";
+        (Result, _shared) = ("", default);
         ShowRows();
         ShowView();
         Refresh();

@@ -350,6 +350,23 @@ internal sealed class ModelWorkshop : IModelWorkshop
         return [CreatePiece(kit, part, name, slot, 0, [.. reader.Notes.Where(note => note.IsProblem)])];
     }
 
+    public PartCopy Save(ModelKit kit, string part)
+    {
+        CheckShape(kit);
+        var known = kit.FindPart(part) ?? throw new InvalidDataException("Tej części nie ma już w zestawie.");
+        // Krycie i świecenie zostają ustawieniem razem z połyskiem, bo inaczej liczyłyby się drugi raz.
+        var ready = Embed(Place(kit.WithPart(known with { Finish = KitFinish.Original }), part).Part);
+        if (ready.Meshes.Count == 0)
+            throw new InvalidDataException("Ta część nie ma teraz żadnych trójkątów.");
+        var slot = kit.Slots.FirstOrDefault(slot => slot.Id == known.Slot);
+        var original = FindFinish(kit, part);
+        var plain = PartFinisher.Describe(ModelReader.PlainMaterial);
+        // Połysk i odbicia z materiału gry nie mieszczą się w pliku .glb. Krycie i świecenie z gry już w nim są.
+        var finish = known.Finish.Over(new(original.Gloss != plain.Gloss ? original.Gloss : null, original.Gloss != plain.Gloss ? original.Sharpness : null, original.Mirror != plain.Mirror ? original.Mirror : null));
+        // Po nazwie siatki program poznaje potem miejsce, z którego jest część.
+        return new(PartReader.Write(ready, _scene.Value, slot?.Name ?? known.Name), LibraryKind.FromPart(slot, known.Group, known.Name), finish, ready.Meshes.Sum(mesh => mesh.Indices.Length / 3));
+    }
+
     private LibraryPiece CreatePiece(ModelKit kit, ReadyPart part, string name, string? slot, int open, IReadOnlyList<ImportNote> notes)
     {
         // Części modelu łączą się według materiału, więc razem mogą mieć więcej wierzchołków, niż gra przyjmuje w jednej.

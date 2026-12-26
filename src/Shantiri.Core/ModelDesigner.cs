@@ -193,6 +193,12 @@ public interface IModelWorkshop
     /// <param name="limit">Najwięcej trójkątów w całym pliku. Gęstszy program upraszcza przed dopasowaniem, a sam plik zostaje bez zmian. Null oznacza, że bez granicy.</param>
     IReadOnlyList<LibraryPiece> TakeFile(ModelKit kit, string path, string name, string kind, int? limit = null, CancellationToken cancellation = default);
 
+    /// <summary>
+    /// Część ze wszystkimi zmianami: kolorami, malowaniem, kształtem, położeniem i usuniętymi kawałkami, gotowa do użycia przy innej jednostce. Bez
+    /// przypiętych efektów, bo plik .glb ich nie zna. Niczego nie zapisuje.
+    /// </summary>
+    PartCopy Save(ModelKit kit, string part);
+
     /// <summary>Wygląd z częściami, których nie ma jeszcze w zestawie. Z kilku na to samo miejsce widać ostatnią. Niczego nie zapisuje.</summary>
     /// <param name="pieces">Części z <see cref="TakeFile"/> tego warsztatu.</param>
     KitView Try(ModelKit kit, KitLook look, IReadOnlyList<LibraryPiece> pieces);

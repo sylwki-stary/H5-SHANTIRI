@@ -186,7 +186,7 @@ internal sealed class ResourceLibrary : IResourceLibrary
 
     public byte[] ReplaceLink(ResourceFile file, string place, ResourceFile? target, string type) => new FileLinks(OpenText(file), GetFile).Replace(place, target, type);
 
-    public ImportedFile ImportFile(string path, string type, ResourceFile? old, Func<byte[], TextureImage>? decode) => new FileImporter(this).Import(path, type, old, decode);
+    public ImportedFile ImportFile(string path, string type, ResourceFile? old, Func<byte[], TextureImage>? decode, float scale) => new FileImporter(this).Import(path, type, old, decode, scale);
 
     public ImportedFile CreateAnimationSet(ResourceFile clip, IReadOnlyList<string> names) => new FileImporter(this).CreateAnimationSet(clip, names);
 

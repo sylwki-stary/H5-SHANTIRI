@@ -17,6 +17,10 @@ public sealed record KitFinish(float? Gloss = null, float? Sharpness = null, flo
     [JsonIgnore]
     public bool IsOriginal => this == Original;
 
+    /// <summary>Same różnice względem drugiego materiału.</summary>
+    public KitFinish Without(KitFinish other) => new(Gloss == other.Gloss ? null : Gloss, Sharpness == other.Sharpness ? null : Sharpness, Mirror == other.Mirror ? null : Mirror,
+        IsGlowing == other.IsGlowing ? null : IsGlowing, Opacity == other.Opacity ? null : Opacity);
+
     /// <summary>Uzupełnia puste pola wartościami z drugiego materiału.</summary>
     public KitFinish Over(KitFinish other) => new(Gloss ?? other.Gloss, Sharpness ?? other.Sharpness, Mirror ?? other.Mirror, IsGlowing ?? other.IsGlowing, Opacity ?? other.Opacity);
 }

@@ -34,7 +34,7 @@
     <Border Grid.ColumnSpan="3" Background="{DynamicResource PanelBackground}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="12,10,12,2">
       <StackPanel>
         <DockPanel Margin="0,0,0,8">
-          <Button x:Name="AddFilesButton" Content="Dodaj pliki…" Style="{DynamicResource PrimaryButton}" Click="AddFiles" Margin="0,0,8,0" ToolTip="Pliki .glb, czyli eksport glTF 2.0 z Blendera. Możesz je też przeciągnąć na okno." />
+          <Button x:Name="AddFilesButton" Content="Dodaj pliki…" Style="{DynamicResource PrimaryButton}" Click="AddFiles" Margin="0,0,8,0" ToolTip="Pliki .glb, czyli eksport glTF 2.0 z Blendera, albo paczka .biblioteka z innego komputera. Możesz je też przeciągnąć na okno." />
           <Button Content="Dodaj folder…" Click="AddFolder" Margin="0,0,8,0" ToolTip="Wszystkie pliki .glb z folderu i jego podfolderów. Nazwa folderu stanie się etykietą." />
           <Button Content="Otwórz folder" Click="OpenFolder" Margin="0,0,16,0" ToolTip="{Binding Shelf.Folder, StringFormat=Tu leżą pliki biblioteki: {0}}" />
           <TextBox x:Name="Search" Text="{Binding Text, UpdateSourceTrigger=PropertyChanged, Delay=200}" Tag="Szukaj po nazwie i etykietach" Width="320" HorizontalAlignment="Left" AutomationProperties.Name="Szukaj w bibliotece" />
@@ -43,6 +43,8 @@
           <ComboBox x:Name="KindFilter" ItemsSource="{Binding Kinds}" SelectedItem="{Binding Kind}" Width="160" Margin="0,0,8,0" AutomationProperties.Name="Rodzaj elementu" />
           <ComboBox ItemsSource="{Binding UnitNames}" SelectedItem="{Binding Unit}" Width="170" Margin="0,0,8,0" AutomationProperties.Name="Do czego pasuje" />
           <ComboBox ItemsSource="{Binding FactionFilters}" SelectedItem="{Binding FactionFilter}" Width="150" Margin="0,0,12,0" AutomationProperties.Name="Frakcja" />
+          <ComboBox x:Name="SetFilter" ItemsSource="{Binding Sets}" SelectedItem="{Binding Set}" Width="170" Margin="0,0,12,0" AutomationProperties.Name="Komplet"
+                    Visibility="{Binding HasSets, Converter={StaticResource ShowWhen}}" ToolTip="Pokazuje i zaznacza elementy zapisane razem" />
           <CheckBox Content="Ulubione" IsChecked="{Binding OnlyFavorites}" VerticalAlignment="Center" Margin="0,0,16,0" />
           <Button Content="Wyczyść filtry" Click="ClearFilters" IsEnabled="{Binding CanClear}" />
         </WrapPanel>
@@ -139,10 +141,20 @@
                           ToolTip="Otwiera zestaw, dopasowuje zaznaczone elementy do jego jednostki i dodaje je do list części, w całości i z pełną dokładnością" />
                 </WrapPanel>
               </StackPanel>
+              <TextBlock Text="Komplet, czyli elementy używane razem" Style="{DynamicResource Caption}" Margin="0,0,0,2" />
+              <TextBox x:Name="SetNameBox" Text="{Binding SetName, UpdateSourceTrigger=PropertyChanged}" Tag="Nazwa kompletu" KeyDown="SaveSetOnEnter" Margin="0,0,0,6" AutomationProperties.Name="Nazwa kompletu" />
+              <TextBlock Text="{Binding SetHint}" Style="{StaticResource OptionalText}" Margin="0,0,0,6" />
+              <WrapPanel Margin="0,0,0,4">
+                <Button x:Name="SaveSetButton" Content="Zapisz jako komplet" Click="SaveSet" IsEnabled="{Binding CanSaveSet}" Margin="0,0,8,8" ToolTip="Zapamiętuje razem wszystkie zaznaczone elementy" />
+                <Button Content="Zmień nazwę" Click="RenameSet" IsEnabled="{Binding CanRenameSet}" Margin="0,0,8,8" Visibility="{Binding HasSet, Converter={StaticResource ShowWhen}}" />
+                <Button x:Name="RemoveSetButton" Content="Usuń komplet" Click="RemoveSet" Margin="0,0,0,8" Visibility="{Binding HasSet, Converter={StaticResource ShowWhen}}" ToolTip="Elementy zostają w bibliotece" />
+              </WrapPanel>
               <TextBlock Text="Plik w bibliotece" Style="{DynamicResource Caption}" Margin="0,0,0,2" />
               <WrapPanel>
-                <Button x:Name="ReplaceButton" Content="Podmień plik…" Click="ReplaceFile" IsEnabled="{Binding CanReplace}" Margin="0,0,8,0"
+                <Button x:Name="ReplaceButton" Content="Podmień plik…" Click="ReplaceFile" IsEnabled="{Binding CanReplace}" Margin="0,0,8,8"
                         ToolTip="Wskaż nową wersję, na przykład poprawioną w Blenderze. Etykiety zostają, a zestawy z częściami z tego elementu zaproponują aktualizację." />
+                <Button x:Name="PackButton" Content="Zapisz paczkę…" Click="WritePack" IsEnabled="{Binding CanPack}" Margin="0,0,8,8"
+                        ToolTip="Wszystkie zaznaczone elementy razem z etykietami i kompletami w jednym pliku, na przykład jako kopia albo dla kogoś innego" />
                 <Button Content="Usuń z biblioteki" Click="RemoveItems" ToolTip="Usuwa plik z folderu biblioteki. Zestawy mają własne kopie." />
               </WrapPanel>
             </StackPanel>

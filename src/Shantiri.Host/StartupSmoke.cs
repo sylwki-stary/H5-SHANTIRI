@@ -695,9 +695,80 @@ internal static class StartupSmoke
                 && stamp == PartLibrary.FindStamp(session.PartLibrary.GetPath(session.PartLibrary.Items[0]))))
                 errors.WriteLine("Projektant modeli nie zaktualizował części.");
         }
+        await CheckOwnParts(window, session, view, designer, path + PartLibrary.PackExtension, errors);
 
         Button FindButton(string name) => Find<Button>(designer).First(button => button.Name == name);
         int CountParts() => session.Kits.Load(out _).Sum(kit => kit.Parts.Count);
+    }
+
+    /// <summary>Część z zestawu idzie do biblioteki, założone części robią komplet, paczka przenosi to wszystko, a obiekt mapy dostaje model z biblioteki.</summary>
+    private static async Task CheckOwnParts(MainWindow window, CoreSession session, LibraryView view, ModelKitView designer, string pack, StringWriter errors)
+    {
+        var library = session.PartLibrary;
+        var count = library.Items.Count;
+        var tile = Find<ListBoxItem>(Find<ListBox>(designer).First(list => list.Name == "TileItems")).First();
+        tile.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(designer)!, 0, Key.Enter) { RoutedEvent = Keyboard.KeyDownEvent });
+        if (!await WaitFor(() => FindButton(designer, "ShareButton").IsEnabled && FindButton(designer, "ShareLookButton").IsEnabled))
+        {
+            errors.WriteLine("Projektant modeli nie pozwala odłożyć części do biblioteki.");
+            return;
+        }
+        FindButton(designer, "ShareButton").RaiseEvent(new(ButtonBase.ClickEvent));
+        if (!await WaitFor(() => library.Items.Count == count + 1 && FindButton(designer, "ShareLookButton").IsEnabled))
+            errors.WriteLine("Część z zestawu nie trafiła do biblioteki.");
+        Find<TextBox>(designer).First(box => box.Name == "ShareNameBox").Text = "Komplet z próby";
+        FindButton(designer, "ShareLookButton").RaiseEvent(new(ButtonBase.ClickEvent));
+        if (!await WaitFor(() => library.Sets is [{ Name: "Komplet z próby", Items.Count: > 0 }]))
+        {
+            errors.WriteLine("Założone części nie zrobiły kompletu.");
+            return;
+        }
+
+        window.Shell.Navigate(ViewIds.Library);
+        await Task.Delay(100);
+        var list = Find<ListBox>(view).First(list => list.Name == "ItemList");
+        Find<ComboBox>(view).First(box => box.Name == "SetFilter").SelectedIndex = 1;
+        if (!await WaitFor(() => list.SelectedItems.Count == library.Sets[0].Items.Count))
+            errors.WriteLine("Wybrany komplet nie zaznacza swoich elementów.");
+        view.WritePack(pack);
+        if (!await WaitFor(() => File.Exists(pack)))
+        {
+            errors.WriteLine("Biblioteka nie zapisała paczki.");
+            return;
+        }
+        var packed = library.Sets[0].Items.Select(item => item.Item).ToHashSet();
+        foreach (var item in library.Items.Where(item => packed.Contains(item.Id)).ToArray())
+            library.Remove(item);
+        view.Add([pack]);
+        if (!await WaitFor(() => library.Sets is [{ Name: "Komplet z próby" } set] && set.Items.All(item => library.Items.Any(known => known.Id == item.Item))))
+            errors.WriteLine("Biblioteka nie wczytała paczki.");
+
+        window.Shell.Navigate(ViewIds.MapObject);
+        await Task.Delay(300);
+        var objects = Find<MapObjectView>(window).Single();
+        var parts = Find<ListBox>(objects).First(list => list.Name == "Parts");
+        parts.SelectedItem = parts.Items.OfType<object>().First(part => part.ToString()!.StartsWith("Model", StringComparison.Ordinal));
+        var source = Find<RadioButton>(objects).First(button => button.Name == "FromLibrary");
+        if (!await WaitFor(() => source.IsVisible))
+        {
+            errors.WriteLine("Projektant obiektów nie proponuje biblioteki.");
+            return;
+        }
+        source.IsChecked = true;
+        var tiles = Find<ListBox>(objects).First(list => list.Name == "LibraryItems");
+        await WaitFor(() => tiles is { IsVisible: true, Items.Count: > 0 });
+        tiles.SelectedIndex = 0;
+        if (!await WaitFor(() => FindButton(objects, "InsertLibraryButton").IsEnabled))
+        {
+            errors.WriteLine("Projektant obiektów nie pokazał biblioteki.");
+            return;
+        }
+        FindButton(objects, "InsertLibraryButton").RaiseEvent(new(ButtonBase.ClickEvent));
+        if (!await WaitFor(() => Directory.EnumerateFiles(session.GetProjectFolder(session.Projects.CurrentId!)!.Path, "*.(Geometry).xdb", SearchOption.AllDirectories).Any(file => file.Contains("Nowe", StringComparison.Ordinal)) && Find<ModelViewport>(objects).First().HasImage))
+            errors.WriteLine($"Model z biblioteki nie trafił do obiektu. {Find<TextBlock>(objects).First(block => block.Name == "BranchNote").Text}");
+        source.IsChecked = false;
+
+        static Button FindButton(DependencyObject view, string name) => Find<Button>(view).First(button => button.Name == name);
     }
 
     /// <summary>Dokłada w pliku .glb spacje na końcu opisu. Format na to pozwala, a model zostaje taki sam.</summary>

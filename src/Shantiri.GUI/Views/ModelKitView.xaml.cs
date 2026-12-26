@@ -53,7 +53,7 @@ public partial class ModelKitView : UserControl, IResourceView, IStateView
     internal void Use(KitFit fit, ResourceFile model) => Model.Use(fit, model);
 
     /// <summary>Otwiera zestaw i dodaje do niego elementy z biblioteki albo najpierw je przymierza.</summary>
-    internal void Use(string folder, IReadOnlyList<LibraryItem> items, bool isTried) => Model.Use(folder, items, isTried);
+    internal void Use(string folder, IReadOnlyList<LibrarySetItem> items, bool isTried) => Model.Use(folder, items, isTried);
 
     /// <summary>Zaczyna od modelu z zasobów nowy zestaw.</summary>
     internal void Create(ResourceFile model, string name, ModelCopy? copy) => Model.Create(model, name, copy);
@@ -343,6 +343,20 @@ public partial class ModelKitView : UserControl, IResourceView, IStateView
     private void ShowLibrary(object sender, RoutedEventArgs e) => Model.ShowLibrary();
 
     private void CloseLibrary(object sender, RoutedEventArgs e) => Model.CloseLibrary();
+
+    private void SaveSet(object sender, RoutedEventArgs e) => Model.Library.SaveSet();
+
+    private void SaveSetOnEnter(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter)
+            return;
+        Model.Library.SaveSet();
+        e.Handled = true;
+    }
+
+    private void SharePart(object sender, RoutedEventArgs e) => Model.SharePart();
+
+    private void ShareLook(object sender, RoutedEventArgs e) => Model.ShareLook();
 
     private void AddFromLibrary(object sender, RoutedEventArgs e) => Model.AddFromLibrary();
 

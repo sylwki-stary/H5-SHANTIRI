@@ -1798,6 +1798,53 @@ public sealed class KitTests : IDisposable
         Assert.Same(moved, PartDyer.Follow(moved, wanted => wanted is null ? colors : []));
     }
 
+    [Fact]
+    public void Own_part_goes_to_the_library_with_everything_that_was_changed()
+    {
+        var part = AddFromLibrary(CreateDome(rings: 8, sides: 12));
+        var view = _workshop.ShowPart(_kit, null, part.Id);
+        _kit = _workshop.RemovePiece(_kit, part.Id, Enumerable.Range(0, 24).ToHashSet());
+        part = _kit.FindPart(part.Id)! with { Dyes = [new("#808080", "#701f1a")], Place = new(X: 1, Size: 2), Shape = _workshop.FindShape(_kit, part.Id, null) with { Width = 1.4f }, Finish = new(Gloss: 0.5f, Mirror: 0.2f) };
+        _kit = _kit.WithPart(part);
+        var expected = Round(GetBox(_workshop.ShowPart(_kit, null, part.Id).Model.Parts.SelectMany(mesh => mesh.Mesh.Vertices).Select(vertex => vertex.Position)));
+
+        var copy = _workshop.Save(_kit, part.Id);
+        Assert.Equal((LibraryKind.Headwear, view.Triangles - 24, 0.5f, 0.2f), (copy.Kind, copy.Triangles, copy.Finish.Gloss, copy.Finish.Mirror));
+
+        // Ten sam plik w tej samej jednostce leży tam, gdzie leżała część, i ma jej kolor bez żadnych ustawień.
+        System.IO.File.WriteAllBytes(File, copy.Content);
+        var facts = _designer.ReadAsset(File).Facts;
+        Assert.Equal((copy.Triangles, 1), (facts.Triangles, facts.Textures.Count));
+        Assert.Throws<InvalidDataException>(() => _workshop.Save(_kit, "nie ma"));
+        var piece = Assert.Single(TakeFile("Mój hełm", copy.Kind));
+        Assert.Equal((null, copy.Triangles), (piece.Slot, piece.Triangles));
+        _kit = _kit with { Look = new() };
+        AddPieces([piece]);
+        var model = _workshop.ShowPart(_kit, null, _kit.Parts[^1].Id).Model;
+        AssertRed(model.Parts[0].Material.Texture!.Levels[0]);
+        var actual = GetBox(model.Parts.SelectMany(mesh => mesh.Mesh.Vertices).Select(vertex => vertex.Position));
+        Assert.InRange(Vector3.Distance(expected.Max - expected.Min, actual.Max - actual.Min), 0, 0.05f);
+    }
+
+    [Fact]
+    public void Painted_part_of_the_game_becomes_a_part_of_the_library_too()
+    {
+        _kit = _kit.WithPainted(FindSlot("Głowa"), out var head);
+        _kit = _kit.WithPart(head = head with { Dyes = [new(Assert.Single(_workshop.FindColors(_kit, head.Id)).Color, "#701f1a")] });
+
+        var copy = _workshop.Save(_kit, head.Id);
+        Assert.Equal((LibraryKind.Head, _kit.CountTriangles(head.Slot!)), (copy.Kind, copy.Triangles));
+        System.IO.File.WriteAllBytes(File, copy.Content);
+        Assert.Equal(["Root", "Head"], _designer.ReadAsset(File).Facts.Bones.Select(bone => bone.Name).Intersect(["Root", "Head"]));
+        var piece = Assert.Single(TakeFile("Głowa", copy.Kind));
+        Assert.Equal((head.Slot, copy.Triangles), (piece.Slot, piece.Triangles));
+        var before = GetBox(_workshop.ShowPart(_kit, head.Slot, head.Id).Model.Parts.SelectMany(mesh => mesh.Mesh.Vertices).Select(vertex => vertex.Position));
+        AddPieces([piece]);
+        var model = _workshop.ShowPart(_kit, head.Slot, _kit.Parts[^1].Id).Model;
+        Assert.Equal(Round(before), Round(GetBox(model.Parts.SelectMany(mesh => mesh.Mesh.Vertices).Select(vertex => vertex.Position))));
+        AssertRed(model.Parts[0].Material.Texture!.Levels[0]);
+    }
+
     private static float GetHeight(KitView view, int triangle) => Enumerable.Range(triangle * 3, 3).Average(corner => view.Model.Parts[0].Mesh.Vertices[view.Model.Parts[0].Mesh.Indices[corner]].Position.Z);
 
     private KitPart AddFromLibrary(ImportedPart mesh)

@@ -31,6 +31,19 @@ public sealed record LibraryKind(string Id, string Name)
         (Ornament, ["ornament", "ozdob", "medal", "amulet", "badge", "emblem", "feather", "pioro", "pióro", "_gem", "klejnot"]),
     ];
 
+    /// <summary>Rodzaj części z zestawu.</summary>
+    /// <param name="slot">Znacznik i nazwa miejsca, w którym część stoi, albo null, gdy to dodatek.</param>
+    /// <param name="group">Znacznik grupy dodatku.</param>
+    public static string FromPart(KitSlot? slot, string? group, string name) => slot switch
+    {
+        null when Guess(name) is { } guessed and not (Head or Torso or Arms or Legs) => guessed,
+        null => group switch { KitGroup.Head => Headwear, KitGroup.Shoulders => Shoulders, KitGroup.Back => Back, KitGroup.Belt => Belt, _ => Ornament },
+        { Id: Head or Torso or Legs } => slot.Id,
+        { Id: "arm-left" or "arm-right" } => Arms,
+        { Id: "wings" or "tail" } => Back,
+        _ => Guess(slot.Name) ?? Guess(name) ?? Other,
+    };
+
     /// <summary>Rodzaj z tym znacznikiem. Nieznany trafia do innych.</summary>
     public static LibraryKind Find(string? id) => All.FirstOrDefault(kind => kind.Id == id) ?? All[^1];
 
@@ -77,6 +90,9 @@ public sealed record LibraryItem(string Id, string Name)
     public bool IsFavorite { get; init; }
     public DateTime Added { get; init; }
 
+    /// <summary>Materiał, który dostanie część w zestawie. Plik .glb nie zna połysku ani odbić z gry.</summary>
+    public KitFinish Finish { get; init; } = KitFinish.Original;
+
     /// <summary>Wersja pliku, z której są <see cref="Facts"/>. Po zmianie pliku program czyta go od nowa, a etykiety zostają.</summary>
     public string Stamp { get; init; } = "";
 
@@ -122,6 +138,12 @@ public sealed record LibraryAsset(LibraryFacts Facts, ModelContent Model, string
 /// <summary>Jednostki z gry, których szkielet pasuje do pliku.</summary>
 /// <param name="Faction">Frakcja najlepiej pasującej albo pusty tekst.</param>
 public sealed record LibraryUnits(IReadOnlyList<string> Names, string Faction);
+
+/// <summary>Część zestawu przygotowana dla biblioteki.</summary>
+/// <param name="Content">Plik .glb.</param>
+/// <param name="Kind">Znacznik z <see cref="LibraryKind"/>.</param>
+/// <param name="Finish">Materiał, którego plik nie przechowa.</param>
+public sealed record PartCopy(byte[] Content, string Kind, KitFinish Finish, int Triangles);
 
 /// <summary>Część przygotowana z pliku z biblioteki.</summary>
 /// <param name="Slot">Miejsce w zestawie albo null, gdy to dodatek.</param>
