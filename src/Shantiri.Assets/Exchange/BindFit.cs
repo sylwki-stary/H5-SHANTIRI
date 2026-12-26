@@ -13,6 +13,9 @@ internal sealed class BindFit
     private const float MaxMove = 0.01f; // Część wielkości modelu.
     private const float MaxTurn = 0.02f; // Długość różnicy osi, około jednego stopnia.
     private const float Rounding = 1e-3f;
+    private const float ShortBone = 0.03f; // Część najdłuższej kości. W krótszej za dużo ważą zaokrąglenia.
+    private const float SameOffset = 0.1f; // Część długości kości.
+    private const float SameShare = 0.75f;
 
     private readonly Matrix4x4[] _turns;
     private readonly Matrix4x4[] _moves;
@@ -40,6 +43,10 @@ internal sealed class BindFit
         var (wanted, fit) = ways.Select(places => (Places: places, Fit: ExchangeAxes.ToGame)).MaxBy(way => CountClose(way, Rounding));
         if (CountClose((wanted, fit), Rounding) <= known.Length / 2)
             (wanted, fit) = ways.Select(places => (Places: places, Fit: Fit(known, found, places, size))).MaxBy(way => CountClose(way, MaxMove));
+        // Inny układ osi w kościach to nie ruch, o ile dotyczy większości z nich, a same kości stoją na swoich miejscach.
+        var hasOwnAxes = known.Count(bone => ExchangeAxes.GetDifference(RemoveScale(found[bone] * fit), wanted[bone]) > MaxTurn) > known.Length / 2;
+        if (hasOwnAxes && CountClose((wanted, fit), MaxMove) < SameShare * known.Length && IsPosed(skeleton, known, found, exact, out var ratio))
+            (hasOwnAxes, wanted, fit) = (false, exact, ExchangeAxes.Invert(found[known[0]]) * Matrix4x4.CreateScale(ratio) * exact[known[0]]); // Pierwsza jest nadrzędna dla reszty, więc idzie z nią cały model.
         IsRemapped = wanted == edited;
         ToGame = fit;
         Scale = 1 / GetScale(ToGame);
@@ -47,8 +54,6 @@ internal sealed class BindFit
         // Powiększony obiekt szkieletu ma skalę także w kościach. Po zatwierdzeniu skali w edytorze (Ctrl+A) większe są tylko odległości.
         var boneScale = known.Length == 0 ? 1 : known.Select(bone => wanted == edited ? scales[bone] : scales[bone] / GetScale(places[bone])).Order().ElementAt(known.Length / 2);
         var unit = Math.Abs(MathF.Log(boneScale)) < Math.Abs(MathF.Log(boneScale / Scale)) ? Scale : 1;
-        // Inny układ osi w kościach to nie ruch, o ile dotyczy większości z nich.
-        var hasOwnAxes = known.Count(bone => ExchangeAxes.GetDifference(RemoveScale(found[bone] * ToGame), wanted[bone]) > MaxTurn) > known.Length / 2;
         (_turns, _moves) = (new Matrix4x4[inverseBind.Length], new Matrix4x4[inverseBind.Length]);
         var moved = new List<string>();
         foreach (var bone in known)
@@ -71,6 +76,36 @@ internal sealed class BindFit
 
         int CountClose((Matrix4x4[] Places, Matrix4x4 Fit) way, float tolerance) => known.Count(bone => RemoveScale(found[bone] * way.Fit) is var place
             && Vector3.Distance(place.Translation, way.Places[bone].Translation) <= tolerance * size && (tolerance > Rounding || ExchangeAxes.GetDifference(place, way.Places[bone]) <= tolerance));
+    }
+
+    /// <summary>
+    /// Pokrewna jednostka może mieć te same kości, a siatkę połączoną z nimi w innej pozie. Fanatyk z Renegatów stoi w niej z bronią w ręku, a Zbrojny
+    /// ma ręce rozłożone. Miejsce kości względem nadrzędnej nie zależy od pozy, a po zmianie osi w edytorze jest inne.
+    /// </summary>
+    /// <param name="ratio">Ile razy kości w grze są dłuższe.</param>
+    // Sprawdzone na modelach Zbrojnego, Miecznika i Fanatyka z gry.
+    private static bool IsPosed(SkeletonContent skeleton, int[] known, Matrix4x4[] found, Matrix4x4[] wanted, out float ratio)
+    {
+        ratio = 1;
+        var pairs = new List<(Vector3 From, Vector3 To)>();
+        foreach (var bone in known)
+        {
+            var parent = skeleton.Bones[bone].Parent;
+            while (parent >= 0 && Array.BinarySearch(known, parent) < 0)
+                parent = skeleton.Bones[parent].Parent;
+            if (parent >= 0)
+                pairs.Add((GetInside(found, bone, parent), GetInside(wanted, bone, parent)));
+        }
+        if (pairs.Count == 0)
+            return false;
+        var shortest = ShortBone * pairs.Max(pair => pair.To.Length());
+        float[] ratios = [.. pairs.Where(pair => pair.To.Length() > shortest && pair.From.Length() > float.Epsilon).Select(pair => pair.To.Length() / pair.From.Length()).Order()];
+        if (ratios.Length < 3) // Dwie kości mogą się zgadzać przypadkiem.
+            return false;
+        var middle = ratio = ratios[ratios.Length / 2];
+        return pairs.Count(pair => Vector3.Distance(pair.From * middle, pair.To) <= Math.Max(shortest, SameOffset * pair.To.Length())) >= SameShare * pairs.Count;
+
+        static Vector3 GetInside(Matrix4x4[] places, int bone, int parent) => Vector3.Transform(places[bone].Translation, ExchangeAxes.Invert(places[parent]));
     }
 
     /// <summary>Zamienia punkt z pliku na punkt w układzie gry.</summary>
