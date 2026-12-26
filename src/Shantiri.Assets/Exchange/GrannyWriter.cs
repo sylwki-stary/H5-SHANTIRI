@@ -40,9 +40,32 @@ internal static class GrannyWriter
             writer.WriteCurve(at + 0x18, track.Rotation);
             writer.WriteCurve(at + 0x2C, track.Scale);
         }
+        if (original is not null)
+            WriteTimes(file, writer, group, isOld, GrannyReader.ReadClip(original), clip);
         file.Set(group + 0x0C, tracks.Length);
         file.Point(group + 0x10, tracks.Length > 0 ? list : null);
         return file.Write();
+    }
+
+    /// <summary>Znaczniki i liczby zmienne w czasie, na przykład przezroczystość. Klip o innym tempie musi mieć je w innych chwilach.</summary>
+    private static void WriteTimes(GrannyFile file, Writer writer, Pointer group, bool isOld, ClipContent old, ClipContent clip)
+    {
+        var (start, size) = isOld ? (0x04, 0x04 + GrannyReader.CurveSize) : (0x08, 0x08 + GrannyReader.CurveSize);
+        if (clip.Numbers.Count == old.Numbers.Count && file.Follow(group + 0x08) is { } numbers)
+            foreach (var (index, (before, after)) in old.Numbers.Zip(clip.Numbers).Index())
+                if (before.Curve.Degree != after.Curve.Degree || !before.Curve.Knots.AsSpan().SequenceEqual(after.Curve.Knots) || !before.Curve.Points.AsSpan().SequenceEqual(after.Curve.Points))
+                    writer.WriteCurve(numbers + (index * size + start), after.Curve);
+        if (clip.Markers.SequenceEqual(old.Markers) || file.Follow(group + (isOld ? 0x18 : 0x20)) is not { } texts)
+            return;
+        const int markerSize = 8;
+        var markers = file.Add(group.Section, new byte[clip.Markers.Count * markerSize]);
+        foreach (var (index, marker) in clip.Markers.Index())
+        {
+            file.Set(markers + index * markerSize, marker.Time);
+            file.Point(markers + (index * markerSize + 4), writer.AddText(marker.Text));
+        }
+        file.Set(texts + 4, clip.Markers.Count);
+        file.Point(texts + 8, clip.Markers.Count > 0 ? markers : null);
     }
 
     /// <param name="original">Szkielet z gry albo null, gdy ma powstać całkiem nowy plik.</param>

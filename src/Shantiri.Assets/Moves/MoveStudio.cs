@@ -1,0 +1,164 @@
+using System.Collections.Concurrent;
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using Shantiri.Assets.Content;
+using Shantiri.Assets.Exchange;
+using Shantiri.Assets.Files;
+using Shantiri.Assets.Mods;
+using Shantiri.Core;
+
+namespace Shantiri.Assets.Moves;
+
+/// <summary>
+/// Otwiera ruchy jednostki i zapisuje zmienione w modzie. Klip zostaje pod swoją ścieżką z gry, a zmiana zawsze liczy się od oryginału, więc kolejny
+/// zapis nie nakłada się na poprzedni.
+/// </summary>
+/// <param name="shaper">Liczy nowy klip.</param>
+public sealed class MoveStudio(IMoveShaper shaper) : IMoveStudio
+{
+    // Ruchy mają w modzie własny wpis obok modelu tej samej jednostki, więc zapis jednego nie zdejmuje drugiego.
+    private const string Entry = "|ruchy";
+
+    private readonly ConditionalWeakTable<ResourceLibrary, ResourceLibrary> _originals = [];
+    private readonly ConditionalWeakTable<MoveUnit, ConcurrentDictionary<string, AnimationContent>> _clips = [];
+
+    /// <param name="Data">Plik z klipem.</param>
+    private sealed record ChangedClip(ModelAnimation Animation, MoveEdit Edit, ResourceFile Data, AnimationContent Before, AnimationContent After);
+
+    public MoveUnit Open(IResourceLibrary library, ResourceFile file)
+    {
+        var game = (ResourceLibrary)library;
+        var clean = FindOriginal(game);
+        if (game.ReadModel(file, game.ReadObject(file)) is not { Skeleton.Bones.Count: > 0 } model)
+            throw new InvalidDataException("Ten obiekt nie ma modelu ze szkieletem, więc nie ma w nim ruchu do zmiany.");
+        var animations = Find(clean);
+        if (animations.Count == 0)
+            throw new InvalidDataException(game.HasLinks ? "Ten obiekt nie ma animacji." : "Nie znaleziono jeszcze animacji tego obiektu. Trwa odczyt powiązań między plikami.");
+        var known = animations.SelectMany(animation => animation.Name.Split(", ")).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return new(file, model, animations, [.. Find(game).SelectMany(animation => animation.Name.Split(", ")).Where(name => !known.Contains(name)).Distinct()], shaper.Check(model));
+
+        IReadOnlyList<ModelAnimation> Find(ResourceLibrary source) => source.GetFile(file.Path) is not { } known ? []
+            : ObjectDesign.FindClips(source.FindAnimations(known, source.ReadObject(known)).Where(animation => animation is { IsEffect: false, Effect: null, Field: { Link.File: not null } or { Object.Id: not null } }));
+    }
+
+    public AnimationContent Show(IResourceLibrary library, MoveUnit unit, ModelAnimation animation, MoveEdit edit) =>
+        shaper.Shape(unit.Model, animation.Name, ReadOriginal((ResourceLibrary)library, unit, animation), edit);
+
+    public MoveCheck Check(IResourceLibrary library, MoveUnit unit, UnitMoveEdits edits)
+    {
+        var game = (ResourceLibrary)library;
+        var root = unit.File.Path + Entry;
+        var mods = ModelExchange.FindMods(game).Select(mod => mod.Archive).ToArray();
+        var changes = Shape(game, unit, edits);
+        var isSaved = mods.Any(mod => mod.GetModelFiles(root).Count > 0);
+        var blocked = new List<string>();
+        foreach (var same in changes.GroupBy(change => change.Data.Path, StringComparer.OrdinalIgnoreCase).Where(same => same.Select(change => change.Edit).Distinct().Count() > 1))
+            blocked.Add($"{string.Join(" i ", same.Select(change => change.Animation.Name))}: w grze to ten sam klip, więc nie mogą mieć różnych zmian.");
+        foreach (var change in changes.Where(HasOtherSpeed))
+            if (FindText(change) is { } text && IsTaken(text))
+                blocked.Add($"{change.Animation.Name}: ten sam opis animacji zmienił już w modzie projektant modeli. Tempo tego ruchu ustaw tam, a tu zostaw 100%.");
+        if (blocked.Count > 0)
+            return new(FindSharers(game, unit, changes), [], blocked, false, isSaved);
+        var files = CreateFiles(game, changes);
+        return new(FindSharers(game, unit, changes), [.. changes.Where(change => IsTaken(change.Data.Path)).Select(change => change.Animation.Name)], blocked,
+            files.Count > 0 && files.All(file => ModelExchange.IsSame(game, file.Key, file.Value)), isSaved);
+
+        bool IsTaken(string path) => mods.Any(mod => mod.FindOwners(path).Any(owner => owner != root));
+    }
+
+    public IReadOnlyList<string> Save(IResourceLibrary library, MoveUnit unit, UnitMoveEdits edits, string modPath)
+    {
+        var game = (ResourceLibrary)library;
+        var check = Check(game, unit, edits);
+        if (check.Blocked.Count > 0)
+            throw new InvalidDataException(string.Join(' ', check.Blocked));
+        var files = CreateFiles(game, Shape(game, unit, edits));
+        if (files.Count == 0)
+            throw new InvalidDataException("Nie ma zmian do zapisania.");
+        var root = unit.File.Path + Entry;
+        var archive = new ModArchive(modPath);
+        archive.SetModel(root, files, (_, _) => false);
+        // Gotowe klipy muszą dać się odczytać, zanim mod się zmieni.
+        foreach (var (path, content) in files.Where(file => file.Key.StartsWith("bin/", StringComparison.OrdinalIgnoreCase)))
+            if (GrannyReader.ReadClip(content).Tracks.Count == 0)
+                throw new InvalidDataException($"Program sprawdził gotowy klip {path} i nie ma w nim ruchu. Mod się nie zmienił.");
+        archive.Write(game);
+        ModelExchange.CheckSaved(modPath, files);
+        // Starszy zapis w innym modzie trzymałby ruchy, które wróciły do oryginału.
+        foreach (var (path, other) in ModelExchange.FindMods(game).Where(mod => !Path.GetFullPath(mod.Path).Equals(Path.GetFullPath(modPath), StringComparison.OrdinalIgnoreCase)))
+            Remove(game, root, other);
+        return [.. files.Keys.Order(StringComparer.OrdinalIgnoreCase)];
+    }
+
+    public IReadOnlyList<string> Restore(IResourceLibrary library, MoveUnit unit)
+    {
+        var game = (ResourceLibrary)library;
+        return [.. ModelExchange.FindMods(game).ToArray().Where(mod => Remove(game, unit.File.Path + Entry, mod.Archive)).Select(mod => mod.Path)];
+    }
+
+    private static bool Remove(ResourceLibrary game, string root, ModArchive archive)
+    {
+        if (archive.GetModelFiles(root).Count == 0)
+            return false;
+        archive.RemoveModel(root, new HashSet<string>());
+        archive.Write(game);
+        return true;
+    }
+
+    private ResourceLibrary FindOriginal(ResourceLibrary game) => _originals.GetValue(game, ModelExchange.FindOriginal);
+
+    private AnimationContent ReadOriginal(ResourceLibrary game, MoveUnit unit, ModelAnimation animation) =>
+        _clips.GetOrCreateValue(unit).GetOrAdd(animation.Key, _ => new AnimationReader(FindOriginal(game)).Read(animation));
+
+    private List<ChangedClip> Shape(ResourceLibrary game, MoveUnit unit, UnitMoveEdits edits)
+    {
+        var clean = FindOriginal(game);
+        var result = new List<ChangedClip>();
+        foreach (var animation in unit.Animations)
+            if (edits.Find(animation.Key) is { IsOriginal: false } edit)
+            {
+                var data = clean.ReadObject(animation.Field)?.ContentFile ?? throw new InvalidDataException($"Gra nie ma klipu animacji {animation.Name}.");
+                var before = ReadOriginal(game, unit, animation);
+                result.Add(new(animation, edit, data, before, shaper.Shape(unit.Model, animation.Name, before, edit)));
+            }
+        return result;
+    }
+
+    private Dictionary<string, byte[]> CreateFiles(ResourceLibrary game, IReadOnlyList<ChangedClip> changes)
+    {
+        var clean = FindOriginal(game);
+        var files = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        foreach (var change in changes)
+            files[change.Data.Path] = GrannyWriter.WriteClip(clean.Read(change.Data, bytes => bytes), change.After.Clip, "");
+        foreach (var file in changes.Where(HasOtherSpeed).GroupBy(change => FindText(change), StringComparer.OrdinalIgnoreCase))
+        {
+            var edits = new ModelEdits(clean, clean.GetFile(file.Key!)!);
+            // Gra przesuwa jednostkę według tego pola. Bez zmiany stopy ślizgałyby się po ziemi. H5-Render: docs/pseudocode/animation.md, VA 00892080
+            foreach (var change in file)
+                edits.Find(change.Animation.Field).SetValue("MovementSpeed", change.After.MovementSpeed.ToString("G6", CultureInfo.InvariantCulture));
+            foreach (var (path, content) in edits.Write())
+                files[path] = content;
+        }
+        return files;
+    }
+
+    private static bool HasOtherSpeed(ChangedClip change) => Math.Abs(change.After.MovementSpeed - change.Before.MovementSpeed) > 1e-4f;
+
+    /// <summary>Plik z obiektem BasicSkelAnim.</summary>
+    private static string? FindText(ChangedClip change) => change.Animation.Field.Link?.File?.Path ?? change.Animation.Set?.Path;
+
+    /// <summary>Inne postacie i inne animacje tej samej, które grają te same klipy.</summary>
+    private static IReadOnlyList<string> FindSharers(ResourceLibrary game, MoveUnit unit, IReadOnlyList<ChangedClip> changes)
+    {
+        var (done, result) = (new HashSet<string>(StringComparer.OrdinalIgnoreCase), new SortedSet<string>(StringComparer.CurrentCultureIgnoreCase));
+        var waiting = new Queue<ResourceFile>(changes.Select(change => game.GetFile(change.Data.Path)).OfType<ResourceFile>());
+        while (waiting.TryDequeue(out var file))
+            if (done.Add(file.Path))
+                foreach (var user in game.GetUsers(file))
+                    if (user.ObjectType is "BasicSkelAnim" or "AnimSet")
+                        waiting.Enqueue(user);
+                    else if (!user.Path.Equals(unit.File.Path, StringComparison.OrdinalIgnoreCase) && !ObjectCopier.IsCopy(user.Path))
+                        result.Add(user.ShortName);
+        return [.. result];
+    }
+}
