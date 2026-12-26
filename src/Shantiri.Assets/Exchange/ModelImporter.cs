@@ -453,26 +453,7 @@ internal sealed class ModelImporter
             return null;
         var name = ModelEdits.Clean(animation.Name);
         var id = _edits.AddBinary("Animations", name, GrannyWriter.WriteClip(null, content, _skeleton!.Bones[0].Name));
-        // Pola i ich kolejność jak w animacjach z gry.
-        var path = _edits.AddFile($"{name}.xdb", Encoding.UTF8.GetBytes($"""
-            <?xml version="1.0" encoding="UTF-8"?>
-            <BasicSkelAnim>
-            	<SrcName href=""/>
-            	<uid>{id}</uid>
-            	<ExpSrcClip href=""/>
-            	<ExpRootTransform>{Mods.XdbText.Encode(_skeleton.Bones[0].Name)}</ExpRootTransform>
-            	<ExpFrameFirst>0</ExpFrameFirst>
-            	<ExpFrameLast>0</ExpFrameLast>
-            	<ExpSettingsFile href=""/>
-            	<MovementSpeed>0</MovementSpeed>
-            	<SpeedFactor>1</SpeedFactor>
-            	<Sound/>
-            	<Effect/>
-            	<SpeedLineFallTime>250</SpeedLineFallTime>
-            	<SpeedLineMaterial/>
-            </BasicSkelAnim>
-
-            """.ReplaceLineEndings("\r\n")));
+        var path = _edits.AddFile($"{name}.xdb", ModelEdits.CreateClipText(id, _skeleton.Bones[0].Name));
         _changes.Add(new(ModelChangeKind.Animation, animation.Name, ModelChangeState.New, $"{content.Duration:0.##} s"));
         _notes.Add(new($"Gra odtwarza animacje po nazwach, które zna. „{animation.Name}” zobaczysz w niej tylko wtedy, gdy to jedna z nich, na przykład idle00 albo stir00.", false));
         return (name, $"<Item><Kind>{name}</Kind>{ObjectText.CreateLink("Anim", path, "BasicSkelAnim")}</Item>");

@@ -113,7 +113,17 @@
               <TextBlock Text="{Binding UnitText}" Style="{StaticResource OptionalText}" Margin="0,8,0,0" />
               <TextBlock Text="Ruchy" Style="{DynamicResource Strong}" Margin="0,16,0,6" />
             </StackPanel>
-            <TextBlock DockPanel.Dock="Bottom" Text="{Binding AddedText}" Style="{StaticResource OptionalText}" Margin="0,8,0,0" />
+            <StackPanel DockPanel.Dock="Bottom" IsEnabled="{Binding IsReady}" Margin="0,8,0,0">
+              <CheckBox x:Name="AddMoveBox" Content="Dodaj nowy ruch" IsChecked="{Binding IsAdding}" ToolTip="Ruch, którego jednostka nie ma w grze. Zaczyna od nieruchomej postawy albo od innego ruchu." />
+              <StackPanel x:Name="AddMovePanel" Visibility="{Binding IsAdding, Converter={StaticResource ShowWhen}}" Margin="0,8,0,0">
+                <ComboBox x:Name="MoveNameBox" ItemsSource="{Binding NameChoices}" SelectedItem="{Binding NewName}" DisplayMemberPath="Title" AutomationProperties.Name="Nazwa nowego ruchu" />
+                <TextBox x:Name="OwnNameBox" Text="{Binding OwnName, UpdateSourceTrigger=PropertyChanged}" KeyDown="AddMoveOnEnter" Visibility="{Binding HasOwnName, Converter={StaticResource ShowWhen}}" Tag="Nazwa" Margin="0,8,0,0" AutomationProperties.Name="Własna nazwa ruchu" />
+                <TextBlock Text="{Binding NewNameText}" Style="{StaticResource OptionalText}" Margin="0,8,0,0" />
+                <TextBlock Text="{Binding NewNameHint}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="0,8,0,0" />
+                <Button x:Name="AddMoveButton" Content="Dodaj ruch" Click="AddMove" IsEnabled="{Binding CanAddMove}" HorizontalAlignment="Left" Margin="0,8,0,0" />
+              </StackPanel>
+              <TextBlock Text="{Binding AddedText}" Style="{StaticResource OptionalText}" Margin="0,8,0,0" />
+            </StackPanel>
             <ListBox x:Name="MoveItems" ItemsSource="{Binding Moves}" SelectedItem="{Binding SelectedMove}" SelectionChanged="ShowSelected" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                      AutomationProperties.Name="Ruchy jednostki">
               <ListBox.ItemTemplate>
@@ -181,7 +191,7 @@
                                      Options="{Binding Preview, Mode=OneWay}" SharpTextures="{Binding SharpTextures, Mode=OneWay}" Renderer="{Binding Renderer}" Background="{DynamicResource FrameBackground}"
                                      Visibility="{Binding IsComparing, Converter={StaticResource ShowWhen}}" AutomationProperties.Name="Ruch z gry" FocusVisualStyle="{DynamicResource FocusFrameInside}" />
                 <Border Width="1" Background="{DynamicResource Line}" HorizontalAlignment="Right" Visibility="{Binding IsComparing, Converter={StaticResource ShowWhen}}" />
-                <TextBlock Text="Ruch z gry" Style="{DynamicResource Secondary}" VerticalAlignment="Bottom" Margin="12" IsHitTestVisible="False" Visibility="{Binding IsComparing, Converter={StaticResource ShowWhen}}" />
+                <TextBlock Text="{Binding OriginalText}" Style="{DynamicResource Secondary}" VerticalAlignment="Bottom" Margin="12" IsHitTestVisible="False" Visibility="{Binding IsComparing, Converter={StaticResource ShowWhen}}" />
                 <TextBlock Grid.Column="1" Text="Po zmianach" Style="{DynamicResource Secondary}" VerticalAlignment="Bottom" Margin="12" IsHitTestVisible="False" Visibility="{Binding IsComparing, Converter={StaticResource ShowWhen}}" />
                 <StackPanel Grid.Column="1" Margin="12,12,12,34" IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Bottom">
                   <TextBlock Text="{Binding Problem}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" />
@@ -221,7 +231,8 @@
             <StackPanel DockPanel.Dock="Top" IsEnabled="{Binding HasMove}">
               <WrapPanel Margin="0,0,0,4">
                 <Button x:Name="UndoButton" Content="Cofnij" Click="Undo" IsEnabled="{Binding CanUndo}" Margin="0,0,8,8" />
-                <Button x:Name="ResetButton" Content="Wyczyść zmiany ruchu" Click="ResetMove" IsEnabled="{Binding CanReset}" Margin="0,0,0,8" />
+                <Button x:Name="ResetButton" Content="Wyczyść zmiany ruchu" Click="ResetMove" IsEnabled="{Binding CanReset}" Margin="0,0,8,8" />
+                <Button x:Name="RemoveMoveButton" Content="Usuń ruch" Click="RemoveMove" Visibility="{Binding IsNewMove, Converter={StaticResource ShowWhen}}" Margin="0,0,0,8" ToolTip="Usuwa nowy ruch z projektu. „Cofnij” go przywraca." />
               </WrapPanel>
               <TextBlock x:Name="LengthBlock" Text="{Binding LengthText}" Style="{StaticResource OptionalText}" Margin="0,0,0,8" />
             </StackPanel>
@@ -229,7 +240,9 @@
               <StackPanel IsEnabled="{Binding HasMove}" Margin="0,0,8,0">
                 <TextBlock Text="Zacznij od ruchu" Style="{DynamicResource Caption}" Margin="0,0,0,2" />
                 <ComboBox x:Name="BaseBox" PreviewMouseWheel="ScrollPage" ItemsSource="{Binding BaseChoices}" SelectedItem="{Binding Base}" DisplayMemberPath="Name" Margin="0,0,0,8" AutomationProperties.Name="Ruch, od którego zaczyna się ten"
-                          ToolTip="Ten ruch można zastąpić innym, także od innej jednostki. Program dopasuje go do kości i broni tej jednostki, a potem możesz go dalej zmieniać." />
+                          ToolTip="Ten ruch można zastąpić innym, także od innej jednostki, albo zacząć od nieruchomej postawy i ustawić własne pozy. Program dopasuje go do kości i broni tej jednostki, a potem możesz go dalej zmieniać." />
+                <ItemsControl x:Name="LengthSliders" ItemsSource="{Binding LengthRows}" ItemTemplate="{StaticResource MoveSlider}" Focusable="False" />
+                <CheckBox x:Name="HitBox" Content="Ma chwilę trafienia" IsChecked="{Binding HasHit}" Visibility="{Binding HasStance, Converter={StaticResource ShowWhen}}" Margin="0,2,0,12" ToolTip="Na osi czasu pojawi się znacznik, który można przeciągnąć. Bez niego gra zadaje obrażenia w połowie ruchu." />
                 <ItemsControl x:Name="DonorItems" ItemsSource="{Binding Donors}" Focusable="False">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate>

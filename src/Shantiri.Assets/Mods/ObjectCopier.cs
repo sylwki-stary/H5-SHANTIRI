@@ -1,5 +1,6 @@
 using Shantiri.Assets.Content;
 using Shantiri.Assets.Database;
+using Shantiri.Assets.Exchange;
 using Shantiri.Assets.Files;
 using Shantiri.Core;
 
@@ -19,6 +20,7 @@ internal sealed class ObjectCopier
 
     private readonly ResourceLibrary _library;
     private readonly IReadOnlyDictionary<string, ClipChange> _changes;
+    private readonly (string Set, IReadOnlyList<(string Name, string Item)> Items)? _added;
     private readonly IReadOnlySet<string> _old = new HashSet<string>();
     private readonly HashSet<string> _done = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<ResourceSource> _sources = [];
@@ -36,7 +38,9 @@ internal sealed class ObjectCopier
 
     /// <param name="changes">Zmiany według klucza animacji.</param>
     /// <param name="old">Pliki z poprzedniego zapisu tego samego obiektu. Nowe mogą zająć ich miejsce.</param>
-    public ObjectCopier(ResourceLibrary library, IReadOnlyDictionary<string, ClipChange> changes, IReadOnlySet<string> old) => (_library, _changes, _old) = (library, changes, old);
+    /// <param name="added">Klucz zestawu animacji i elementy listy, które mają do niego dojść.</param>
+    public ObjectCopier(ResourceLibrary library, IReadOnlyDictionary<string, ClipChange> changes, IReadOnlySet<string> old, (string Set, IReadOnlyList<(string Name, string Item)> Items)? added = null) =>
+        (_library, _changes, _old, _added) = (library, changes, old, added);
 
     /// <summary>Gotowe pliki według ścieżki w grze.</summary>
     public IReadOnlyDictionary<string, byte[]> Files => _files;
@@ -49,7 +53,7 @@ internal sealed class ObjectCopier
     /// <exception cref="InvalidDataException">Do którejś animacji nie prowadzi żadna droga od obiektu.</exception>
     public void Copy(ResourceFile file)
     {
-        if (_changes.Count == 0)
+        if (_changes.Count == 0 && _added is null)
             throw new InvalidDataException("Nie ma zmian do zapisania.");
         CopyRoot(file);
         // Model bez własnych animacji bierze je od postaci, więc zmieniają się te postacie.
@@ -57,6 +61,8 @@ internal sealed class ObjectCopier
             foreach (var owner in new AnimationReader(_library).FindOwners(file).Select(owner => owner.File).Where(owner => owner.ObjectType != "Effect").Distinct())
                 CopyRoot(owner);
         string[] missing = [.. _changes.Where(change => !_done.Contains(change.Key)).Select(change => change.Value.Name)];
+        if (_added is { } added && !_done.Contains(added.Set))
+            missing = [.. missing, "nowy ruch"];
         if (missing.Length > 0)
             throw new InvalidDataException($"Nie znaleziono w plikach obiektu drogi do animacji: {string.Join("; ", missing)}.");
     }
@@ -82,6 +88,11 @@ internal sealed class ObjectCopier
             _done.Add(key);
             change.Edit(text, node);
             return;
+        }
+        if (node.Name == "AnimSet" && _added is { } added && added.Set.Equals(key, StringComparison.OrdinalIgnoreCase))
+        {
+            _done.Add(key);
+            new ObjectText(text, node).AddAnimations(added.Items);
         }
         foreach (var field in node.Children)
             if (field.Name is "ArenaAnimSet" or "AdvMapAnimSet" or "AnimSet" or "SkelAnim" or "Skeleton" or "Model"

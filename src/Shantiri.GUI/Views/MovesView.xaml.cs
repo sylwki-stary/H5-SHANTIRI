@@ -172,6 +172,18 @@ public partial class MovesView : UserControl, IResourceView, IPlaceView
 
     private void RemoveJoined(object sender, RoutedEventArgs e) => Model.RemoveJoined((JoinedRow)((FrameworkElement)sender).DataContext);
 
+    private void AddMove(object sender, RoutedEventArgs e) => Model.AddMove();
+
+    private void AddMoveOnEnter(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter)
+            return;
+        Model.AddMove();
+        e.Handled = true;
+    }
+
+    private void RemoveMove(object sender, RoutedEventArgs e) => Model.RemoveMove();
+
     private void Undo(object sender, RoutedEventArgs e) => Model.Undo();
 
     private void ResetMove(object sender, RoutedEventArgs e) => Model.Reset();

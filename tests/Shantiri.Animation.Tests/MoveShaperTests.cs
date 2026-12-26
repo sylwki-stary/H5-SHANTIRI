@@ -299,6 +299,25 @@ public sealed class MoveShaperTests
     }
 
     [Fact]
+    public void Still_stance_holds_the_first_frame_and_takes_poses()
+    {
+        var stance = CreateBend(end: 0.6f);
+        stance = stance with { Clip = stance.Clip with { Numbers = [new("Opacity", new(1, [0, 1], [0.5f, 1]))] } };
+
+        var still = _shaper.Stand(Model, stance, 3, hasHit: true);
+
+        Assert.Equal((3, 1, 0), (still.Clip.Duration, still.SpeedFactor, still.MovementSpeed));
+        Assert.Equal(new(1.5f, MoveTiming.Hit), Assert.Single(still.Clip.Markers));
+        Assert.All(Assert.Single(still.Clip.Numbers).Curve.Points, value => Assert.Equal(0.5f, value));
+        foreach (var time in new[] { 0, 1.3f, 3 })
+            Compare(Pose(stance, 0), Pose(still, time), 1e-3f);
+        var posed = _shaper.Shape(Model, "victory", still, new() { Poses = [new(1.5f, [new PosedBone("Spine") { Turn = Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.5f) }])] });
+        Assert.InRange(Vector3.Distance(Pose(posed, 1.5f)[LeftHand], Pose(still, 1.5f)[LeftHand]), 0.1f, 0.5f);
+        Compare(Pose(still, 0.5f), Pose(posed, 0.5f), 1e-3f);
+        Assert.Empty(_shaper.Stand(Model, stance, 1, hasHit: false).Clip.Markers);
+    }
+
+    [Fact]
     public void Move_cannot_come_from_a_unit_without_arms()
     {
         var snake = CreateModel(Names[..3], Places[..3], 1);

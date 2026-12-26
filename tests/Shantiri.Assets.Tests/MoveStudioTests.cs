@@ -193,6 +193,72 @@ public sealed class MoveStudioTests : IDisposable
         Assert.Contains("Nobody", Assert.Throws<InvalidDataException>(() => _studio.OpenDonor(library, unit, "Units/Nobody.(Character).xdb")).Message);
     }
 
+    [Theory]
+    [InlineData(KitReach.OnlyHere)]
+    [InlineData(KitReach.Everywhere)]
+    public void New_move_joins_the_set_of_the_unit(KitReach reach)
+    {
+        var (library, unit) = Open();
+        Assert.True(unit.CanAdd);
+        var victory = NewMove.Create("victory");
+        var edits = Create(reach).Set(victory.Key, NewMove.Start with { Mix = NewMove.Start.Mix with { Length = 3, HasHit = true } }).Set(Key(unit, "attack00"), new() { Tempo = 2 });
+        Assert.Equal(["Twin"], _studio.Check(library, unit, edits).Sharers);
+
+        var files = _studio.Save(library, unit, edits, _game.Mod);
+
+        for (var i = 0; i < 2; i++)
+        {
+            (library, unit) = Open();
+            Assert.Empty(unit.Added);
+            Assert.Equal((3, 0), Play(library, "victory"));
+            Assert.Equal((1, 0), Play(library, "attack00"));
+            Assert.Equal((1, 4), Play(library, "move"));
+            var clip = Read(library, "victory").Clip;
+            Assert.Equal(new(1.5f, "action"), Assert.Single(clip.Markers));
+            Assert.Equal("Opacity", Assert.Single(clip.Numbers).Name);
+            var twin = library.GetFile(Twin)!;
+            Assert.Equal(reach == KitReach.Everywhere, library.FindAnimations(twin, library.ReadObject(twin)).Any(animation => animation.Name == "victory"));
+            Assert.True(_studio.Check(library, unit, edits) is { IsInGame: true, IsSaved: true, Blocked.Count: 0 });
+            Assert.Equal(files, _studio.Save(library, unit, edits, _game.Mod));
+        }
+
+        _studio.Save(library, unit, edits.Remove(victory.Key), _game.Mod);
+        Assert.DoesNotContain(_game.Load().Files, file => file.Path.Contains("victory", StringComparison.Ordinal));
+        (library, unit) = Open();
+        _studio.Restore(library, unit);
+        Assert.Equal(["move", "attack00"], Open().Item2.Animations.Select(animation => animation.Name));
+        Assert.DoesNotContain(_game.Load().Files, file => file.Path.StartsWith("Shantiri/", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void New_move_made_from_another_one_takes_its_sound_and_effect()
+    {
+        AddSoundAndEffect();
+        var (library, unit) = Open();
+        var edits = Create(KitReach.OnlyHere).Set(NewMove.Create("attack01").Key, new() { Tempo = 0.5f, Mix = new() { Base = Key(unit, "attack00") } });
+
+        _studio.Save(library, unit, edits, _game.Mod);
+
+        (library, unit) = Open();
+        var saved = Read(library, "attack01");
+        Assert.Equal((4, 1.1f, 1.2f), (saved.Clip.Duration, FindPulse(saved.Sound!), saved.Effect!.Lights.Single().Timing.Offset));
+        Assert.Equal((2, 0), Play(library, "attack00"));
+        Assert.True(_studio.Check(library, unit, edits).IsInGame);
+    }
+
+    /// <summary>Zestaw może znać nazwę bez pliku, a gra bierze pierwszy wpis o danej nazwie.</summary>
+    [Fact]
+    public void New_move_replaces_a_dead_entry_of_the_same_name()
+    {
+        _game.AddText(Set, "<AnimSet><animations><Item><Kind>happy</Kind><Anim href=\"Anims/none.xdb#xpointer(/BasicSkelAnim)\"/></Item><Item><Kind>move</Kind><Anim href=\"Anims/move.xdb#xpointer(/BasicSkelAnim)\"/></Item></animations></AnimSet>");
+        var (library, unit) = Open();
+        _studio.Save(library, unit, Create(KitReach.Everywhere).Set(NewMove.Create("happy").Key, NewMove.Start), _game.Mod);
+
+        (library, _) = Open();
+        Assert.Equal((1.5f, 0), Play(library, "happy"));
+        Assert.Equal(2, library.FindAnimations(library.GetFile(Set)!, library.ReadObject(library.GetFile(Set)!)).Count);
+    }
+
     /// <summary>Dźwięk z jednym stuknięciem po 0,1 s i światło po 0,2 s.</summary>
     private void AddSoundAndEffect(string animation = Attack)
     {
@@ -244,6 +310,14 @@ public sealed class MoveStudioTests : IDisposable
         public MoveAbilities Check(ModelContent model) => new(true, true, true, true);
 
         public AnimationContent Transfer(ModelContent model, AnimationContent stance, ModelContent donor, AnimationContent donorStance, string name, AnimationContent content) => content;
+
+        public AnimationContent Stand(ModelContent model, AnimationContent stance, float length, bool hasHit) => stance with
+        {
+            Clip = stance.Clip with { Duration = length, Markers = hasHit ? [new(length / 2, MoveTiming.Hit)] : [], Numbers = [new("Opacity", new(0, [0], [1]))] },
+            MovementSpeed = 0,
+            Sound = null,
+            Effect = null,
+        };
 
         public IReadOnlyList<PoseBone> FindPoseBones(ModelContent model) => [];
 

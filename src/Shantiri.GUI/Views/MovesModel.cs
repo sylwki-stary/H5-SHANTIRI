@@ -19,8 +19,9 @@ internal sealed class MoveRow(ModelAnimation animation, BorrowedMove? borrowed =
 
     /// <summary>Nazwa na liście, na której są też ruchy innych jednostek.</summary>
     public string Title => Unit is null ? Name : $"{Unit}: {Name}";
+    public bool IsNew => NewMove.IsNew(Animation.Key);
     public bool IsChanged { get; private set; }
-    public string Info => string.Join(", ", ((string[])[.. Name.Split(", ").Select(Describe), IsChanged ? "zmieniony" : ""]).Where(text => text.Length > 0).Distinct());
+    public string Info => string.Join(", ", ((string[])[.. Name.Split(", ").Select(Describe), IsNew ? "nowy" : IsChanged ? "zmieniony" : ""]).Where(text => text.Length > 0).Distinct());
 
     public void Mark(bool isChanged)
     {
@@ -35,7 +36,7 @@ internal sealed class MoveRow(ModelAnimation animation, BorrowedMove? borrowed =
 
     /// <summary>Kiedy gra używa ruchu o tej nazwie.</summary>
     // H5-Render: docs/engine/07-animation.md
-    private static string Describe(string name) => name.TrimEnd("0123456789".ToCharArray()).ToLowerInvariant() switch
+    internal static string Describe(string name) => name.TrimEnd("0123456789".ToCharArray()).ToLowerInvariant() switch
     {
         "attack" => "atak wręcz",
         "rangeattack" => "strzał",
@@ -46,6 +47,9 @@ internal sealed class MoveRow(ModelAnimation animation, BorrowedMove? borrowed =
         "move" => "marsz",
         "happy" => "radość",
         "victory" => "zwycięstwo",
+        "sorrow" => "smutek",
+        "defeat" => "przegrana",
+        "buff" => "dobry czar",
         "cast" => "czar",
         "specability" => "umiejętność",
         "defend" or "defence" => "obrona",
@@ -350,6 +354,7 @@ internal sealed partial class MovesModel : INotifyPropertyChanged
     }
 
     public string LengthText => Timing is not { } timing || Original is not { } original ? ""
+        : IsNewMove ? $"Trwa {timing.Duration:0.00} s."
         : Math.Abs(timing.Duration - original.Clip.Duration) < 0.005 ? $"Trwa {timing.Duration:0.00} s, tyle co w grze." : $"Trwa {timing.Duration:0.00} s, a w grze {original.Clip.Duration:0.00} s.";
 
     /// <summary>Czego ta zmiana nie obejmuje.</summary>
@@ -362,10 +367,11 @@ internal sealed partial class MovesModel : INotifyPropertyChanged
             var edit = Edit;
             return string.Join('\n',
             [
+                .. NewNote is { Length: > 0 } about ? (string[])[about] : [],
                 .. BorrowNote is { Length: > 0 } note ? (string[])[note] : [],
                 .. timing.HasHit ? [] : (string[])["Ten klip nie ma znacznika trafienia, więc zamach, uderzenie i powrót nie mają osobnego tempa."],
                 // H5-Render: docs/pseudocode/sound.md §11, VA 00B1A260
-                .. original.Sound is { IsLooped: true } && !edit.IsOriginal ? (string[])["Dźwięk tego ruchu gra w pętli przez cały czas, więc się nie przesuwa."] : [],
+                .. (IsNewMove ? Whole : original)?.Sound is { IsLooped: true } && !edit.IsOriginal ? (string[])["Dźwięk tego ruchu gra w pętli przez cały czas, więc się nie przesuwa."] : [],
                 .. edit.Mix.Next.Count > 0 && timing.Markers.Count(marker => marker.Marker.Text == MoveTiming.Hit) > 1 ? (string[])["Ruch ma kilka trafień. Gra zadaje obrażenia przy ostatnim."] : [],
                 .. CanJoin ? [] : (string[])["Do marszu nie da się dołączyć innego ruchu, bo gra przesuwa jednostkę z jedną prędkością przez cały klip."],
                 .. edit.IsMirrored ? (string[])["Pozostałe ruchy dalej zaczynają się w zwykłej postawie, więc przejście może być widoczne. Najlepiej odbić też postawę i marsz."] : [],
@@ -374,7 +380,7 @@ internal sealed partial class MovesModel : INotifyPropertyChanged
         }
     }
 
-    public bool CanReset => HasMove && !Edit.IsOriginal;
+    public bool CanReset => HasMove && Edit != FindStart(SelectedKey!);
     public bool CanUndo => IsReady && _histories.TryGetValue(_id!, out var history) && history.Count > 0;
 
     /// <summary>Widać oryginał obok zmienionego ruchu.</summary>
@@ -502,19 +508,14 @@ internal sealed partial class MovesModel : INotifyPropertyChanged
         (_unit, _unitLibrary, EmptyText) = (unit, library, "");
         (_original, _source) = (null, null);
         _isFilling = true;
-        PropertyChanged?.Invoke(this, new(nameof(SelectedMove)));
-        PropertyChanged?.Invoke(this, new(nameof(LayerMove)));
-        Moves = [.. unit.Animations.Select(animation => new MoveRow(animation))];
-        MarkMoves();
         SetDonors(donors);
-        PropertyChanged?.Invoke(this, new(nameof(Moves)));
         PropertyChanged?.Invoke(this, new(nameof(PoseBone)));
         ReadPoseBones();
         PropertyChanged?.Invoke(this, new(nameof(PoseBones)));
         _isFilling = false;
+        ListMoves();
         ShowSources();
-        var first = unit.Animations.FirstOrDefault(animation => animation.Name.StartsWith("attack", StringComparison.OrdinalIgnoreCase)) ?? unit.Animations[0];
-        Player.Show(library, unit.Model, unit.Animations, isSame && shown?.Animation is not null ? shown : new(first), isSame);
+        PlayMoves(isSame ? shown?.Animation?.Key : null, isSame);
         PropertyChanged?.Invoke(this, new(null));
         Check();
 
@@ -540,7 +541,7 @@ internal sealed partial class MovesModel : INotifyPropertyChanged
 
     public void MoveMarker(int index, float time) => Change($"znacznik {index}", edit => edit.MoveMarker(index, time));
 
-    public void Reset() => Change("", _ => new());
+    public void Reset() => Change("", _ => FindStart(SelectedKey!));
 
     public void Undo()
     {
@@ -651,10 +652,19 @@ internal sealed partial class MovesModel : INotifyPropertyChanged
         history.Push(_edits);
     }
 
-    private void Put(UnitMoveEdits edits)
+    /// <param name="wanted">Klucz ruchu, który ma być zaznaczony. Null, gdy zostaje ten sam.</param>
+    private void Put(UnitMoveEdits edits, string? wanted = null)
     {
         (_edits, _check, Result, HasFailed) = (edits, null, "", false);
-        MarkMoves();
+        if (HasAllMoves)
+            MarkMoves();
+        else
+        {
+            var chosen = wanted ?? SelectedKey;
+            ListMoves();
+            ShowSources();
+            PlayMoves(chosen, isSame: true);
+        }
         _checking++; // Sprawdzenie, które jeszcze trwa, dotyczy poprzedniego stanu.
         _settling.Stop();
         _settling.Start();
@@ -674,7 +684,7 @@ internal sealed partial class MovesModel : INotifyPropertyChanged
         Timing = Source is { } source ? new(source.Clip, Edit) : null;
         ShowBases();
         // Liczenie od nowa daje taki sam klip, a nowe suwaki uciekłyby spod myszy.
-        if ((Original, Whole?.Clip.Duration) != _rowsOf)
+        if (FindRowsOf() != _rowsOf)
             CreateRows();
         Joined = [.. Edit.Mix.Next.Index().Select(item => new JoinedRow(item.Index, Sources.FirstOrDefault(row => row.Key == item.Item)?.Title ?? "nieznany ruch"))];
         // Zatrzymany podgląd zostaje przy tej samej pozie, choć po zmianie tempa wypada ona w innej chwili.
@@ -684,26 +694,29 @@ internal sealed partial class MovesModel : INotifyPropertyChanged
         // Nowa lista zabrałaby suwak spod myszy.
         if (!rows.SequenceEqual(Rows))
             Rows = rows;
-        foreach (var row in rows.Concat(TrimRows).Concat(ScoreRows))
+        foreach (var row in rows.Concat(LengthRows).Concat(TrimRows).Concat(ScoreRows))
             row.Refresh();
         _blend?.Refresh();
         _shownPose = ChosenPose;
         PropertyChanged?.Invoke(this, new(null));
     }
 
-    private (AnimationContent? Original, float? Length) _rowsOf; // Ruch z gry i długość całego klipu, dla których powstały suwaki z sekundami.
+    private (AnimationContent? Original, float? Length, bool HasStance, bool HasSound, bool HasEffect) _rowsOf; // Ruch z gry, długość całego klipu i to, co się przesuwa. Dla nich powstały suwaki z sekundami.
+
+    private (AnimationContent?, float?, bool, bool, bool) FindRowsOf()
+    {
+        var own = IsNewMove ? Whole : Original; // Nowy ruch bierze dźwięk i efekt od tego, od którego zaczyna.
+        var hasStance = HasStance;
+        return (Original, hasStance ? null : Whole?.Clip.Duration, hasStance, own?.Sound is { IsLooped: false }, own?.Effect is not null);
+    }
 
     private void CreateRows()
     {
-        _rowsOf = (Original, Whole?.Clip.Duration);
+        _rowsOf = FindRowsOf();
+        LengthRows = _rowsOf.HasStance ? [LengthRow] : [];
         const double shortest = 0.1, most = 5;
-        if (_rowsOf is not { Original: { } original, Length: { } whole })
-        {
-            (TrimRows, ScoreRows) = ([], []);
-            return;
-        }
-        var length = Math.Round(whole, 2);
-        TrimRows =
+        var length = Math.Round(_rowsOf.Length ?? 0, 2);
+        TrimRows = _rowsOf is not { Original: not null, Length: not null } ? [] :
         [
             Create("Początek kawałka", 0, length, (0, Math.Max(0, length - shortest)), () => Edit.Mix.From,
                 value => ChangeMix(mix => mix with { From = (float)Math.Min(value, (mix.To ?? length) - shortest) }, "Początek")),
@@ -712,8 +725,8 @@ internal sealed partial class MovesModel : INotifyPropertyChanged
         ];
         ScoreRows =
         [
-            .. original.Sound is null or { IsLooped: true } ? [] : (PlaceRow[])[Create("Dźwięk później o", -1, 1, (-most, most), () => Edit.SoundShift, value => Change("Dźwięk", edit => edit with { SoundShift = (float)value }))],
-            .. original.Effect is null ? [] : (PlaceRow[])[Create("Efekt później o", -1, 1, (-most, most), () => Edit.EffectShift, value => Change("Efekt", edit => edit with { EffectShift = (float)value }))],
+            .. !_rowsOf.HasSound ? [] : (PlaceRow[])[Create("Dźwięk później o", -1, 1, (-most, most), () => Edit.SoundShift, value => Change("Dźwięk", edit => edit with { SoundShift = (float)value }))],
+            .. !_rowsOf.HasEffect ? [] : (PlaceRow[])[Create("Efekt później o", -1, 1, (-most, most), () => Edit.EffectShift, value => Change("Efekt", edit => edit with { EffectShift = (float)value }))],
         ];
 
         static PlaceRow Create(string name, double minimum, double maximum, (double, double) limit, Func<double> read, Action<double> write) =>

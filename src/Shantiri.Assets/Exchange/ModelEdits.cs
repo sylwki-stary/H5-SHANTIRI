@@ -55,6 +55,29 @@ internal sealed class ModelEdits(ResourceLibrary library, ResourceFile root, str
     /// <summary>Identyfikator, który dla tej samej nazwy jest zawsze taki sam. Dzięki temu kolejny zapis zastępuje poprzedni.</summary>
     public static string CreateId(string name) => new Guid(MD5.HashData(Encoding.UTF8.GetBytes(name.ToUpperInvariant()))).ToString("D").ToUpperInvariant();
 
+    /// <summary>Opis nowej animacji, jeszcze bez dźwięku i efektu.</summary>
+    /// <param name="root">Kość główna szkieletu.</param>
+    // Pola i ich kolejność jak w animacjach z gry.
+    public static byte[] CreateClipText(string id, string root) => Encoding.UTF8.GetBytes($"""
+        <?xml version="1.0" encoding="UTF-8"?>
+        <BasicSkelAnim>
+        	<SrcName href=""/>
+        	<uid>{id}</uid>
+        	<ExpSrcClip href=""/>
+        	<ExpRootTransform>{XdbText.Encode(root)}</ExpRootTransform>
+        	<ExpFrameFirst>0</ExpFrameFirst>
+        	<ExpFrameLast>0</ExpFrameLast>
+        	<ExpSettingsFile href=""/>
+        	<MovementSpeed>0</MovementSpeed>
+        	<SpeedFactor>1</SpeedFactor>
+        	<Sound/>
+        	<Effect/>
+        	<SpeedLineFallTime>250</SpeedLineFallTime>
+        	<SpeedLineMaterial/>
+        </BasicSkelAnim>
+
+        """.ReplaceLineEndings("\r\n"));
+
     // Gra porównuje nazwy w stronie kodowej systemu, więc bezpieczne są tylko zwykłe litery. H5-Render: docs/pseudocode/xdb.md, HrefToDBID, VA 00B9D3A0
     public static string Clean(string name)
     {
@@ -114,6 +137,19 @@ internal readonly record struct ObjectText(XdbText Text, XmlNode Node)
 
     /// <summary>Zastępuje całą listę.</summary>
     public void SetItems(string name, IEnumerable<string> items) => SetValue(name, string.Concat(items));
+
+    /// <summary>Dokłada animacje na końcu listy zestawu. Zastępuje wpis o tej samej nazwie, bo gra bierze pierwszy, jaki znajdzie.</summary>
+    /// <param name="items">Nazwa, którą zna gra, i element listy.</param>
+    // H5-Render: docs/engine/07b-animation-code.md, SAnimSet::Find, VA 00C84B60
+    public void AddAnimations(IReadOnlyList<(string Name, string Item)> items)
+    {
+        const string name = "animations";
+        if (Find(name) is not { } list)
+            SetItems(name, items.Select(item => item.Item));
+        else
+            foreach (var (kind, item) in items)
+                Text.SetChild(list, list.Children.FirstOrDefault(old => old.Children.Any(part => part.Name == "Kind" && part.Text.Trim() == kind)), item);
+    }
 
     /// <summary>Elementy listy w takiej postaci, w jakiej są w pliku.</summary>
     public string[] CopyItems(string name)

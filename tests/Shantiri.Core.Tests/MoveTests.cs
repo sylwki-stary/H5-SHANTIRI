@@ -101,6 +101,30 @@ public sealed class MoveTests : IDisposable
     }
 
     [Fact]
+    public void New_move_stays_until_it_is_removed()
+    {
+        var key = NewMove.Create("victory").Key;
+        Assert.True(NewMove.IsNew(key));
+        Assert.Equal("victory", NewMove.FindName(key));
+        var edits = Create().Set("attack", new() { Power = 2 }).Set(key, new());
+
+        Assert.Equal(["victory"], edits.FindNew());
+        Assert.Empty(edits.FindDonors());
+        Assert.Equal(["attack"], edits.Remove(key).Moves.Keys);
+        Assert.False(NewMove.IsNew("Units/attack.xdb#"));
+        var start = edits.Set(key, NewMove.Start);
+        Assert.Equal(start, System.Text.Json.JsonSerializer.Deserialize<UnitMoveEdits>(System.Text.Json.JsonSerializer.Serialize(start)));
+        Assert.NotEqual(NewMove.Start.Mix, NewMove.Start.Mix with { Length = 2 });
+    }
+
+    [Theory]
+    [InlineData("taunt_2", true)]
+    [InlineData("", false)]
+    [InlineData("pięść", false)]
+    [InlineData("a/b", false)]
+    public void New_move_has_a_name_that_is_safe_in_the_game(string name, bool isValid) => Assert.Equal(isValid, NewMove.IsValidName(name));
+
+    [Fact]
     public void Unit_can_have_many_projects_but_only_one_is_in_the_mod()
     {
         var edits = Create().Set("attack", new() { Power = 1.4f });
