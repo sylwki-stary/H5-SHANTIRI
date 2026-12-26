@@ -136,7 +136,7 @@
                   <Button x:Name="TryButton" Content="Przymierz" Style="{DynamicResource PrimaryButton}" Click="TryInKit" IsEnabled="{Binding CanUse}" Margin="0,0,8,0"
                           ToolTip="Otwiera zestaw i pokazuje zaznaczone elementy na jego jednostce. Wybierzesz tam części i dokładność, a do zestawu trafią dopiero po zatwierdzeniu." />
                   <Button x:Name="UseButton" Content="Dodaj do zestawu" Click="UseInKit" IsEnabled="{Binding CanUse}"
-                          ToolTip="Otwiera zestaw, dopasowuje zaznaczone elementy do jego jednostki i od razu je zakłada, w całości i z pełną dokładnością" />
+                          ToolTip="Otwiera zestaw, dopasowuje zaznaczone elementy do jego jednostki i dodaje je do list części, w całości i z pełną dokładnością" />
                 </WrapPanel>
               </StackPanel>
               <TextBlock Text="Plik w bibliotece" Style="{DynamicResource Caption}" Margin="0,0,0,2" />

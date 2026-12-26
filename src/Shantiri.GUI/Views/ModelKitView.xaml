@@ -20,6 +20,8 @@
           <ToggleButton x:Name="Lock" DockPanel.Dock="Right" Style="{DynamicResource IconToggle}" Tag="{DynamicResource IconUnlocked}" IsChecked="{Binding IsLocked, Mode=OneWay}" Click="ToggleLock" Margin="4,0,-4,0"
                         Visibility="{Binding CanLock, Converter={StaticResource ShowWhen}}" ToolTip="Zablokowane zostaje bez zmian, gdy klikniesz „Losuj”" AutomationProperties.Name="{Binding Name, StringFormat=Blokada losowania: {0}}" />
           <TextBlock DockPanel.Dock="Right" Text="{Binding Count}" Style="{DynamicResource Secondary}" VerticalAlignment="Center" Margin="8,0,0,0" />
+          <TextBlock DockPanel.Dock="Right" Text="nowe" Style="{DynamicResource Caption}" Foreground="{DynamicResource Accent}" VerticalAlignment="Center" Margin="8,0,0,0" ToolTip="Są tu dodane części, których jeszcze nie założono"
+                     Visibility="{Binding HasNew, Converter={StaticResource ShowWhen}}" />
           <StackPanel VerticalAlignment="Center">
             <TextBlock Text="{Binding Name}" Style="{DynamicResource Caption}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
             <TextBlock x:Name="Current" Text="{Binding Current}" TextTrimming="CharacterEllipsis" />
@@ -47,6 +49,16 @@
             <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource Accent}" />
           </DataTrigger>
         </DataTemplate.Triggers>
+      </DataTemplate>
+
+      <!-- Kafelek części zestawu. Dodana i jeszcze niezałożona ma napis. -->
+      <DataTemplate x:Key="PartTile">
+        <Grid>
+          <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource Tile}" />
+          <Border Background="{DynamicResource PanelBackground}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,4,0" Padding="4,0" Visibility="{Binding IsNew, Converter={StaticResource ShowWhen}}">
+            <TextBlock Text="nowa" Style="{DynamicResource Caption}" Foreground="{DynamicResource Accent}" />
+          </Border>
+        </Grid>
       </DataTemplate>
 
       <ItemsPanelTemplate x:Key="SamplePanel">
@@ -210,7 +222,7 @@
         <StackPanel DockPanel.Dock="Top">
           <TextBlock Text="{Binding Title}" Style="{DynamicResource SectionHeading}" />
           <TextBlock Style="{DynamicResource Secondary}" Margin="0,0,0,12" MaxWidth="980" HorizontalAlignment="Left"
-                     Text="Zaznacz element, a program od razu założy go na jednostkę. Cały model z takim samym szkieletem podzieli na głowę, tułów, ręce, nogi i broń, więc możesz wziąć tylko niektóre. Do zestawu trafią dopiero po kliknięciu „Dodaj do zestawu”." />
+                     Text="Zaznacz element, a program od razu założy go na jednostkę. Cały model z takim samym szkieletem podzieli na głowę, tułów, ręce, nogi i broń, więc możesz wziąć tylko niektóre. Do list zestawu trafią dopiero po kliknięciu „Dodaj do zestawu”, a zakładasz je tam sam." />
         </StackPanel>
         <Grid>
           <Grid.ColumnDefinitions>
@@ -394,7 +406,7 @@
                     ToolTip="Pokazuje elementy z biblioteki, które pasują do tej jednostki. Możesz wybrać kilka naraz." />
             <TextBlock Text="{Binding TilesTitle}" Style="{DynamicResource Strong}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
           </DockPanel>
-          <ListBox x:Name="TileItems" ItemsSource="{Binding Tiles}" SelectedItem="{Binding SelectedTile}" ItemTemplate="{StaticResource Tile}" MaxHeight="262" ScrollViewer.CanContentScroll="False"
+          <ListBox x:Name="TileItems" ItemsSource="{Binding Tiles}" SelectedItem="{Binding SelectedTile}" ItemTemplate="{StaticResource PartTile}" MaxHeight="262" ScrollViewer.CanContentScroll="False"
                    ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Części do wyboru" PreviewMouseLeftButtonUp="ToggleClicked" KeyDown="ToggleWithKey">
             <ListBox.ItemsPanel>
               <ItemsPanelTemplate>

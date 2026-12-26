@@ -4,6 +4,7 @@ using System.IO.Compression;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Shantiri.Core;
@@ -458,6 +459,12 @@ internal static class StartupSmoke
         await Task.Delay(100);
         await WaitFor(() => IsEnabled("AddButton"));
         Click("AddButton");
+        await Task.Delay(100);
+        // Nowa część tylko czeka na liście, a zakłada ją kliknięcie albo Enter.
+        if (session.Kits.Load(out _) is not [{ Parts.Count: 1, Look.Additions.Count: 0 }])
+            errors.WriteLine("Projektant modeli sam założył dodaną część.");
+        var newTile = Find<ListBoxItem>(Find<ListBox>(view).First(list => list.Name == "TileItems")).First();
+        newTile.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(view)!, 0, Key.Enter) { RoutedEvent = Keyboard.KeyDownEvent });
         await Task.Delay(100);
         Find<TextBox>(view).First(box => box.Name == "VariantBox").Text = "Próba";
         Click("VariantButton");

@@ -47,6 +47,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
     private KitWork? _placeStart; // Stan sprzed ustawiania części, którego nie ma jeszcze w historii ani na dysku.
     private KitPlace? _dragStart;
     private readonly DispatcherTimer _placing = new() { Interval = TimeSpan.FromSeconds(0.7) }; // Ruch suwaka to jedna zmiana.
+    private readonly HashSet<string> _new = []; // Dodane części, których nikt jeszcze nie założył.
     private int _opening, _checking, _pictureVersion;
     private bool _hadMoves; // Podgląd pokazuje zmieniony ruch, więc po cofnięciu zmiany trzeba go przeczytać jeszcze raz.
     private bool _isShowing, _isOutdated, _isFilling, _isSaving, _isAdding;
@@ -1033,7 +1034,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
             AddWhole(model);
     }
 
-    /// <summary>Dodaje cały model jako dodatek i od razu go zakłada.</summary>
+    /// <summary>Dodaje cały model do listy dodatków.</summary>
     private async void AddWhole(ResourceFile model)
     {
         if (!CanAddFiles || _workshop is not { } workshop || _kit is not { } start)
@@ -1050,7 +1051,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
             if (_session.Kits.FindSame(kit, null, check.Content) is { } same)
                 throw new InvalidDataException($"Ta część już jest w zestawie jako „{same.Name}”.");
             kit = _session.Kits.AddPart(kit, model.ShortName, null, check.Triangles, check.Content, out var part, check.Group);
-            Wear(kit, part, $"{DescribeAdded(part)} Miejsce i wielkość ustawisz w zakładce „Położenie”, a kość w „Ruch”.");
+            Put(kit, part, $"{DescribeAdded(part)} Miejsce i wielkość ustawisz potem w zakładce „Położenie”, a kość w „Ruch”.");
         }
         catch (Exception e) when (IsDiskProblem(e))
         {
@@ -1125,6 +1126,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
             _workshop = null; // Miejsca nowego zestawu nie pasują do poprzedniego, więc okno nie może ich teraz razem pokazać.
             (_isIconing, _units, GameIcon, NewIcon, _drawnIcon) = (false, KitUnits.None, null, null, null);
             _looks.Clear();
+            _new.Clear();
             _cuts.Clear();
             (_bone, _palette) = (null, null);
             (_slot, _tile, _view, Result, ExportPath) = (kit?.Slots.FirstOrDefault()?.Id, null, null, "", null);
@@ -1405,6 +1407,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
             Variants = [];
             return;
         }
+        _new.ExceptWith(kit.Look.Choices.Values.Concat(kit.Look.Additions));
         var additions = kit.Parts.Where(part => part.IsAddition).ToArray();
         var groups = additions.GroupBy(part => KitGroup.Find(part.Group)).OrderBy(group => KitGroup.All.Index().First(known => known.Item == group.Key).Index).ToArray();
         if (_slot is null && groups.All(group => group.Key.Id != _group))
@@ -1420,6 +1423,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
                     $"PartColor{number % _colors.Count + 1}", count, FindPicture(slot.Id, IsCompose ? chosen : null))
                 {
                     IsEmpty = chosen == KitLook.None,
+                    HasNew = IsCompose && kit.Parts.Any(part => part.Slot == slot.Id && _new.Contains(part.Id)),
                     IsLocked = kit.IsLocked(slot.Id, null),
                     CanLock = IsCompose,
                 };
@@ -1428,7 +1432,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
             {
                 var worn = group.Where(part => kit.Look.Additions.Contains(part.Id)).ToArray();
                 return new SlotRow(section, null, group.Key.Id, group.Key.Name, worn.Length == 0 ? "nic nie założono" : string.Join(", ", worn.Select(part => part.Name)), null, IsCut ? "" : $"{group.Count()}",
-                    worn.Length == 0 ? null : FindPicture(null, worn[0].Id)) { IsLocked = kit.IsLocked(null, group.Key.Id), CanLock = IsCompose };
+                    worn.Length == 0 ? null : FindPicture(null, worn[0].Id)) { IsLocked = kit.IsLocked(null, group.Key.Id), CanLock = IsCompose, HasNew = IsCompose && group.Any(part => _new.Contains(part.Id)) };
             }),
             .. groups.Length > 0 ? [] : (SlotRow[])[new(section, null, null, "Dodatki", "zestaw nie ma jeszcze żadnego", null, "", null)],
         ];
@@ -1436,7 +1440,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
             Fill(nameof(SelectedSlot), nameof(Slots), () => Slots = slots);
 
         PartTile[] tiles = _slot is null
-            ? [.. additions.Where(part => KitGroup.Find(part.Group).Id == _group).Select(part => new PartTile(part.Id, part.Name, kit.Look.Additions.Contains(part.Id), FindPicture(null, part.Id)))]
+            ? [.. additions.Where(part => KitGroup.Find(part.Group).Id == _group).Select(part => new PartTile(part.Id, part.Name, kit.Look.Additions.Contains(part.Id), FindPicture(null, part.Id)) { IsNew = _new.Contains(part.Id) })]
             :
             [
                 Create(null, kit.Copy is null ? "Z gry" : "Z moda"),
@@ -1455,7 +1459,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
                     () => workshop.Show(kit, variant.Look)))),
         ];
 
-        PartTile Create(string? id, string name) => new(id, name, kit.Look.Choices.GetValueOrDefault(_slot!) == id, FindPicture(_slot, id));
+        PartTile Create(string? id, string name) => new(id, name, kit.Look.Choices.GetValueOrDefault(_slot!) == id, FindPicture(_slot, id)) { IsNew = id is not null && _new.Contains(id) };
     }
 
     private static string Describe(ModelKit kit, KitLook look)
@@ -1779,14 +1783,27 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
             return;
         }
         ClearImport();
-        Wear(kit, part, DescribeAdded(part));
+        Put(kit, part, DescribeAdded(part));
     }
 
-    /// <summary>Od razu pokazuje nową część na modelu.</summary>
+    /// <summary>Kopia dodatku od razu leży na modelu, bo powstaje po to, żeby ją zaraz ustawić.</summary>
     private void Wear(ModelKit kit, KitPart part, string result)
     {
         _looks.Add(KitWork.Read(kit));
-        Change(kit with { Look = part.IsAddition ? kit.Look.Toggle(part.Id) : kit.Look.Choose(part.Slot!, part.Id) });
+        Change(kit with { Look = kit.Look.Toggle(part.Id) });
+        Show(part, result);
+    }
+
+    /// <summary>Nowa część trafia tylko na swoją listę. Wygląd jednostki zmienia dopiero użytkownik.</summary>
+    private void Put(ModelKit kit, KitPart part, string result)
+    {
+        Change(kit);
+        _new.Add(part.Id);
+        Show(part, result);
+    }
+
+    private void Show(KitPart part, string result)
+    {
         Select(part);
         Page = KitPage.Compose;
         ShowRows();
@@ -1795,7 +1812,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
         Refresh();
     }
 
-    private static string DescribeAdded(KitPart part) => $"Część „{part.Name}” jest w {(part.Origin is null ? "folderze zestawu" : "zestawie")} i od razu na modelu.";
+    private string DescribeAdded(KitPart part) => $"Część „{part.Name}” jest na liście „{(part.IsAddition ? KitGroup.Find(part.Group).Name : _kit?.Slots.FirstOrDefault(slot => slot.Id == part.Slot)?.Name)}”. Kliknij ją, żeby założyć.";
 
     private void Select(KitPart part) => (_slot, _group, _tile) = (part.Slot, part.IsAddition ? KitGroup.Find(part.Group).Id : null, part.IsAddition ? part.Id : null);
 
@@ -1808,8 +1825,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
     public bool CanAddFiles => IsReady && !_isAdding && !_isSaving;
 
     /// <summary>
-    /// Dodaje do zestawu wskazane pliki i wszystkie pliki .glb ze wskazanych folderów. Jedną część od razu widać na modelu. Gdy jest ich więcej,
-    /// wygląd zostaje, bo części mogą się wykluczać. Pojedynczy plik, przy którym jest coś do wyboru albo do poprawienia, otwiera krok „Dodaj część do zestawu”.
+    /// Dodaje do zestawu wskazane pliki i wszystkie pliki .glb ze wskazanych folderów. Części trafiają na listy, a wygląd zostaje. Pojedynczy plik, przy którym jest coś do wyboru albo do poprawienia, otwiera krok „Dodaj część do zestawu”.
     /// </summary>
     public async void AddFiles(IReadOnlyList<string> paths)
     {
@@ -1855,7 +1871,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
                     if (check.OpenPoints > 0)
                         problems.Add($"{file}: brzeg części nie domyka się w {ResourceText.Count(check.OpenPoints, "punkcie", "punktach", "punktach")}.");
                     if (files.Length == 1)
-                        Wear(kit, part, DescribeAdded(part));
+                        Put(kit, part, DescribeAdded(part));
                     else
                         Change(kit);
                 }
@@ -1885,6 +1901,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
     {
         if (added.Count > 0)
         {
+            _new.UnionWith(added.Select(part => part.Id));
             if (added.All(part => part.Slot != _slot || part.IsAddition && KitGroup.Find(part.Group).Id != _group))
                 Select(added[0]);
             Page = KitPage.Compose;
@@ -1897,7 +1914,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
             {
                 0 => ["Nie dodano żadnej części."],
                 1 when problems.Count == 0 => [DescribeAdded(added[0])],
-                _ => places.Prepend($"Nowe części w zestawie: {added.Count}."),
+                _ => places.Prepend($"Nowe części na listach: {added.Count}. Kliknij część, żeby ją założyć."),
             },
             .. problems,
         ];
@@ -1928,7 +1945,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
         Refresh();
     }
 
-    /// <summary>Dodaje do zestawu wybrane części i od razu je zakłada. Cofnięcie zdejmuje wszystkie naraz.</summary>
+    /// <summary>Dodaje wybrane części do list zestawu.</summary>
     public async void AddBorrowed()
     {
         if (!IsBorrow || !Borrow.CanAdd || _workshop is not { } workshop || _kit is not { } start)
@@ -1979,20 +1996,12 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
         }
     }
 
-    /// <summary>Zakłada nowe części na model i opowiada, co się udało.</summary>
+    /// <summary>Pokazuje listę z nowymi częściami i opowiada, co się udało.</summary>
     private void EndAdding(IModelWorkshop workshop, List<KitPart> added, List<string> problems)
     {
         (_isAdding, Result) = (false, "");
-        if (_workshop == workshop && _kit is { } kit)
-        {
-            if (added.Count > 0)
-            {
-                _looks.Add(KitWork.Read(kit));
-                Change(kit with { Look = added.Aggregate(kit.Look, (look, part) => part.IsAddition ? look.Toggle(part.Id) : look.Choose(part.Slot!, part.Id)) });
-                ShowView();
-            }
+        if (_workshop == workshop)
             ShowAdded(added, problems);
-        }
         Refresh();
     }
 

@@ -450,7 +450,7 @@ internal sealed partial class ModelKitModel
             AddItems([.. items.Select(item => new LibraryTake(item, PartLibrary.FindStamp(_session.PartLibrary.GetPath(item)), null, null, null))]);
     }
 
-    /// <summary>Dopasowuje elementy do jednostki, zapisuje ich kopie w zestawie i od razu je zakłada. Cofnięcie zdejmuje wszystkie naraz.</summary>
+    /// <summary>Dopasowuje elementy do jednostki i zapisuje ich kopie w zestawie, na listach do wyboru.</summary>
     private async void AddItems(IReadOnlyList<LibraryTake> takes)
     {
         if (!CanAddFiles || _workshop is not { } workshop || _kit is not { } start)

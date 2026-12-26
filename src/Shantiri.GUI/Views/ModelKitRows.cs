@@ -25,16 +25,22 @@ internal sealed record SlotRow(string Section, string? Id, string? Group, string
     public bool IsLocked { get; init; }
     public bool CanLock { get; init; }
 
+    /// <summary>Na liście jest część dodana niedawno, której nikt jeszcze nie założył.</summary>
+    public bool HasNew { get; init; }
+
     /// <summary>Tekst dla czytników ekranu.</summary>
-    public override string ToString() => $"{Name}: {Current}";
+    public override string ToString() => $"{Name}: {Current}{(HasNew ? ", są nowe części" : "")}";
 }
 
 /// <summary>Część do wyboru.</summary>
 /// <param name="Id">Znacznik własnej części, <see cref="KitLook.None"/>, gdy miejsce ma być puste, albo null dla części z gry.</param>
 internal sealed record PartTile(string? Id, string Name, bool IsChosen, PartPicture? Picture)
 {
+    /// <summary>Dodana niedawno i jeszcze niezałożona.</summary>
+    public bool IsNew { get; init; }
+
     /// <summary>Tekst dla czytników ekranu.</summary>
-    public override string ToString() => IsChosen ? $"{Name}, wybrane" : Name;
+    public override string ToString() => IsChosen ? $"{Name}, wybrane" : IsNew ? $"{Name}, nowa" : Name;
 }
 
 /// <summary>Model, z którego można wziąć części.</summary>
