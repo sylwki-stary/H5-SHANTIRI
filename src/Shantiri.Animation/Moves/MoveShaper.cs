@@ -44,6 +44,15 @@ public sealed class MoveShaper : IMoveShaper
         return new MoveTransfer(own, new ClipPoses(own, stance.Clip, stance.MovementSpeed).Place(0), other, new ClipPoses(other, donorStance.Clip, donorStance.MovementSpeed).Place(0)).Transfer(name, content);
     }
 
+    public AnimationContent Stand(ModelContent model, AnimationContent stance, float length, bool hasHit)
+    {
+        var rig = new MoveRig(model);
+        var pose = new ClipPoses(rig, stance.Clip, stance.MovementSpeed).Place(0);
+        float[] times = [0, length];
+        return new(new("stand", length, LongestStep, [.. rig.Skeleton.Bones.Index().Select(bone => ClipWriter.CreateTrack(bone.Item.Name, times, [pose[bone.Index], pose[bone.Index]]))],
+            [.. stance.Clip.Numbers.Select(track => track with { Curve = ClipWriter.CreateNumbers(track.Curve, stance.Clip, times, [0, 0]) })], hasHit ? [new(length / 2, MoveTiming.Hit)] : []), 1, 0, []);
+    }
+
     private static MixedMove Rebase(ModelAnimation animation, AnimationContent original, AnimationContent other, MoveMix mix, MoveMixer mixer)
     {
         var source = MoveMixer.Replace(original, other);

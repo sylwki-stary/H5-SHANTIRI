@@ -42,6 +42,8 @@ internal static class GrannyWriter
         }
         if (original is not null)
             WriteTimes(file, writer, group, isOld, GrannyReader.ReadClip(original), clip);
+        else
+            AddTimes(file, writer, group, clip);
         file.Set(group + 0x0C, tracks.Length);
         file.Point(group + 0x10, tracks.Length > 0 ? list : null);
         return file.Write();
@@ -55,17 +57,49 @@ internal static class GrannyWriter
             foreach (var (index, (before, after)) in old.Numbers.Zip(clip.Numbers).Index())
                 if (before.Curve.Degree != after.Curve.Degree || !before.Curve.Knots.AsSpan().SequenceEqual(after.Curve.Knots) || !before.Curve.Points.AsSpan().SequenceEqual(after.Curve.Points))
                     writer.WriteCurve(numbers + (index * size + start), after.Curve);
-        if (clip.Markers.SequenceEqual(old.Markers) || file.Follow(group + (isOld ? 0x18 : 0x20)) is not { } texts)
-            return;
-        const int markerSize = 8;
-        var markers = file.Add(group.Section, new byte[clip.Markers.Count * markerSize]);
-        foreach (var (index, marker) in clip.Markers.Index())
+        if (!clip.Markers.SequenceEqual(old.Markers))
+            WriteMarkers(file, writer, group, isOld, clip.Markers);
+    }
+
+    /// <summary>Znaczniki i liczby w całkiem nowym pliku, który zawsze ma nowszy układ pól.</summary>
+    private static void AddTimes(GrannyFile file, Writer writer, Pointer group, ClipContent clip)
+    {
+        const int start = 0x08, size = start + GrannyReader.CurveSize;
+        if (clip.Numbers.Count > 0)
+        {
+            var numbers = file.Add(group.Section, new byte[clip.Numbers.Count * size]);
+            foreach (var (index, track) in clip.Numbers.Index())
+            {
+                file.Point(numbers + index * size, writer.AddText(track.Name));
+                writer.WriteCurve(numbers + (index * size + start), track.Curve);
+            }
+            file.Set(group + 0x04, clip.Numbers.Count);
+            file.Point(group + 0x08, numbers);
+        }
+        if (clip.Markers.Count > 0)
+            WriteMarkers(file, writer, group, false, clip.Markers);
+    }
+
+    // Lista ścieżek z tekstem, a w niej nazwa ścieżki i wpisy {czas, tekst}. H5-Render: docs/pseudocode/granny.md §4 (TextTracks)
+    private static void WriteMarkers(GrannyFile file, Writer writer, Pointer group, bool isOld, IReadOnlyList<ClipMarker> list)
+    {
+        const int markerSize = 8, trackSize = 0x0C;
+        var place = group + (isOld ? 0x14 : 0x1C);
+        if (file.Follow(place + 4) is not { } texts)
+        {
+            texts = file.Add(group.Section, new byte[trackSize]);
+            file.Point(texts, writer.AddText(""));
+            file.Set(place, 1);
+            file.Point(place + 4, texts);
+        }
+        var markers = file.Add(group.Section, new byte[list.Count * markerSize]);
+        foreach (var (index, marker) in list.Index())
         {
             file.Set(markers + index * markerSize, marker.Time);
             file.Point(markers + (index * markerSize + 4), writer.AddText(marker.Text));
         }
-        file.Set(texts + 4, clip.Markers.Count);
-        file.Point(texts + 8, clip.Markers.Count > 0 ? markers : null);
+        file.Set(texts + 4, list.Count);
+        file.Point(texts + 8, list.Count > 0 ? markers : null);
     }
 
     /// <param name="original">Szkielet z gry albo null, gdy ma powstać całkiem nowy plik.</param>

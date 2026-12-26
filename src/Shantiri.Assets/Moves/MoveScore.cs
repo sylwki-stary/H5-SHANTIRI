@@ -20,12 +20,13 @@ internal sealed class MoveScore
 
     private readonly ResourceLibrary _clean;
     private readonly List<(ModelAnimation Animation, AnimationContent Content, float Sound, float Effect)> _parts = [];
-    private readonly bool _isJoined;
+    private readonly bool _isJoined, _isNew;
 
     /// <param name="find">Animacja z gry według klucza.</param>
-    public MoveScore(ResourceLibrary clean, MixedMove source, MoveEdit edit, Func<string, (ModelAnimation Animation, AnimationContent Content)> find)
+    /// <param name="isNew">Ruchu nie ma w grze, więc jego opis nie prowadzi jeszcze do żadnego dźwięku ani efektu.</param>
+    public MoveScore(ResourceLibrary clean, MixedMove source, MoveEdit edit, Func<string, (ModelAnimation Animation, AnimationContent Content)> find, bool isNew = false)
     {
-        _clean = clean;
+        (_clean, _isNew) = (clean, isNew);
         _isJoined = source.Segments.Count > 1;
         var timing = new MoveTiming(source.Content.Clip, edit);
         var pace = source.Content.SpeedFactor > 0 ? source.Content.SpeedFactor : 1;
@@ -45,10 +46,13 @@ internal sealed class MoveScore
     /// <summary>Dźwięki, które da się przesunąć. Zapętlony gra przez cały czas, więc nie ma swojej chwili.</summary>
     private IEnumerable<(ModelAnimation Animation, GameSound Sound, float Shift)> Sounds => _parts.Where(part => part.Content.Sound is { IsLooped: false }).Select(part => (part.Animation, part.Content.Sound!, part.Sound));
 
-    private bool ChangesSound => _isJoined ? Sounds.Any() : Sounds.Any(sound => sound.Shift != 0);
-    private bool ChangesEffect => _parts.Index().Any(part => part.Item.Content.Effect is not null && (part.Index > 0 || part.Item.Effect != 0 && HasEnd(part.Item.Content.Effect)));
+    private bool ChangesSound => _isJoined || _isNew ? Sounds.Any() : Sounds.Any(sound => sound.Shift != 0);
+    private bool ChangesEffect => _parts.Index().Any(part => part.Item.Content.Effect is not null && (_isNew || part.Index > 0 || part.Item.Effect != 0 && HasEnd(part.Item.Content.Effect)));
 
-    public bool IsChanged => ChangesSound || ChangesEffect;
+    /// <summary>Zapętlony dźwięk, który nowy ruch bierze od ruchu, od którego zaczyna.</summary>
+    private GameSound? Loop => _isNew && !ChangesSound ? _parts[0].Content.Sound : null;
+
+    public bool IsChanged => ChangesSound || ChangesEffect || Loop is not null;
 
     /// <summary>Animacja z dźwiękiem i efektem w nowych chwilach, taka jak po zapisie.</summary>
     public AnimationContent Put(AnimationContent content) => content with
@@ -62,8 +66,10 @@ internal sealed class MoveScore
     /// <param name="files">Dostaje nowe pliki.</param>
     public IEnumerable<(string Name, string Element)> Write(string path, Dictionary<string, byte[]> files)
     {
+        if (Loop is { } loop)
+            yield return ("Sound", ObjectText.CreateLink("Sound", WriteSound(loop, _parts[0].Animation, $"{path}.(Sound).xdb", files), "Sound"));
         if (ChangesSound)
-            yield return ("Sound", CreateSound() is { } sound ? ObjectText.CreateLink("Sound", WriteSound(sound, $"{path}.(Sound).xdb", files), "Sound") : "<Sound/>");
+            yield return ("Sound", CreateSound() is { } sound ? ObjectText.CreateLink("Sound", WriteSound(sound, Sounds.First().Animation, $"{path}.(Sound).xdb", files), "Sound") : "<Sound/>");
         if (!ChangesEffect)
             yield break;
         var target = $"{path}.(Effect).xdb";
@@ -112,14 +118,14 @@ internal sealed class MoveScore
         }
     }
 
-    private string WriteSound(GameSound sound, string target, Dictionary<string, byte[]> files)
+    private string WriteSound(GameSound sound, ModelAnimation source, string target, Dictionary<string, byte[]> files)
     {
         var id = ModelEdits.CreateId(target);
         files[$"bin/Sounds/{id}"] = WriteWave(sound.Content);
         // Nowe nagranie słychać z daleka tak samo jak to, które zastępuje.
-        var pattern = _clean.ReadObject(Sounds.First().Animation.Field)?.Find("Sound") is { Link: { File: { } known, ObjectId: null } } ? known : null;
+        var pattern = _clean.ReadObject(source.Field)?.Find("Sound") is { Link: { File: { } known, ObjectId: null } } ? known : null;
         var text = pattern is null ? new XdbText(new(target, ResourceKind.Other, []), System.Text.Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture,
-                $"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n<Sound>\r\n\t<Loop>false</Loop>\r\n\t<Is3D>{(sound.IsPlaced ? "true" : "false")}</Is3D>\r\n\t<MinDistance>{sound.MinDistance}</MinDistance>\r\n\t<MaxDistance>{sound.MaxDistance}</MaxDistance>\r\n\t<VolumeBase>{sound.Volume}</VolumeBase>\r\n</Sound>\r\n")))
+                $"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n<Sound>\r\n\t<Loop>{(sound.IsLooped ? "true" : "false")}</Loop>\r\n\t<Is3D>{(sound.IsPlaced ? "true" : "false")}</Is3D>\r\n\t<MinDistance>{sound.MinDistance}</MinDistance>\r\n\t<MaxDistance>{sound.MaxDistance}</MaxDistance>\r\n\t<VolumeBase>{sound.Volume}</VolumeBase>\r\n</Sound>\r\n")))
             : new XdbText(new(target, ResourceKind.Other, []), new XdbText(pattern, _clean.Read(pattern, bytes => bytes)).Write(keepsFolder: false));
         FileImporter.SetRecording(new(text, text.Root), id);
         files[target] = text.Write(keepsFolder: true);

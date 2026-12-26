@@ -126,7 +126,8 @@ internal sealed partial class MovesModel
         // Lista gubi na stałe zaznaczenie, które dostała, zanim ma jego pozycję. Dlatego najpierw je oddaje, a dostaje na końcu.
         _isFilling = true;
         PropertyChanged?.Invoke(this, new(nameof(LayerMove)));
-        Sources = [.. Moves, .. _donors.OrderBy(donor => donor.Value.File.ShortName, StringComparer.CurrentCultureIgnoreCase)
+        Sources = [.. Moves.Where(row => !row.IsNew), // Nowe ruchy nie mogą składać się jeden z drugiego.
+            .. _donors.OrderBy(donor => donor.Value.File.ShortName, StringComparer.CurrentCultureIgnoreCase)
             .SelectMany(donor => donor.Value.Animations.Select(animation => new MoveRow(animation, new BorrowedMove(donor.Key, animation.Key), donor.Value.File.ShortName)))];
         PropertyChanged?.Invoke(this, new(nameof(Sources)));
         _isFilling = false;
@@ -141,8 +142,8 @@ internal sealed partial class MovesModel
         DonorRow[] donors = [.. _donors.Select(donor => new DonorRow(donor.Key, donor.Value.File.ShortName, !used.Contains(donor.Key, StringComparer.OrdinalIgnoreCase))).OrderBy(row => row.Name, StringComparer.CurrentCultureIgnoreCase)];
         if (!donors.SequenceEqual(Donors))
             Donors = donors;
-        var isMarch = IsMarch(Player.Selected?.Animation?.Name);
-        BaseChoice[] choices = [new("Ten ruch z gry", null), .. Sources.Where(row => row.Key != SelectedKey && IsMarch(row.Animation.Name) == isMarch).OrderBy(row => row.Unit is null).Select(row => new BaseChoice(row.Title, row.Key))];
+        var isMarch = !IsNewMove && IsMarch(Player.Selected?.Animation?.Name);
+        BaseChoice[] choices = [.. IsNewMove ? [] : (BaseChoice[])[new("Ten ruch z gry", null)], .. isMarch ? [] : (BaseChoice[])[new("Nieruchoma postawa", MoveMix.Stance)], .. Sources.Where(row => row.Key != SelectedKey && IsMarch(row.Animation.Name) == isMarch).OrderBy(row => row.Unit is null).Select(row => new BaseChoice(row.Title, row.Key))];
         if (Edit.Mix.Base is { } key && choices.All(choice => choice.Key != key))
             choices = [.. choices, new("nieznany ruch", key)];
         // Nowa lista zamknęłaby tę, która jest właśnie rozwinięta.
@@ -167,7 +168,8 @@ internal sealed partial class MovesModel
             var isBorrowed = mix.FindMoves().Any(key => BorrowedMove.Parse(key) is not null);
             return string.Join('\n',
             [
-                .. mix.Base is not null ? (string[])["Ruch jest nowy, a dźwięk i efekt zostają własne. Możesz je przesunąć w części „Dźwięk i efekt”."] : [],
+                .. IsNewMove && mix.Base != MoveMix.Stance ? (string[])["Dźwięk przychodzi z ruchu, od którego zaczyna ten. Ruch tej samej jednostki daje też swój efekt."] : [],
+                .. !IsNewMove && mix.Base is not null ? (string[])["Ruch jest nowy, a dźwięk i efekt zostają własne. Możesz je przesunąć w części „Dźwięk i efekt”."] : [],
                 .. isBorrowed ? (string[])["Efekty innej jednostki nie przechodzą razem z jej ruchem, bo trzymają się jej kości."] : [],
             ]);
         }

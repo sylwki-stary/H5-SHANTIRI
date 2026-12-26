@@ -283,6 +283,7 @@ internal static class StartupSmoke
         if (!await WaitFor(() => timeline.Timing is { Duration: > 59 and < 60 } && Find<ItemsControl>(view).First(list => list.Name == "JoinedItems").Items.Count == 1))
             errors.WriteLine($"Drugi ruch nie dołączył się do pierwszego. {ReadTexts()}");
         await CheckPoses();
+        await CheckNewMove();
         // Druga postać próby nie ma szkieletu, więc nie da się pożyczyć jej ruchu, a powód ma być widoczny.
         Find<CheckBox>(view).First(box => box.Name == "BorrowBox").IsChecked = true;
         var donors = Find<ListBox>(view).First(list => list.Name == "DonorUnits");
@@ -335,6 +336,25 @@ internal static class StartupSmoke
             if (!await WaitFor(() => timeline.Poses?.Count == 2))
                 errors.WriteLine("„Cofnij” nie przywróciło usuniętej pozy.");
             Find<CheckBox>(view).First(box => box.Name == "PosingBox").IsChecked = false;
+        }
+
+        // Nowy ruch zaczyna od nieruchomej postawy, ma swoją długość i trafienie, a po usunięciu wraca zaznaczenie ruchu z gry.
+        async Task CheckNewMove()
+        {
+            var moves = Find<ListBox>(view).First(list => list.Name == "MoveItems");
+            Find<CheckBox>(view).First(box => box.Name == "AddMoveBox").IsChecked = true;
+            if (!await WaitFor(() => IsEnabled("AddMoveButton")))
+                errors.WriteLine($"Nie da się dodać nowego ruchu. {ReadTexts()}");
+            Click("AddMoveButton");
+            if (!await WaitFor(() => moves is { Items.Count: 2, SelectedIndex: 1 } && timeline.Timing is { Duration: 1.5f, HasHit: true }))
+                errors.WriteLine($"Nowy ruch nie zaczął od nieruchomej postawy. {ReadTexts()}");
+            var length = Find<ItemsControl>(view).First(list => list.Name == "LengthSliders");
+            Find<Slider>(length).Single().Value = 3;
+            if (!await WaitFor(() => timeline.Timing is { Duration: 3 } && IsEnabled("SaveButton")))
+                errors.WriteLine($"Nowego ruchu nie da się wydłużyć albo zapisać. {ReadTexts()}");
+            Click("RemoveMoveButton");
+            if (!await WaitFor(() => moves is { Items.Count: 1, SelectedIndex: 0 } && timeline.Timing is { Duration: > 59 }))
+                errors.WriteLine($"Usunięty ruch nie zniknął z listy. {ReadTexts()}");
         }
 
         string ReadTexts() => string.Join(' ', Find<TextBlock>(view).Where(text => text.IsVisible).Select(text => text.Text));

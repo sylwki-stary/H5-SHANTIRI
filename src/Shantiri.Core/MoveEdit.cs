@@ -87,8 +87,14 @@ public sealed record UnitMoveEdits(string Path, IReadOnlyDictionary<string, Move
     /// <summary>Ruch bez zmian znika z listy.</summary>
     public UnitMoveEdits Set(string key, MoveEdit edit) => this with
     {
-        Moves = Moves.Where(move => move.Key != key).Concat(edit.IsOriginal ? [] : [new(key, edit)]).ToDictionary(),
+        Moves = Moves.Where(move => move.Key != key).Concat(edit.IsOriginal && !NewMove.IsNew(key) ? [] : [new(key, edit)]).ToDictionary(),
     };
+
+    /// <summary>Usuwa ruch, którego nie ma w grze.</summary>
+    public UnitMoveEdits Remove(string key) => this with { Moves = Moves.Where(move => move.Key != key).ToDictionary() };
+
+    /// <summary>Nazwy ruchów, których jednostka nie ma w grze.</summary>
+    public IReadOnlyList<string> FindNew() => [.. Moves.Keys.Where(NewMove.IsNew).Select(NewMove.FindName)];
 
     /// <summary>Pliki postaci, od których są pożyczone ruchy.</summary>
     public IReadOnlyList<string> FindDonors() =>

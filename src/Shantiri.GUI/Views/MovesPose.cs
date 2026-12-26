@@ -107,9 +107,10 @@ internal sealed partial class MovesModel
     {
         get
         {
-            if (Timing is null)
+            // Zaraz po zmianie zaznaczenia nowy ruch dopiero się czyta.
+            if (Timing is null || Source is not { } source)
                 return "";
-            var waiting = Edit.Poses.Count(pose => pose.Time < 0 || pose.Time > Source!.Clip.Duration);
+            var waiting = Edit.Poses.Count(pose => pose.Time < 0 || pose.Time > source.Clip.Duration);
             return string.Join('\n', (string[])
             [
                 Player.IsPlaying ? "Zatrzymaj ruch w chwili, którą chcesz zmienić."
@@ -135,7 +136,7 @@ internal sealed partial class MovesModel
         var known = unit.PoseBones.Select(bone => bone.Bone).ToHashSet();
         _points = [.. bones.Select((bone, number) => new BonePoint(ModelBones.Describe(bones, number), bone.Parent, bone.Place, !known.Contains(number), IsUsed: false))];
         PoseBones = [.. unit.PoseBones.Select(bone => new PoseBoneRow(bone, _points[bone.Bone].Name))];
-        if (PoseBone is null)
+        if (PoseBones.All(row => row.Bone.Bone != _bone))
             _bone = null;
     }
 

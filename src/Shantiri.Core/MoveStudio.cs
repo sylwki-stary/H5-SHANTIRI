@@ -29,6 +29,11 @@ public interface IMoveShaper
     /// <exception cref="InvalidDataException">Budowa jednostek za bardzo się różni.</exception>
     AnimationContent Transfer(ModelContent model, AnimationContent stance, ModelContent donor, AnimationContent donorStance, string name, AnimationContent content);
 
+    /// <summary>Jednostka stoi nieruchomo tak, jak w pierwszej klatce postawy.</summary>
+    /// <param name="length">Ile to trwa, w sekundach.</param>
+    /// <param name="hasHit">W połowie jest znacznik trafienia.</param>
+    AnimationContent Stand(ModelContent model, AnimationContent stance, float length, bool hasHit);
+
     /// <param name="name">Nazwa animacji. Postawa i marsz powtarzają się, więc ich siła liczy się od średniej pozy.</param>
     /// <param name="original">Animacja z gry albo wynik <see cref="Compose"/>.</param>
     /// <returns>Ta sama animacja z nowym klipem. Przepis bez zmian oddaje animację bez zmian.</returns>
@@ -38,7 +43,11 @@ public interface IMoveShaper
 /// <summary>Jednostka otwarta do zmiany ruchów.</summary>
 /// <param name="Animations">Ruchy z gry, bez zmian zapisanych w modach przez SHANTIRI.</param>
 /// <param name="Added">Nazwy ruchów, które są tylko w modzie, na przykład dodane z pliku .glb.</param>
-public sealed record MoveUnit(ResourceFile File, ModelContent Model, IReadOnlyList<ModelAnimation> Animations, IReadOnlyList<string> Added, MoveAbilities Abilities, IReadOnlyList<PoseBone> PoseBones);
+public sealed record MoveUnit(ResourceFile File, ModelContent Model, IReadOnlyList<ModelAnimation> Animations, IReadOnlyList<string> Added, MoveAbilities Abilities, IReadOnlyList<PoseBone> PoseBones)
+{
+    /// <summary>Jednostka ma zestaw animacji, do którego może trafić nowy ruch.</summary>
+    public bool CanAdd { get; init; }
+}
 
 /// <param name="Sharers">Inne postacie, które używają zmienianych ruchów. Dostaną zmiany, chyba że jednostka ma mieć własne kopie.</param>
 /// <param name="Replaced">Ruchy, które w modzie zmienił już import z pliku .glb. Zapis je zastąpi.</param>
@@ -69,6 +78,7 @@ public interface IMoveStudio
     MoveUnit OpenDonor(IResourceLibrary library, MoveUnit unit, string path);
 
     /// <summary>Animacja z gry po zmianach, dokładnie taka, jaka trafi do moda.</summary>
+    /// <param name="animation">Ruch jednostki albo nowy, z <see cref="NewMove.Create"/>.</param>
     ShownMove Show(IResourceLibrary library, MoveUnit unit, ModelAnimation animation, MoveEdit edit);
 
     /// <summary>Co się stanie przy zapisie tych ruchów.</summary>
