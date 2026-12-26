@@ -37,6 +37,9 @@ public sealed record ModelMaterial
     /// <summary>Tekstura główna. Bez niej materiał jest biały.</summary>
     public ModelTexture? Texture { get; init; }
 
+    /// <summary>Materiał podaje teksturę, której gra nie ma. W jej miejsce widać wtedy białe kwadraty na czarnym tle.</summary>
+    public bool IsTextureMissing { get; init; }
+
     /// <summary>Druga tekstura koloru, z osobnymi współrzędnymi. Wbrew nazwie nie zmienia oświetlenia.</summary>
     public ModelTexture? Bump { get; init; }
 

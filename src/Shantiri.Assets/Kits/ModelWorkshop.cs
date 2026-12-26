@@ -1147,7 +1147,7 @@ internal sealed class ModelWorkshop : IModelWorkshop
     public KitFinish FindFinish(ModelKit kit, string part)
     {
         var ready = Load(kit, part);
-        return SortMaterials(ready).Select(material => PartFinisher.Describe(ready.Looks[material.Mesh])).FirstOrDefault(PartFinisher.Describe(ModelReader.DefaultMaterial));
+        return SortMaterials(ready).Select(material => PartFinisher.Describe(ready.Looks[material.Mesh])).FirstOrDefault(PartFinisher.Describe(ModelReader.PlainMaterial));
     }
 
     public IReadOnlyList<PartTexture> FindTextures(ModelKit kit, string part)

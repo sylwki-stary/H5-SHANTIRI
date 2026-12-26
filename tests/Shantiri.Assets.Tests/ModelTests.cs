@@ -12,7 +12,7 @@ public sealed class ModelTests : IDisposable
     public void Dispose() => _game.Dispose();
 
     [Fact]
-    public void Parts_take_materials_in_order_and_the_rest_is_gray()
+    public void Parts_take_materials_in_order_and_the_rest_is_dark_red()
     {
         AddGeometry("<NumMeshes>2</NumMeshes><MaterialQuantities><Item>2</Item><Item>1</Item></MaterialQuantities>", 2, 1);
         AddModel("<Item href=\"a.xdb#xpointer(/Material)\"/><Item href=\"b.xdb#xpointer(/Material)\"/>");
@@ -22,9 +22,9 @@ public sealed class ModelTests : IDisposable
         var model = Read("model.xdb");
 
         Assert.Equal([1, 2, 0], model.Parts.Select(part => part.Material.Priority));
-        Assert.Equal(new Vector3(0.8f), model.Parts[2].Material.Color);
+        Assert.Equal(new Vector3(0.8f, 0, 0), model.Parts[2].Material.Color);
         Assert.Equal((new Vector3(0, 0, 0), new Vector3(1, 1, 0)), (model.Min, model.Max));
-        Assert.Equal(["Model ma mniej materiałów niż części, więc ostatnie części są szare."], model.Problems);
+        Assert.Equal(["Model ma mniej materiałów niż części, więc ostatnie części są ciemnoczerwone, tak jak w grze."], model.Problems);
     }
 
     [Fact]
@@ -68,7 +68,7 @@ public sealed class ModelTests : IDisposable
         AddText("loop.xdb", "<Character><Model href=\"/loop.xdb#xpointer(/Character)\"/></Character>");
 
         Assert.Equal("model.xdb", Read("unit.xdb").Name);
-        // Bez materiału gra rysuje część na szaro.
+        // Sama siatka, bez modelu, jest w programie szara.
         Assert.Equal(new Vector3(0.8f), Read("geometry.xdb").Parts[0].Material.Color);
         var library = _game.Load();
         Assert.Null(library.ReadModel(library.GetFile("loop.xdb")!, library.ReadObject(library.GetFile("loop.xdb")!)));
@@ -129,10 +129,31 @@ public sealed class ModelTests : IDisposable
         [
             "Gra nie ma obrazu tekstury: a.xdb, pole Texture.",
             "Gra nie ma pliku ze szkieletem, więc animowany model nie ma w niej ruchomych części. Tutaj stoją nieruchomo.",
-            "Model nie podaje materiału, więc część jest szara: materiał 1.",
+            "Model nie ma listy MaterialQuantities, więc części bez materiału gra nie rysuje. Tutaj są szare.",
+            "Model nie podaje materiału: materiał 1.",
         ], Read("model.xdb").Problems.Order(StringComparer.Ordinal));
+        var parts = Read("model.xdb").Parts;
+        Assert.Equal(new Vector3(0.8f), parts[0].Material.Color);
+        Assert.Equal((null, true), (parts[1].Material.Texture, parts[1].Material.IsTextureMissing));
         AddText("model.xdb", "<Model><Geometry/></Model>");
         Assert.StartsWith("Ten model jest pusty", Assert.Throws<InvalidDataException>(() => Read("model.xdb")).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Empty_place_on_the_list_is_dark_red_and_a_broken_texture_is_not_a_missing_one()
+    {
+        AddGeometry("<NumMeshes>1</NumMeshes><MaterialQuantities><Item>4</Item></MaterialQuantities>", 4);
+        AddModel("<Item/><Item href=\"a.xdb#xpointer(/Material)\"/><Item href=\"b.xdb#xpointer(/Material)\"/><Item href=\"c.xdb#xpointer(/Material)\"/>");
+        AddText("a.xdb", "<Material><Texture href=\"/none.xdb#xpointer(/Texture)\"/></Material>");
+        AddText("b.xdb", "<Material><Texture href=\"/t.xdb#xpointer(/Texture)\"/></Material>");
+        AddText("c.xdb", "<Material><Texture/></Material>");
+        AddText("t.xdb", "<Texture><DestName href=\"t.dds\"/></Texture>");
+        _game.AddLoose("t.dds", [1, 2, 3]);
+
+        var materials = Read("model.xdb").Parts.Select(part => part.Material).ToArray();
+
+        Assert.Equal(new Vector3(0.8f, 0, 0), materials[0].Color);
+        Assert.Equal([false, true, false, false], materials.Select(material => material.IsTextureMissing));
     }
 
     [Fact]

@@ -190,7 +190,7 @@ internal sealed class PartReader(ExchangeSource source, Func<byte[], TextureImag
             if (importer.ReadTexture(number) is not { } image)
             {
                 materials.Add(material with { Image = -1 });
-                looks.Add(ModelReader.DefaultMaterial);
+                looks.Add(ModelReader.PlainMaterial);
                 continue; // Powód jest już w uwagach importera.
             }
             // Kolor materiału jest już w obrazie.
