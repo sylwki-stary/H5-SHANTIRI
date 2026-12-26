@@ -229,7 +229,7 @@ internal static class StartupSmoke
         session.Cache = CacheSize.Automatic;
     }
 
-    /// <summary>Dokłada do gry jednostkę ze szkieletem, zmienia tempo jej ruchu, zapisuje je w modzie, przywraca oryginał, cofa i dołącza drugi ruch.</summary>
+    /// <summary>Dokłada do gry jednostkę ze szkieletem, zmienia tempo jej ruchu, zapisuje je w modzie, przywraca oryginał, cofa, dołącza drugi ruch i zakłada drugi projekt.</summary>
     private static async Task CheckMoves(MainWindow window, CoreSession session, string game, StringWriter errors)
     {
         const string unit = "Characters/Moving.(Character).xdb";
@@ -273,7 +273,7 @@ internal static class StartupSmoke
         if (!await WaitFor(() => IsEnabled("RestoreButton") && !IsEnabled("SaveButton")))
             errors.WriteLine($"Zapisany ruch nie wrócił z gry. {ReadTexts()}");
         Click("RestoreButton");
-        if (!await WaitFor(() => timeline.Timing is { Duration: 60 } && !IsEnabled("RestoreButton") && session.Moves.Units.Count == 0))
+        if (!await WaitFor(() => timeline.Timing is { Duration: 60 } && !IsEnabled("RestoreButton") && session.Moves.Items is [{ IsChanged: false, Edits.Moves.Count: 0 }]))
             errors.WriteLine("Oryginalny ruch nie wrócił.");
         Click("UndoButton");
         if (!await WaitFor(() => timeline.Timing is { Duration: 30 }))
@@ -281,6 +281,18 @@ internal static class StartupSmoke
         Find<ComboBox>(view).First(box => box.Name == "NextBox").SelectedIndex = 0;
         if (!await WaitFor(() => timeline.Timing is { Duration: > 59 and < 60 } && Find<ItemsControl>(view).First(list => list.Name == "JoinedItems").Items.Count == 1))
             errors.WriteLine($"Drugi ruch nie dołączył się do pierwszego. {ReadTexts()}");
+        // Drugi projekt tej samej jednostki zaczyna od ruchów z gry, a pierwszy zostaje przy swoich.
+        Find<ListBox>(view).First(list => list.Name == "Tabs").SelectedIndex = 0;
+        await Task.Delay(100);
+        Find<ListBox>(view).First(list => list.Name == "UnitItems").SelectedItem = Find<ListBox>(view).First(list => list.Name == "UnitItems").Items.Cast<object>().First(item => item.ToString()!.StartsWith("Moving", StringComparison.Ordinal));
+        await Task.Delay(100);
+        Click("CreateButton");
+        if (!await WaitFor(() => timeline.Timing is { Duration: 60 } && Find<ListBox>(view).First(list => list.Name == "Tabs").Items.Count == 3))
+            errors.WriteLine($"Drugi projekt tej samej jednostki nie zaczął od ruchów z gry. {ReadTexts()}");
+        window.Shell.GoBack();
+        window.Shell.GoBack();
+        if (!await WaitFor(() => timeline.Timing is { Duration: > 59 and < 60 }))
+            errors.WriteLine($"„Wstecz” nie wróciło do pierwszego projektu ruchów. {ReadTexts()}");
 
         string ReadTexts() => string.Join(' ', Find<TextBlock>(view).Where(text => text.IsVisible).Select(text => text.Text));
 

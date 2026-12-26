@@ -17,7 +17,7 @@ public sealed record AppSettings
     public Workspace Workspace { get; init; } = new();
 }
 
-/// <summary>Zapisuje ustawienia w pliku settings.json, projekty w projects.json, a zmienione ruchy w moves.json, w katalogu danych programu.</summary>
+/// <summary>Zapisuje ustawienia w pliku settings.json, projekty obiektów mapy w projects.json, a projekty ruchów w moves.json, w katalogu danych programu.</summary>
 public sealed class SettingsStore(string dataDirectory)
 {
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
@@ -40,8 +40,8 @@ public sealed class SettingsStore(string dataDirectory)
     /// <summary>Projekty obiektów mapy. Nieczytelny plik zostaje pod inną nazwą, żeby następny zapis go nie zniszczył.</summary>
     public MapObjectProjects LoadProjects(out string? error) => ReadWork<MapObjectProjects>(_projectsPath, out error);
 
-    /// <summary>Zmienione ruchy jednostek. Nieczytelny plik też zostaje pod inną nazwą.</summary>
-    public MoveLibrary LoadMoves(out string? error) => ReadWork<MoveLibrary>(_movesPath, out error);
+    /// <summary>Projekty ruchów. Nieczytelny plik też zostaje pod inną nazwą.</summary>
+    public MoveProjects LoadMoves(out string? error) => ReadWork<MoveProjects>(_movesPath, out error).Upgrade();
 
     private static T ReadWork<T>(string path, out string? error) where T : new()
     {
@@ -66,7 +66,7 @@ public sealed class SettingsStore(string dataDirectory)
     public string? Save(MapObjectProjects projects) => Write(_projectsPath, projects);
 
     /// <summary>Zwraca przyczynę niepowodzenia albo null.</summary>
-    public string? Save(MoveLibrary moves) => Write(_movesPath, moves);
+    public string? Save(MoveProjects moves) => Write(_movesPath, moves);
 
     private static T Read<T>(string path, out string? error) where T : new()
     {

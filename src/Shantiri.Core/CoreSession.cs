@@ -9,7 +9,7 @@ public sealed class CoreSession : INotifyPropertyChanged
     private readonly IResourceReader? _reader;
     private AppSettings _settings;
     private MapObjectProjects _projects;
-    private MoveLibrary _moves;
+    private MoveProjects _moves;
     private CancellationTokenSource _loading = new();
     private readonly Dictionary<string, ProjectFolder> _folders = [];
     private readonly Dictionary<string, ResourceVersion> _versions = new(StringComparer.OrdinalIgnoreCase);
@@ -38,7 +38,7 @@ public sealed class CoreSession : INotifyPropertyChanged
             Messages.Report("projects", new Message(MessageSeverity.Warning, $"Nie odczytano projektów. Plik został obok jako projects.damaged.json. {damage}", ViewIds.MapObject));
         _moves = store.LoadMoves(out var loss);
         if (loss is not null)
-            Messages.Report("moves", new Message(MessageSeverity.Warning, $"Nie odczytano zmienionych ruchów. Plik został obok jako moves.damaged.json. {loss}", ViewIds.Moves));
+            Messages.Report("moves", new Message(MessageSeverity.Warning, $"Nie odczytano projektów ruchów. Plik został obok jako moves.damaged.json. {loss}", ViewIds.Moves));
         ApplyGameFolder();
     }
 
@@ -220,8 +220,8 @@ public sealed class CoreSession : INotifyPropertyChanged
         }
     }
 
-    /// <summary>Zmienione ruchy jednostek, także te, których nie ma jeszcze w modzie. Zapisują się przy każdej zmianie.</summary>
-    public MoveLibrary Moves
+    /// <summary>Projekty ruchów jednostek. Zapisują się przy każdej zmianie.</summary>
+    public MoveProjects Moves
     {
         get => _moves;
         set
@@ -230,7 +230,7 @@ public sealed class CoreSession : INotifyPropertyChanged
                 return;
             _moves = value;
             if (_store.Save(value) is { } error)
-                Messages.Report("moves", new Message(MessageSeverity.Warning, $"Nie zapisano zmienionych ruchów. {error}", ViewIds.Moves));
+                Messages.Report("moves", new Message(MessageSeverity.Warning, $"Nie zapisano projektów ruchów. {error}", ViewIds.Moves));
             else
                 Messages.Report("moves");
         }

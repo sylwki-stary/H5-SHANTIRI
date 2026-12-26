@@ -115,6 +115,7 @@ Mniejsze tematy są folderami w module, na przykład `Render/Lighting`, a nie os
 
 ### Zmiana ruchu
 
+- **Projekty.** `MoveProjects` z `Core` trzyma projekty, każdy z ruchami jednej jednostki. Jedna jednostka może mieć ich kilka, ale w modzie są ruchy z jednego: `Saved` mówi z którego, a po każdym sprawdzeniu gry program to poprawia, bo mod mógł się zmienić gdzie indziej. Zakładki, nazwy i kolejność są wspólne z projektantem obiektów: `ProjectList` w `Core` i `ProjectTabs` w `GUI`. Zapis sprzed projektów zamienia `Upgrade`: każda jednostka dostaje swój projekt.
 - **Przepis, a nie klip.** `MoveEdit` z `Core` trzyma same ustawienia jednego ruchu. Zmiana liczy się zawsze od klipu z gry, więc kolejne zapisy się nie nakładają. Przepisy są w `Data/moves.json` i zapisują się same.
 - **Czas** liczy `MoveTiming`: uderzenie zaczyna się 0,14 s przed pierwszym znacznikiem `action` i kończy 0,1 s po ostatnim (to założenie, bo gra tej granicy nie zapisuje), a zamach i powrót to reszta klipu. Znacznik trafienia przesuwa się razem z pozą. Z tej samej klasy korzysta oś czasu w oknie.
 - **Podział.** `MoveShaper` z `Animation` liczy pozy, a `MoveStudio` z `Assets` czyta i zapisuje pliki. Łączy je kontrakt `IMoveShaper` i `Host`.

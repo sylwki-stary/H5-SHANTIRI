@@ -7,19 +7,25 @@ using Shantiri.Core;
 namespace Shantiri.GUI.Views;
 
 /// <summary>Zmienia ruchy jednostki i zapisuje je w modzie. Stan jest w <see cref="MovesModel"/>.</summary>
-public partial class MovesView : UserControl, IResourceView
+public partial class MovesView : UserControl, IResourceView, IPlaceView
 {
     public MovesView()
     {
         InitializeComponent();
         DataContextChanged += (_, _) =>
         {
-            Editor.DataContext = new MovesModel((CoreSession)DataContext);
+            Designer.DataContext = new MovesModel(Session);
             Model.Player.IsVisible = IsVisible;
+            Model.ProjectsChanged += ShowTabs;
+            Model.Leaving += () => Leaving?.Invoke();
+            Model.Moved += () => Moved?.Invoke();
+            ShowTabs();
         };
+        ProjectTabs.Chosen += id => Model.Go(id);
+        ProjectTabs.Closed += id => Model.Close(id);
         IsVisibleChanged += (_, _) =>
         {
-            if (Editor.DataContext is not MovesModel model)
+            if (Designer.DataContext is not MovesModel model)
                 return;
             model.Player.IsVisible = IsVisible;
             if (!IsVisible)
@@ -34,13 +40,69 @@ public partial class MovesView : UserControl, IResourceView
         };
     }
 
-    private MovesModel Model => (MovesModel)Editor.DataContext;
+    private MovesModel Model => (MovesModel)Designer.DataContext;
 
-    void IResourceView.Show(string path)
+    private CoreSession Session => (CoreSession)DataContext;
+
+    public event Action? Leaving;
+    public event Action? Moved;
+
+    // Pusty tekst to ekran startowy, bo null znaczyłby, że widok nie ma miejsca do zapamiętania.
+    object IPlaceView.Place => Session.Moves.CurrentId ?? "";
+
+    void IPlaceView.Restore(object place) => Model.Go((string)place is { Length: > 0 } id ? id : null);
+
+    void IResourceView.Show(string path) => Model.Open(path);
+
+    private void ShowTabs() => ProjectTabs.Show(Session.Moves.Open.Select(project => new ProjectTab(project.Id, project.Name, "IconAnimation", project.IsChanged)), Session.Moves.CurrentId);
+
+    /// <summary>Klawisze zakładek. Woła je okno.</summary>
+    internal void HandleKeys(KeyEventArgs e) => ProjectTabs.HandleKeys(e);
+
+    private void CreateProject(object sender, RoutedEventArgs e) => Model.Start.Create();
+
+    private void CreateOnEnter(object sender, KeyEventArgs e)
     {
-        Model.Text = "";
-        Model.Open(path);
+        if (e.Key != Key.Enter)
+            return;
+        Model.Start.Create();
+        e.Handled = true;
     }
+
+    private void CreateClicked(object sender, MouseButtonEventArgs e)
+    {
+        if (IsOnItem(sender, e))
+            Model.Start.Create();
+    }
+
+    private void OpenProject(object sender, RoutedEventArgs e)
+    {
+        if (Model.Start.Selected is { } row)
+            Model.Go(row.Id);
+    }
+
+    private void OpenClicked(object sender, MouseButtonEventArgs e)
+    {
+        if (IsOnItem(sender, e))
+            OpenProject(sender, e);
+    }
+
+    private void CopyProject(object sender, RoutedEventArgs e)
+    {
+        if (Model.Start.Selected is { } row)
+            Model.Copy(row.Id);
+    }
+
+    private void RemoveProject(object sender, RoutedEventArgs e)
+    {
+        if (Model.Start.Selected is { } row
+            && MessageBox.Show(Window.GetWindow(this)!, $"Usunąć projekt „{row.Name}” razem ze zmianami, których nie ma w modzie? Tego nie da się cofnąć. Ruchy zapisane już w modzie zostaną.",
+                ProductInfo.Name, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes)
+            Model.Remove(row.Id);
+    }
+
+    private static bool IsOnItem(object list, MouseButtonEventArgs e) =>
+        e.ChangedButton == MouseButton.Left && ItemsControl.ContainerFromElement((ItemsControl)list, (DependencyObject)e.OriginalSource) is not null;
 
     private void ShowSelected(object sender, SelectionChangedEventArgs e)
     {

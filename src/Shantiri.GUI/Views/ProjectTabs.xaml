@@ -1,0 +1,29 @@
+<!-- Zakładki projektów. Pierwsza to ekran startowy. -->
+<UserControl x:Class="Shantiri.GUI.Views.ProjectTabs"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <UserControl.Resources>
+    <ResourceDictionary Source="Shared.xaml" />
+  </UserControl.Resources>
+  <Border Background="{DynamicResource FrameBackground}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1">
+    <ListBox x:Name="Tabs" Style="{DynamicResource FileTabs}" ItemContainerStyle="{DynamicResource FileTab}" SelectionMode="Single"
+             SelectionChanged="Choose" AutomationProperties.Name="Otwarte projekty">
+      <ListBox.ItemsPanel>
+        <ItemsPanelTemplate>
+          <WrapPanel />
+        </ItemsPanelTemplate>
+      </ListBox.ItemsPanel>
+      <ListBox.ItemTemplate>
+        <DataTemplate>
+          <DockPanel ToolTip="{Binding About}" Background="Transparent" MouseDown="CloseWithMiddleButton">
+            <Button DockPanel.Dock="Right" Style="{DynamicResource TabClose}" Margin="8,0,0,0" Click="CloseTab" Focusable="False"
+                    Visibility="{Binding IsProject, Converter={StaticResource ShowWhen}}"
+                    ToolTip="Zamknij (Ctrl+W albo środkowy przycisk myszy). Projekt zostaje na liście w zakładce Projekty." AutomationProperties.Name="Zamknij zakładkę" />
+            <ContentPresenter ContentTemplate="{StaticResource ItemIcon}" Content="{Binding}" Margin="0,0,6,0" />
+            <TextBlock Text="{Binding Title}" MaxWidth="220" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+          </DockPanel>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+    </Border>
+</UserControl>

@@ -51,14 +51,39 @@ public sealed class MoveTests : IDisposable
     }
 
     [Fact]
-    public void Library_forgets_moves_that_went_back_to_the_original()
+    public void Move_that_went_back_to_the_original_disappears()
     {
-        var edits = new MoveLibrary().Find(Unit).Set("attack", new() { Power = 1.4f }).Set("move", new());
-        Assert.Equal(["attack"], edits.Moves.Keys);
+        var edits = Create().Set("attack", new() { Power = 1.4f }).Set("move", new());
 
-        var library = new MoveLibrary().Set(edits);
-        Assert.Equal(1.4f, library.Find(Unit.ToUpperInvariant()).Find("attack").Power);
-        Assert.Empty(library.Set(edits.Set("attack", new() { HoldsFeet = false })).Units);
+        Assert.Equal(["attack"], edits.Moves.Keys);
+        Assert.Equal(edits, Create().Set("attack", new() { Power = 1.4f }));
+        Assert.NotEqual(edits, edits with { Reach = KitReach.OnlyHere });
+        Assert.Equal(Create(), edits.Set("attack", new() { HoldsFeet = false }));
+    }
+
+    [Fact]
+    public void Unit_can_have_many_projects_but_only_one_is_in_the_mod()
+    {
+        var edits = Create().Set("attack", new() { Power = 1.4f });
+        var projects = new MoveProjects().Add("Chłop", edits).Add("Chłop", edits with { Reach = KitReach.OnlyHere }).Add("Łucznik", edits with { Path = "Characters/Archer.(Character).xdb" });
+        var (first, second, other) = (projects.Items[0].Id, projects.Items[1].Id, projects.Items[2].Id);
+
+        Assert.Equal(["Chłop", "Chłop 2", "Łucznik"], projects.Open.Select(project => project.Name));
+        Assert.All(projects.Items, project => Assert.True(project.IsChanged));
+        Assert.Equal(second, projects.FindFor(Unit.ToUpperInvariant())?.Id);
+        Assert.Equal(first, projects.Show(first).FindFor(Unit)?.Id);
+        Assert.Equal(first, projects.Close(second).FindFor(Unit)?.Id);
+
+        projects = projects.MarkSaved(other, projects.Items[2].Edits).MarkSaved(first, edits);
+        Assert.Equal([false, true, false], projects.Items.Select(project => project.IsChanged));
+        projects = projects.MarkSaved(second, projects.Items[1].Edits);
+        Assert.Equal(second, projects.FindSaved(Unit)?.Id);
+        Assert.Equal([true, false, false], projects.Items.Select(project => project.IsChanged));
+        Assert.Null(projects.MarkSaved(first, null).FindSaved(Unit));
+
+        // Kopia zapisanego projektu jest tym samym, co w modzie.
+        var copied = projects.Add("Kopia", projects.Items[1].Edits);
+        Assert.Equal([true, false, false, false], copied.MarkSaved(copied.CurrentId!, copied.Items[3].Edits).Items.Select(project => project.IsChanged));
     }
 
     [Fact]
@@ -66,13 +91,13 @@ public sealed class MoveTests : IDisposable
     {
         var edit = new MoveEdit { Tempo = 1.5f, IsMirrored = true, HoldsWeapon = false }.MoveMarker(2, 0.75f);
         var session = CreateSession();
-        session.Moves = session.Moves.Set(session.Moves.Find(Unit).Set("attack", edit));
-        Assert.Equal(edit, CreateSession().Moves.Find(Unit).Find("attack"));
+        session.Moves = session.Moves.Add("Chłop", Create().Set("attack", edit));
+        Assert.Equal(edit, CreateSession().Moves.Items.Single().Edits.Find("attack"));
 
         var file = Path.Combine(_folder.Path, "Data", "moves.json");
         File.WriteAllText(file, "{ zepsute");
         session = CreateSession();
-        Assert.Empty(session.Moves.Units);
+        Assert.Empty(session.Moves.Items);
         Assert.Equal("{ zepsute", File.ReadAllText(Path.Combine(_folder.Path, "Data", "moves.damaged.json")));
         Assert.Contains(session.Messages.Items, message => message.Text.Contains("moves.damaged.json", StringComparison.Ordinal));
     }
@@ -82,18 +107,23 @@ public sealed class MoveTests : IDisposable
     {
         var edit = new MoveEdit { Mix = new() { From = 0.2f, To = 1, Layer = new("move", MovePart.Legs), Next = ["attack01"] }, FollowsHit = false, SoundShift = -0.1f, EffectShift = 0.3f };
         var session = CreateSession();
-        session.Moves = session.Moves.Set(session.Moves.Find(Unit).Set("attack", edit));
-        Assert.Equal(edit, CreateSession().Moves.Find(Unit).Find("attack"));
+        session.Moves = session.Moves.Add("Chłop", Create().Set("attack", edit));
+        Assert.Equal(edit, CreateSession().Moves.Items.Single().Edits.Find("attack"));
         Assert.NotEqual(edit, edit with { Mix = edit.Mix with { Next = ["hit"] } });
         Assert.False(new MoveEdit { Mix = new() { Next = ["attack01"] } }.IsOriginal);
 
         // Przepis z etapu 15a nie zna składania ani przesuwania dźwięku.
         File.WriteAllText(Path.Combine(_folder.Path, "Data", "moves.json"), """{"Units":[{"Path":"UNIT","Moves":{"attack":{"Tempo":1.5}}}]}""".Replace("UNIT", Unit, StringComparison.Ordinal));
-        Assert.Equal(new MoveEdit { Tempo = 1.5f }, CreateSession().Moves.Find(Unit).Find("attack"));
+        var old = CreateSession().Moves;
+        Assert.Equal(new MoveEdit { Tempo = 1.5f }, old.Items.Single().Edits.Find("attack"));
+        // Nie zna też projektów, więc każda jednostka dostaje swój, a widać ekran startowy.
+        Assert.Equal(("Peasant", true, null, null), (old.Items[0].Name, old.Items[0].IsOpen, old.CurrentId, old.Units));
     }
 
     private static ClipContent CreateClip(float duration, params (float Time, string Text)[] markers) =>
         new("ruch", duration, 0.04f, [new("Root", Empty, Empty, Empty)], [], [.. markers.Select(marker => new ClipMarker(marker.Time, marker.Text))]);
+
+    private static UnitMoveEdits Create() => new(Unit, new Dictionary<string, MoveEdit>());
 
     private CoreSession CreateSession() => new([], new SettingsStore(Path.Combine(_folder.Path, "Data")));
 }

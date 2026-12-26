@@ -57,7 +57,7 @@ internal sealed record PartChoice(string Name, MovePart? Part)
 /// <summary>Ruch dołączony na końcu.</summary>
 internal sealed record JoinedRow(int Index, string Name);
 
-/// <summary>Stan widoku Animacje: wybrana jednostka, jej ruchy, przepis na każdy z nich, podgląd i zapis do moda. Pliki gry pozostają bez zmian.</summary>
+/// <summary>Stan widoku Animacje: projekty, a w otwartym jednostka, jej ruchy, przepis na każdy z nich, podgląd i zapis do moda. Pliki gry pozostają bez zmian.</summary>
 internal sealed class MovesModel : INotifyPropertyChanged
 {
     private const double SlowestPercent = 25, FastestPercent = 300;
@@ -66,13 +66,12 @@ internal sealed class MovesModel : INotifyPropertyChanged
     private readonly CoreSession _session;
     private readonly DispatcherTimer _settling = new() { Interval = TimeSpan.FromSeconds(0.7) }; // Ruch suwaka to jedna zmiana.
     private readonly PlaceRow _tempo, _windup, _strike, _back, _power;
-    private readonly Dictionary<string, Stack<UnitMoveEdits>> _histories = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, Stack<UnitMoveEdits>> _histories = [];
 
-    private TemplateRow[] _all = [];
     private IResourceLibrary? _library;
     private MoveUnit? _unit;
     private IResourceLibrary? _unitLibrary; // Spis, z którego otwarto jednostkę.
-    private string? _path;
+    private string? _id, _typedName;
     private UnitMoveEdits _edits = new("", new Dictionary<string, MoveEdit>());
     private MoveCheck? _check;
     private (ModelAnimation Animation, AnimationContent Content)? _original;
@@ -89,6 +88,8 @@ internal sealed class MovesModel : INotifyPropertyChanged
         _strike = CreateTempo("Tempo uderzenia", edit => edit.Strike, (edit, value) => edit with { Strike = value });
         _back = CreateTempo("Tempo powrotu", edit => edit.Back, (edit, value) => edit with { Back = value });
         _power = CreateRow("Siła ruchu", 0, 200, (0, 300), edit => edit.Power, (edit, value) => edit with { Power = value });
+        Start = new(session);
+        Start.Created += (name, path) => Change(projects => projects.Add(name, new UnitMoveEdits(path, new Dictionary<string, MoveEdit>())));
         Player = new(session) { FindReader = FindReader };
         Player.PropertyChanged += (_, e) =>
         {
@@ -105,9 +106,19 @@ internal sealed class MovesModel : INotifyPropertyChanged
                 FollowLibrary();
         };
         FollowLibrary();
+        Start.Show();
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
+
+    /// <summary>Zmieniła się lista, nazwa albo stan projektów.</summary>
+    public event Action? ProjectsChanged;
+
+    /// <summary>Zaraz zmieni się projekt.</summary>
+    public event Action? Leaving;
+
+    /// <summary>Projekt się zmienił.</summary>
+    public event Action? Moved;
 
     public AnimationPlayer Player { get; }
     public SceneLighting Lighting { get; } = new();
@@ -115,28 +126,77 @@ internal sealed class MovesModel : INotifyPropertyChanged
     public PreviewOptions Preview => _session.Preview;
     public bool SharpTextures => _session.SharpTextures;
 
-    /// <summary>Szukany tekst w nazwach jednostek.</summary>
-    public string Text
+    // Projekty
+
+    public MovesStart Start { get; }
+    public bool IsStart => _id is null;
+    public bool IsProject => _id is not null;
+    private MoveProject? Project => _session.Moves.Find(_id);
+    private string UnitPath => _edits.Path;
+
+    /// <summary>Nazwa zakładki. Zajęta albo pusta zostaje w polu, ale projekt trzyma poprzednią.</summary>
+    public string ProjectName
     {
-        get;
+        get => _typedName ?? Project?.Name ?? "";
         set
         {
-            field = value;
-            Filter();
+            _typedName = value;
+            if (Project is { } project && ProjectNameHint.Length == 0 && value.Trim() != project.Name)
+            {
+                _session.Moves = _session.Moves.Update(project.Id, item => item with { Name = value.Trim() });
+                ProjectsChanged?.Invoke();
+            }
+            PropertyChanged?.Invoke(this, new(nameof(ProjectNameHint)));
         }
-    } = "";
+    }
 
-    public IReadOnlyList<TemplateRow> Units { get; private set; } = [];
-    public string UnitsText { get; private set; } = "";
+    public string ProjectNameHint => IsStart ? "" : ProjectName.Trim().Length == 0 ? "Wpisz nazwę projektu."
+        : !_session.Moves.IsNameFree(ProjectName, _id) ? "Masz już projekt o tej nazwie." : "";
 
-    public TemplateRow? SelectedUnit
+    public string UnitText => IsStart ? "" : $"Jednostka: {Title}";
+
+    /// <summary>Przechodzi do projektu, a przy null do ekranu startowego.</summary>
+    public void Go(string? id)
     {
-        get => _isFilling ? null : Units.FirstOrDefault(row => row.File.Path == _path);
-        set
-        {
-            if (value is not null && value.File.Path != _path)
-                Open(value.File.Path);
-        }
+        if (id != _id)
+            Change(projects => projects.Show(id));
+    }
+
+    public void Close(string id) => Change(projects => projects.Close(id));
+
+    /// <summary>Usuwa projekt. Ruchy zapisane w modzie zostają.</summary>
+    public void Remove(string id)
+    {
+        Change(projects => projects.Remove(id));
+        _histories.Remove(id);
+    }
+
+    /// <summary>Robi drugi projekt z tymi samymi zmianami, na przykład żeby spróbować innej wersji ruchu.</summary>
+    public void Copy(string id) => Change(projects => projects.Find(id) is { } project ? projects.Add(project.Name, project.Edits) : projects);
+
+    /// <summary>Pokazuje projekt tej jednostki, a gdy go nie ma, zaczyna nowy.</summary>
+    public void Open(string path)
+    {
+        if (_session.Moves.FindFor(path) is { } known)
+            Go(known.Id);
+        else if (_session.Library?.GetFile(path) is { } file)
+            Change(projects => projects.Add(file.ShortName, new UnitMoveEdits(file.Path, new Dictionary<string, MoveEdit>())));
+    }
+
+    private void Change(Func<MoveProjects, MoveProjects> change)
+    {
+        Settle();
+        var projects = change(_session.Moves);
+        var moves = projects.CurrentId != _id;
+        if (moves)
+            Leaving?.Invoke();
+        _session.Moves = projects;
+        if (moves)
+            Load();
+        Start.Show();
+        ProjectsChanged?.Invoke();
+        if (moves)
+            Moved?.Invoke();
     }
 
     public IReadOnlyList<MoveRow> Moves { get; private set; } = [];
@@ -158,7 +218,7 @@ internal sealed class MovesModel : INotifyPropertyChanged
     public bool IsReady => _unit is not null;
     public bool IsEmpty => !IsReady;
     public string EmptyText { get; private set; } = "";
-    public string Title => _path is null ? "Podgląd" : _unit?.File.ShortName ?? _path[(_path.LastIndexOf('/') + 1)..];
+    public string Title => IsStart ? "Podgląd" : _unit?.File.ShortName ?? UnitPath[(UnitPath.LastIndexOf('/') + 1)..];
 
     /// <summary>Ruchy, które są tylko w modzie. Tutaj da się zmieniać te z gry.</summary>
     public string AddedText => _unit is { Added: { Count: > 0 } added } ? $"Tylko w modzie, bez zmian w tej zakładce: {string.Join(", ", added)}." : "";
@@ -289,7 +349,7 @@ internal sealed class MovesModel : INotifyPropertyChanged
     }
 
     public bool CanReset => HasMove && !Edit.IsOriginal;
-    public bool CanUndo => IsReady && _histories.TryGetValue(_path!, out var history) && history.Count > 0;
+    public bool CanUndo => IsReady && _histories.TryGetValue(_id!, out var history) && history.Count > 0;
 
     /// <summary>Widać oryginał obok zmienionego ruchu.</summary>
     public bool IsComparing
@@ -350,6 +410,10 @@ internal sealed class MovesModel : INotifyPropertyChanged
     public string SharersText => _check is not { Sharers.Count: > 0 } check ? "" : $"Te same ruchy mają też: {ShortenList(check.Sharers)}. Kto ma dostać zmianę?";
     public string ReplacedText => _check is not { Replaced.Count: > 0 } check ? "" : $"Zapis zastąpi ruchy z pliku .glb: {string.Join(", ", check.Replaced)}.";
 
+    /// <summary>W modzie mieszczą się ruchy jednostki tylko z jednego projektu.</summary>
+    public string OtherProjectText => IsReady && Project is { Saved: null } && _session.Moves.FindSaved(UnitPath) is { } other
+        ? $"W modzie są teraz ruchy tej jednostki z projektu „{other.Name}”.{(_edits.Moves.Count > 0 ? " Zapis je zastąpi." : "")}" : "";
+
     public bool CanChooseReach => IsReady && _edits.Moves.Count > 0;
     public bool ChangesOnlyHere { get => _edits.Reach == KitReach.OnlyHere; set => ChooseReach(value, KitReach.OnlyHere); }
 
@@ -369,24 +433,26 @@ internal sealed class MovesModel : INotifyPropertyChanged
     public string Result { get; private set; } = "";
     public bool HasFailed { get; private set; }
 
-    public async void Open(string path)
+    /// <summary>Wczytuje jednostkę projektu, który jest na wierzchu. Po zmianie spisu plików wczytuje ją jeszcze raz.</summary>
+    private async void Load()
     {
         var opening = ++_opening;
         Settle();
-        if (path != _path)
+        if (_session.Moves.CurrentId != _id)
         {
             (_unit, _check, _original, _source, Timing, _lastEdit, Result, Problem, HasFailed) = (null, null, null, null, null, null, "", "", false);
-            _path = path;
-            _edits = _session.Moves.Find(path);
-            (Moves, EmptyText) = ([], "Wczytywanie…");
+            _checking++;
+            (_id, _typedName) = (_session.Moves.CurrentId, null);
+            _edits = Project?.Edits ?? new("", new Dictionary<string, MoveEdit>());
+            (Moves, EmptyText) = ([], IsStart ? "" : "Wczytywanie…");
             Player.Show(_library, null, [], null);
             PropertyChanged?.Invoke(this, new(null));
         }
-        if (_library is not { } library)
+        if (IsStart || _library is not { } library)
             return;
-        if (library.GetFile(path) is not { } file || _session.MoveStudio is not { } studio)
+        if (library.GetFile(UnitPath) is not { } file || _session.MoveStudio is not { } studio)
         {
-            Fail($"Gra nie ma już pliku {path}.");
+            Fail($"Gra nie ma już pliku {UnitPath}, od którego zaczyna ten projekt.");
             return;
         }
         MoveUnit unit;
@@ -434,7 +500,8 @@ internal sealed class MovesModel : INotifyPropertyChanged
         if (!_settling.IsEnabled)
             return;
         _settling.Stop();
-        _session.Moves = _session.Moves.Set(_edits);
+        _session.Moves = _session.Moves.Update(_id!, project => project with { Edits = _edits });
+        ProjectsChanged?.Invoke();
         Check();
     }
 
@@ -447,7 +514,7 @@ internal sealed class MovesModel : INotifyPropertyChanged
         if (!CanUndo)
             return;
         _lastEdit = null;
-        Put(_histories[_path!].Pop());
+        Put(_histories[_id!].Pop());
     }
 
     /// <summary>Kolejne ruchy tego samego suwaka po puszczeniu myszy cofają się osobno.</summary>
@@ -458,25 +525,29 @@ internal sealed class MovesModel : INotifyPropertyChanged
         if (!CanSave || _unit is not { } unit || _library is not { } library)
             return;
         Settle();
-        var (edits, mod) = (_edits, _session.GameFolder!.FindModPath(ModName)!);
-        await Write(() => _session.MoveStudio!.Save(library, unit, edits, mod),
+        var (id, edits, mod) = (_id!, _edits, _session.GameFolder!.FindModPath(ModName)!);
+        await Write(id, edits, () => _session.MoveStudio!.Save(library, unit, edits, mod),
             files => $"Zapisano w UserMODs/{Path.GetFileName(mod)}: {ResourceText.Count(edits.Moves.Count, "ruch", "ruchy", "ruchów")}, {ResourceText.Count(files.Count, "plik", "pliki", "plików")}. {(edits.Reach == KitReach.OnlyHere ? "Dotyczą tylko tej jednostki. " : "")}Gra pokaże je po ponownym uruchomieniu.");
     }
 
-    /// <summary>Zdejmuje ruchy tej jednostki z modów. Przepisy też znikają, ale „Cofnij” je przywraca.</summary>
+    /// <summary>Zdejmuje ruchy tej jednostki z modów. Zmiany w projekcie, z którego były, też znikają, ale „Cofnij” je przywraca.</summary>
     public async void Restore()
     {
         if (!CanRestore || _unit is not { } unit || _library is not { } library)
             return;
-        var isDone = await Write(() => _session.MoveStudio!.Restore(library, unit), _ => "Gra ma znowu oryginalne ruchy tej jednostki.");
-        if (isDone && _unit == unit && _edits.Moves.Count > 0)
+        Settle();
+        var id = _id!;
+        var isOwn = Project is { Saved: not null } || _session.Moves.FindSaved(UnitPath) is null;
+        var isDone = await Write(id, null, () => _session.MoveStudio!.Restore(library, unit), _ => $"Gra ma znowu oryginalne ruchy tej jednostki.{(isOwn ? "" : " Zmiany w tym projekcie zostały.")}");
+        if (isDone && isOwn && _id == id && _edits.Moves.Count > 0)
         {
             Remember();
             Put(_edits with { Moves = new Dictionary<string, MoveEdit>() });
         }
     }
 
-    private async Task<bool> Write(Func<IReadOnlyList<string>> write, Func<IReadOnlyList<string>, string> describe)
+    /// <param name="edits">Ruchy, które po zapisie będą w modzie, albo null, gdy mają z niego zniknąć.</param>
+    private async Task<bool> Write(string id, UnitMoveEdits? edits, Func<IReadOnlyList<string>> write, Func<IReadOnlyList<string>, string> describe)
     {
         (_isSaving, Result, HasFailed) = (true, "", false);
         PropertyChanged?.Invoke(this, new(null));
@@ -492,42 +563,33 @@ internal sealed class MovesModel : INotifyPropertyChanged
         if (!HasFailed)
         {
             _check = null; // Policzy je od nowa świeży spis.
+            _checking++;
+            MarkSaved(id, edits);
             _session.RefreshGameFolder();
         }
         PropertyChanged?.Invoke(this, new(null));
         return !HasFailed;
     }
 
+    private void MarkSaved(string id, UnitMoveEdits? edits)
+    {
+        var projects = _session.Moves.MarkSaved(id, edits);
+        if (projects.Items.SequenceEqual(_session.Moves.Items))
+            return;
+        _session.Moves = projects;
+        Start.Show();
+        ProjectsChanged?.Invoke();
+    }
+
     private void FollowLibrary()
     {
         _library = _session.Library;
         Lighting.Find(_library);
-        // Podczas odświeżania typy nie są jeszcze znane, więc lista zostaje.
-        if (_library is null or { HasLinks: true } || _all.Length == 0)
-            _all = [.. (_library?.Files ?? []).Where(file => file.ObjectType == "Character").Select(file => new TemplateRow(file, file.ShortName, file.Folder))
-                .OrderBy(row => row.Name, StringComparer.CurrentCultureIgnoreCase)];
-        Filter();
+        Start.Follow(_library);
         if (_library is null)
             (_unit, _original, _source, Timing, _check, Moves) = (null, null, null, null, null, []);
-        EmptyText = _path is null ? "Wybierz jednostkę z listy. Zobaczysz jej ruchy, zmienisz ich tempo, siłę i chwilę trafienia albo złożysz z nich nowe." : EmptyText;
-        if (_path is not null)
-            Open(_path);
-        else
-            PropertyChanged?.Invoke(this, new(null));
-    }
-
-    private void Filter()
-    {
-        var words = Text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        // Lista gubi na stałe zaznaczenie, które dostała, zanim ma jego pozycję. Dlatego najpierw je oddaje, a dostaje na końcu.
-        _isFilling = true;
-        PropertyChanged?.Invoke(this, new(nameof(SelectedUnit)));
-        Units = [.. _all.Where(row => words.All(word => row.File.Path.Contains(word, StringComparison.OrdinalIgnoreCase)))];
-        PropertyChanged?.Invoke(this, new(nameof(Units)));
-        _isFilling = false;
-        UnitsText = Units.Count > 0 ? "" : _library is { HasLinks: true } ? "Brak jednostek o tej nazwie." : "Jednostki pojawią się, gdy skończy się odczyt powiązań między plikami.";
-        PropertyChanged?.Invoke(this, new(nameof(UnitsText)));
-        PropertyChanged?.Invoke(this, new(nameof(SelectedUnit)));
+        Load();
+        PropertyChanged?.Invoke(this, new(null));
     }
 
     /// <param name="field">Kolejne zmiany tego samego pola cofa się razem. Pusty tekst to zawsze osobna zmiana.</param>
@@ -547,8 +609,8 @@ internal sealed class MovesModel : INotifyPropertyChanged
 
     private void Remember()
     {
-        if (!_histories.TryGetValue(_path!, out var history))
-            _histories[_path!] = history = [];
+        if (!_histories.TryGetValue(_id!, out var history))
+            _histories[_id!] = history = [];
         history.Push(_edits);
     }
 
@@ -686,6 +748,11 @@ internal sealed class MovesModel : INotifyPropertyChanged
         if (checking != _checking)
             return;
         (_check, Problem) = (check, problem);
+        // Mod mógł się zmienić poza tą zakładką, więc decyduje to, co naprawdę jest w grze.
+        if (check is { IsInGame: true })
+            MarkSaved(_id!, edits);
+        else if (check is { IsSaved: false } || check is not null && Project?.Saved == edits)
+            MarkSaved(_id!, null);
         PropertyChanged?.Invoke(this, new(null));
     }
 

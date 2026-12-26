@@ -82,17 +82,9 @@ public sealed record UnitMoveEdits(string Path, IReadOnlyDictionary<string, Move
     {
         Moves = Moves.Where(move => move.Key != key).Concat(edit.IsOriginal ? [] : [new(key, edit)]).ToDictionary(),
     };
-}
 
-/// <summary>Zmienione ruchy wszystkich jednostek.</summary>
-public sealed record MoveLibrary
-{
-    public IReadOnlyList<UnitMoveEdits> Units { get; init; } = [];
+    public bool Equals(UnitMoveEdits? other) => other is not null && Path == other.Path && Reach == other.Reach
+        && Moves.Count == other.Moves.Count && Moves.All(move => other.Moves.TryGetValue(move.Key, out var edit) && edit == move.Value);
 
-    public UnitMoveEdits Find(string path) => Units.FirstOrDefault(unit => unit.Path.Equals(path, StringComparison.OrdinalIgnoreCase)) ?? new(path, new Dictionary<string, MoveEdit>());
-
-    public MoveLibrary Set(UnitMoveEdits unit) => this with
-    {
-        Units = [.. Units.Where(other => !other.Path.Equals(unit.Path, StringComparison.OrdinalIgnoreCase)), .. unit.Moves.Count == 0 ? (UnitMoveEdits[])[] : [unit]],
-    };
+    public override int GetHashCode() => HashCode.Combine(Path, Reach, Moves.Count);
 }
