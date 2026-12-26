@@ -144,6 +144,7 @@ internal static class StartupSmoke
                 await CheckDesigner(window, errors);
                 await CheckMapObject(window, session, errors);
                 await CheckModelKit(window, session, Path.Combine(work, "Czesc.glb"), errors);
+                await CheckSettings(window, session, errors);
                 await CheckLibrary(window, session, Path.Combine(work, "Czesc.glb"), errors);
                 window.Shell.Show(ViewIds.Assets, TestTexture);
                 await Task.Delay(200);
@@ -196,6 +197,34 @@ internal static class StartupSmoke
         }
         if (viewport.Options is not { Surface: SurfaceView.Textured, ShowsEdges: false })
             errors.WriteLine("Pasek podglądu nie wrócił do tekstur.");
+    }
+
+    /// <summary>Podgląd rysuje także po zmianie karty i jakości, a lista kart pokazuje prawdziwy wybór.</summary>
+    private static async Task CheckSettings(MainWindow window, CoreSession session, StringWriter errors)
+    {
+        window.Shell.Navigate(ViewIds.Settings);
+        await Task.Delay(100);
+        var view = Find<SettingsView>(window).First();
+        // Karty wybranej z listy test nie zapisuje, bo trafiłaby do ustawień Windows.
+        foreach (var name in new[] { "SmoothingBox", "DetailBox", "ShadowBox", "CacheBox" })
+        {
+            var box = Find<ComboBox>(view).First(box => box.Name == name);
+            for (var i = box.Items.Count - 1; i >= 0; i--)
+            {
+                box.SelectedIndex = i;
+                if (box.SelectedIndex != i)
+                    errors.WriteLine($"Ustawienie {name} zgubiło wybór numer {i}.");
+            }
+        }
+        var graphics = session.GraphicsOptions!;
+        if (!await WaitFor(() => Find<ComboBox>(view).First(box => box.Name == "CardBox") is { SelectedIndex: 0 } cards && cards.Items.Count == graphics.FindCards().Count + 1))
+            errors.WriteLine("Ustawienia nie pokazały kart graficznych.");
+        session.Graphics = new() { Smoothing = 8, Detail = 2, ShadowSide = 2048 };
+        window.Shell.Show(ViewIds.GameObject, TestObject);
+        if (!await WaitFor(() => Find<ModelViewport>(window).FirstOrDefault() is { HasImage: true, Problem: "" }))
+            errors.WriteLine($"Podgląd 3D nie działa z najwyższą jakością. {Find<ModelViewport>(window).FirstOrDefault()?.Problem}");
+        session.Graphics = new();
+        session.Cache = CacheSize.Automatic;
     }
 
     private static async Task CheckAnimation(MainWindow window, StringWriter errors)
@@ -658,6 +687,19 @@ internal static class StartupSmoke
         }
         if (!await WaitFor(() => Find<ModelViewport>(view).First().HasImage))
             errors.WriteLine("Biblioteka nie pokazała modelu.");
+        // Każdy wybór na liście filtrów musi zostać zaznaczony, bo lista, która gubi go przy odświeżaniu, zamykała program.
+        foreach (var filter in Find<ComboBox>(view).Where(box => box.Name.EndsWith("Filter", StringComparison.Ordinal)).ToArray())
+        {
+            for (var i = filter.Items.Count - 1; i >= 0; i--)
+            {
+                filter.SelectedIndex = i;
+                await Task.Delay(20);
+                if (filter.SelectedIndex != i)
+                    errors.WriteLine($"Lista {filter.Name} w bibliotece zgubiła wybór numer {i}.");
+            }
+        }
+        Find<ListBox>(view).First(list => list.Name == "ItemList").SelectedIndex = 0;
+        await Task.Delay(100);
         Find<CheckBox>(view).First(box => box.Name == "Favorite").IsChecked = true;
         if (session.PartLibrary.Items is not [{ IsFavorite: true }])
             errors.WriteLine("Biblioteka nie zapisała etykiety.");

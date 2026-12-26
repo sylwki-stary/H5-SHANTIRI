@@ -40,7 +40,7 @@ internal sealed record PaintSurface(Vector3[] Places, Vector3[] Normals, Vector2
 internal static class PartPainter
 {
     // Na mniejszej teksturze obrazek i cienki pędzel byłyby rozmazane, więc jej kopia dostaje boki dwa razy dłuższe.
-    private const int SmallTexture = 512, LargestDecal = 2048;
+    private const int SmallTexture = 512, LargestDecal = 4096;
 
     // Karta graficzna miesza sąsiednie piksele, więc kolor musi wyjść trochę poza trójkąt.
     private const float Margin = 1.5f;

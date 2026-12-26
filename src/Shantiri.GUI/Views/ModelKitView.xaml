@@ -310,7 +310,6 @@
                           ToolTip="Program uprości cały plik do tylu trójkątów, zanim go podzieli. Kształt i tekstury zostają, a plik w bibliotece się nie zmienia." />
                 <TextBlock Text="{Binding TrianglesText}" Style="{DynamicResource Secondary}" VerticalAlignment="Center" Margin="0,0,0,8" />
               </WrapPanel>
-              <TextBlock Text="{Binding LightText}" Style="{StaticResource OptionalText}" Margin="0,0,0,8" />
               <TextBlock Text="{Binding Warning}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="0,0,0,8" />
               <TextBlock Text="{Binding Problem}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource ErrorText}" Margin="0,0,0,8" />
               <WrapPanel>

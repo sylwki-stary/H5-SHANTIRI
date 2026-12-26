@@ -8,7 +8,7 @@ namespace Shantiri.Assets.Kits;
 /// <summary>Obrazy odczytane z plików części. Części pocięte z jednego modelu mają te same tekstury, więc każda czyta się i kompresuje tylko raz.</summary>
 internal sealed class PictureCache
 {
-    private const int Kept = 8;
+    private const int LeastKept = 8;
 
     private readonly Lock _lock = new();
     private readonly LinkedList<(string Key, TextureImage Image, IReadOnlyList<TextureImage> Levels)> _known = [];
@@ -35,7 +35,7 @@ internal sealed class PictureCache
             lock (_lock)
             {
                 _known.AddFirst((key, image, levels));
-                if (_known.Count > Kept)
+                if (_known.Count > LeastKept * CacheBudget.Times)
                     _known.RemoveLast();
             }
         return (image, levels);

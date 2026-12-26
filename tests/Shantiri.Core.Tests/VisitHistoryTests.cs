@@ -59,7 +59,7 @@ public sealed class VisitHistoryTests
     public void Oldest_places_are_forgotten()
     {
         var history = new VisitHistory<string>("start");
-        for (var i = 0; i < 500; i++)
+        for (var i = 0; i < VisitHistory<string>.MaxPlaces + 300; i++)
             history.Visit($"{i}");
         while (history.CanGoBack)
             history.GoBack();

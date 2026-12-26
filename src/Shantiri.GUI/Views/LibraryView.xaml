@@ -41,8 +41,8 @@
         </DockPanel>
         <WrapPanel Margin="0,0,0,8">
           <ComboBox x:Name="KindFilter" ItemsSource="{Binding Kinds}" SelectedItem="{Binding Kind}" Width="160" Margin="0,0,8,0" AutomationProperties.Name="Rodzaj elementu" />
-          <ComboBox ItemsSource="{Binding UnitNames}" SelectedItem="{Binding Unit}" Width="170" Margin="0,0,8,0" AutomationProperties.Name="Do czego pasuje" />
-          <ComboBox ItemsSource="{Binding FactionFilters}" SelectedItem="{Binding FactionFilter}" Width="150" Margin="0,0,12,0" AutomationProperties.Name="Frakcja" />
+          <ComboBox x:Name="UnitFilter" ItemsSource="{Binding UnitNames}" SelectedItem="{Binding Unit}" Width="170" Margin="0,0,8,0" AutomationProperties.Name="Do czego pasuje" />
+          <ComboBox x:Name="FactionFilter" ItemsSource="{Binding FactionFilters}" SelectedItem="{Binding FactionFilter}" Width="150" Margin="0,0,12,0" AutomationProperties.Name="Frakcja" />
           <ComboBox x:Name="SetFilter" ItemsSource="{Binding Sets}" SelectedItem="{Binding Set}" Width="170" Margin="0,0,12,0" AutomationProperties.Name="Komplet"
                     Visibility="{Binding HasSets, Converter={StaticResource ShowWhen}}" ToolTip="Pokazuje i zaznacza elementy zapisane razem" />
           <CheckBox Content="Ulubione" IsChecked="{Binding OnlyFavorites}" VerticalAlignment="Center" Margin="0,0,16,0" />

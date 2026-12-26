@@ -415,8 +415,8 @@ internal sealed class ModelWorkshop : IModelWorkshop
         var images = new SceneImages(scene, _decode);
         int[] numbers = [.. meshes.Select(mesh => mesh.Material).Distinct()];
         SourceMaterial[] materials = [.. numbers.Select((number, i) => new SourceMaterial(number < 0 ? $"bialy_{i + 1}" : scene.Materials[number].Name, i, AssetReader.CreateLook(scene, images, number), null))];
-        SourcePart[] parts = [.. meshes.Index().SelectMany(mesh => AssetReader.Divide(reader.FillSkin(mesh.Item, isAddition: true)).Select((piece, i) => new SourcePart(mesh.Index, i, 0, mesh.Item.Node,
-            Array.IndexOf(numbers, mesh.Item.Material), PartBuilder.Build(piece, [], [.. Enumerable.Repeat(-1, piece.Indices.Length)], isSkinned: true, out _).ToMeshPart(Vector3.Zero))))];
+        SourcePart[] parts = [.. meshes.Index().SelectMany(mesh => AssetReader.Divide(reader.FillSkin(mesh.Item, isAddition: true)).Select((piece, i) => (Mesh: mesh, Piece: piece, Number: i))).AsParallel().AsOrdered()
+            .Select(part => new SourcePart(part.Mesh.Index, part.Number, 0, part.Mesh.Item.Node, Array.IndexOf(numbers, part.Mesh.Item.Material), PartBuilder.Build(part.Piece, [], [.. Enumerable.Repeat(-1, part.Piece.Indices.Length)], isSkinned: true, out _).ToMeshPart(Vector3.Zero)))];
         cancellation.ThrowIfCancellationRequested();
         var model = new RelativeModel(new(_source, parts, materials), _source, isCopy: false);
         cancellation.ThrowIfCancellationRequested();

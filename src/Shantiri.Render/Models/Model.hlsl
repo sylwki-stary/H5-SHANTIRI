@@ -393,6 +393,8 @@ float4 Outline(float2 uv : TEXCOORD0) : COLOR0
 }
 
 // Mapa cienia. Wyższy punkt leży na niej bliżej. H5-Render: docs/pseudocode/shadows.md §5, programy VS13, PS39, PS38
+float ShadowPoint : register(c56);    // odwrotność boku mapy cienia
+
 struct ShadowCorner
 {
     float4 position : POSITION;
@@ -405,7 +407,7 @@ ShadowCorner FindShadowCorner(float3 position, float2 uv)
     ShadowCorner o;
     float3 place = FindShadowPlace(position);
     // Pół punktu przesunięcia, bo w Direct3D 9 środek punktu obrazu leży na jego rogu.
-    o.position = float4(place.x * 2 - 1 - 1.0 / 1024, 1 - place.y * 2 + 1.0 / 1024, saturate(0.5 - 0.1 * position.z * ShadowHeightScale), 1);
+    o.position = float4(place.x * 2 - 1 - ShadowPoint, 1 - place.y * 2 + ShadowPoint, saturate(0.5 - 0.1 * position.z * ShadowHeightScale), 1);
     o.uv = uv;
     o.height = place.z;
     return o;

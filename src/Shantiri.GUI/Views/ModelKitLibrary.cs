@@ -8,7 +8,7 @@ namespace Shantiri.GUI.Views;
 /// <param name="Value">Null oznacza, że program niczego nie upraszcza.</param>
 internal sealed record LimitChoice(int? Value)
 {
-    public static IReadOnlyList<LimitChoice> All { get; } = [.. new int?[] { null, 100_000, 50_000, 20_000, 10_000, 5_000, 2_000 }.Select(value => new LimitChoice(value))];
+    public static IReadOnlyList<LimitChoice> All { get; } = [.. new int?[] { null, 200_000, 100_000, 50_000, 20_000, 10_000, 5_000, 2_000 }.Select(value => new LimitChoice(value))];
 
     public override string ToString() => Value is { } value ? $"Do {value:N0} trójkątów" : "Jak w pliku";
 }
@@ -64,11 +64,8 @@ internal sealed class ModelKitLibrary : LibraryRows
 {
     private const string PictureKey = "biblioteka:";
 
-    /// <summary>Gęstszy plik dopasowuje się długo, więc przymiarka pokazuje jego lżejszą wersję.</summary>
-    private const int MostTried = 50_000, LightLimit = 20_000;
-
-    /// <summary>Tyle ostatnio przymierzanych elementów zostaje w pamięci, więc powrót do nich jest natychmiastowy.</summary>
-    private const int Kept = 6;
+    /// <summary>Co najmniej tyle ostatnio przymierzanych elementów zostaje w pamięci, więc powrót do nich jest natychmiastowy.</summary>
+    private const int LeastKept = 6;
 
     private readonly CoreSession _session;
     private readonly PartPictures _pictures;
@@ -220,10 +217,10 @@ internal sealed class ModelKitLibrary : LibraryRows
             var (chosen, isExact) = (0.0, true);
             foreach (var tile in Selected)
             {
-                // Lżejsza wersja mówi, jaką częścią pliku są zaznaczone części, a dokładna liczba będzie znana po dodaniu.
+                // Zanim nowa dokładność będzie gotowa, poprzednia mówi, jaką częścią pliku są zaznaczone części.
                 var known = FindShown(tile);
                 var (all, taken) = (known?.Pieces.Sum(piece => piece.Triangles) ?? 0, Tiles.Where(piece => piece.Item == tile && piece.IsChosen).Sum(piece => piece.Piece.Triangles));
-                if (IsExact(tile) && FindFitted(tile) is not null)
+                if (FindFitted(tile) is not null)
                     chosen += taken;
                 else
                     (chosen, isExact) = (chosen + Math.Min(tile.Item.Facts?.Triangles ?? 0, Limit.Value ?? int.MaxValue) * (all > 0 ? (double)taken / all : 1), false);
@@ -231,9 +228,6 @@ internal sealed class ModelKitLibrary : LibraryRows
             return string.Create(culture, $"Zaznaczone: {(isExact ? "" : "około ")}{(isExact ? chosen : 100 * Math.Round(chosen / 100)):N0}. Cała jednostka z gry: {_workshop.Original.Parts.Sum(part => part.Mesh.Indices.Length / 3):N0}.");
         }
     }
-
-    /// <summary>Czego przymiarka nie pokazuje.</summary>
-    public string LightText => Selected.Any(tile => !IsExact(tile)) ? "Plik jest gęsty, więc przymiarka pokazuje jego lżejszą wersję. Do zestawu trafi dokładność wybrana powyżej i potrwa to dłużej." : "";
 
     // Części
 
@@ -256,18 +250,15 @@ internal sealed class ModelKitLibrary : LibraryRows
     {
         var (key, tiles) = (CreateKey(tile), Tiles.Where(piece => piece.Item == tile).ToArray());
         PieceTile[] chosen = [.. tiles.Where(piece => piece.IsChosen).OrderBy(piece => piece.Order)];
-        return new LibraryTake(tile.Item, key.Stamp, Limit.Value, IsExact(tile) && FindFitted(tile) is not null ? [.. chosen.Select(piece => piece.Piece)] : null,
+        return new LibraryTake(tile.Item, key.Stamp, Limit.Value, FindFitted(tile) is not null ? [.. chosen.Select(piece => piece.Piece)] : null,
             chosen.Length == tiles.Length ? null : [.. chosen.Select(piece => piece.Piece.Key)]);
     })];
 
     private FitKey CreateKey(LibraryTile tile)
     {
         var limit = Limit.Value < tile.Item.Facts?.Triangles ? Limit.Value : null;
-        return new(tile.Id, PartLibrary.FindStamp(_session.PartLibrary.GetPath(tile.Item)), tile.Item.Kind, IsExact(tile) ? limit : LightLimit);
+        return new(tile.Id, PartLibrary.FindStamp(_session.PartLibrary.GetPath(tile.Item)), tile.Item.Kind, limit);
     }
-
-    /// <summary>Przymiarka pokazuje dokładnie to, co trafi do zestawu.</summary>
-    private bool IsExact(LibraryTile tile) => Math.Min(tile.Item.Facts?.Triangles ?? 0, Limit.Value ?? int.MaxValue) <= MostTried;
 
     private (FitKey Key, IReadOnlyList<LibraryPiece> Pieces, string Problem)? FindFitted(LibraryTile tile)
     {
@@ -379,7 +370,7 @@ internal sealed class ModelKitLibrary : LibraryRows
             // Zaznaczone elementy zostają zawsze, choćby było ich więcej.
             _fitted.Add((key, pieces ?? [], problem));
             var used = Selected.Select(CreateKey).ToHashSet();
-            while (_fitted.Count > Kept && _fitted.FindIndex(known => !used.Contains(known.Key)) is >= 0 and var old)
+            while (_fitted.Count > LeastKept * CacheBudget.Times && _fitted.FindIndex(known => !used.Contains(known.Key)) is >= 0 and var old)
                 _fitted.RemoveAt(old);
         }
         catch (OperationCanceledException)

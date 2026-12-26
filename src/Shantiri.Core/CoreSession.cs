@@ -29,6 +29,9 @@ public sealed class CoreSession : INotifyPropertyChanged
         _settings = store.Load(out var error);
         if (error is not null)
             ReportSettings($"Nie odczytano ustawień, użyto domyślnych. {error}");
+        if (GraphicsOptions is { } graphics)
+            graphics.Settings = _settings.Graphics;
+        CacheBudget.Choose(_settings.Cache);
         _projects = store.LoadProjects(out var damage);
         if (damage is not null)
             Messages.Report("projects", new Message(MessageSeverity.Warning, $"Nie odczytano projektów. Plik został obok jako projects.damaged.json. {damage}", ViewIds.MapObject));
@@ -43,6 +46,9 @@ public sealed class CoreSession : INotifyPropertyChanged
 
     /// <summary>Rysuje podgląd modeli. Null w testach, które go nie potrzebują.</summary>
     public IModelRenderer? Renderer { get; }
+
+    /// <summary>Wybór karty graficznej. Null, gdy to, co rysuje podgląd, nie daje wyboru.</summary>
+    public IGraphicsOptions? GraphicsOptions => Renderer as IGraphicsOptions;
 
     /// <summary>Porusza modelami w podglądzie. Null w testach, które go nie potrzebują.</summary>
     public IAnimator? Animator { get; }
@@ -109,6 +115,35 @@ public sealed class CoreSession : INotifyPropertyChanged
                 return;
             SaveSettings(_settings with { SharpTextures = value });
             PropertyChanged?.Invoke(this, new(nameof(SharpTextures)));
+        }
+    }
+
+    /// <summary>Karta graficzna i jakość podglądu.</summary>
+    public GraphicsSettings Graphics
+    {
+        get => _settings.Graphics;
+        set
+        {
+            if (value == _settings.Graphics)
+                return;
+            SaveSettings(_settings with { Graphics = value });
+            if (GraphicsOptions is { } graphics)
+                graphics.Settings = value;
+            PropertyChanged?.Invoke(this, new(nameof(Graphics)));
+        }
+    }
+
+    /// <summary>Ile gotowych obrazów i części zostaje w pamięci.</summary>
+    public CacheSize Cache
+    {
+        get => _settings.Cache;
+        set
+        {
+            if (value == _settings.Cache)
+                return;
+            SaveSettings(_settings with { Cache = value });
+            CacheBudget.Choose(value);
+            PropertyChanged?.Invoke(this, new(nameof(Cache)));
         }
     }
 

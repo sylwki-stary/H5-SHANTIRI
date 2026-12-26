@@ -12,6 +12,8 @@ public sealed record AppSettings
     public float SoundVolume { get; init; } = 0.75f;
     public bool AnimationSounds { get; init; } = true;
     public bool SceneMusic { get; init; } = true;
+    public GraphicsSettings Graphics { get; init; } = new();
+    public CacheSize Cache { get; init; }
     public Workspace Workspace { get; init; } = new();
 }
 

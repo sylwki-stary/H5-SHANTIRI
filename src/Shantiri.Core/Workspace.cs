@@ -7,8 +7,8 @@ namespace Shantiri.Core;
 public sealed record Workspace
 {
     /// <summary>Każda karta trzyma w pamięci swój model, a mapa zajmuje jej dużo.</summary>
-    public const int MaxTabs = 10;
-    public const int MaxRecent = 30;
+    public const int MaxTabs = 40;
+    public const int MaxRecent = 100;
 
     /// <summary>Obiekty otwarte w kartach, w kolejności kart.</summary>
     public IReadOnlyList<string> Tabs { get; init; } = [];

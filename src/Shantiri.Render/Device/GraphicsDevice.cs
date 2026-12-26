@@ -13,8 +13,10 @@ internal sealed unsafe class GraphicsDevice : IDisposable
 {
     private readonly ComObject _direct3D;
     private readonly ComObject _device;
+    private readonly int _adapter;
 
-    public GraphicsDevice()
+    /// <param name="adapter">Numer karty w Direct3D 9.</param>
+    public GraphicsDevice(int adapter)
     {
         Check(Direct3DCreate9Ex(SdkVersion, out var direct3D), "uruchomienie Direct3D 9");
         _direct3D = new(direct3D);
@@ -28,7 +30,7 @@ internal sealed unsafe class GraphicsDevice : IDisposable
         foreach (var vertices in new[] { hardwareVertices, softwareVertices })
         {
             result = ((delegate* unmanaged[Stdcall]<nint, uint, int, nint, uint, PresentParameters*, void*, nint*, int>)_direct3D.Method(20))(
-                _direct3D.Pointer, 0, 1, window, multithreaded | keepFloatPrecision | vertices, &present, null, &device);
+                _direct3D.Pointer, (uint)adapter, 1, window, multithreaded | keepFloatPrecision | vertices, &present, null, &device);
             if (result >= 0)
                 break;
         }
@@ -36,6 +38,7 @@ internal sealed unsafe class GraphicsDevice : IDisposable
             _direct3D.Dispose();
         Check(result, "połączenie z kartą graficzną");
         _device = new(device);
+        _adapter = adapter;
     }
 
     public void Dispose()
@@ -44,28 +47,42 @@ internal sealed unsafe class GraphicsDevice : IDisposable
         _direct3D.Dispose();
     }
 
-    /// <summary>Największa liczba próbek wygładzania, do czterech, którą karta umie razem z głębią.</summary>
-    public int FindSamples()
+    /// <summary>Największa liczba próbek wygładzania, którą karta umie razem z głębią.</summary>
+    /// <param name="most">Więcej nie trzeba.</param>
+    public int FindSamples(int most)
     {
-        foreach (var samples in new[] { 4, 2 })
-            if (Supports(FormatColor, samples) && Supports(FormatDepth, samples))
+        foreach (var samples in new[] { 8, 4, 2 })
+            if (samples <= most && Supports(FormatColor, samples) && Supports(FormatDepth, samples))
                 return samples;
         return 0;
 
         bool Supports(int format, int samples) =>
             ((delegate* unmanaged[Stdcall]<nint, uint, int, int, int, int, uint*, int>)_direct3D.Method(11))(
-                _direct3D.Pointer, 0, 1, format, 1, samples, null) >= 0;
+                _direct3D.Pointer, (uint)_adapter, 1, format, 1, samples, null) >= 0;
     }
 
     /// <summary>Najmocniejszy filtr anizotropowy karty albo 1, gdy go nie ma.</summary>
     public int FindMaxAnisotropy()
     {
-        // Miejsca pól w D3DCAPS9 z d3d9caps.h.
-        const int size = 304, textureFilterCaps = 64, maxAnisotropy = 108;
+        const int textureFilterCaps = 64, maxAnisotropy = 108;
         const uint minifyAnisotropic = 0x400;
+        return ((uint)ReadLimit(textureFilterCaps) & minifyAnisotropic) != 0 ? Math.Max(1, ReadLimit(maxAnisotropy)) : 1;
+    }
+
+    /// <summary>Najdłuższy bok obrazu, na którym karta umie rysować.</summary>
+    public int FindMaxSide()
+    {
+        const int maxWidth = 88, maxHeight = 92, usual = 4096;
+        return Math.Min(ReadLimit(maxWidth), ReadLimit(maxHeight)) is > 0 and var side ? side : usual;
+    }
+
+    /// <param name="place">Miejsce pola w D3DCAPS9 z d3d9caps.h.</param>
+    /// <returns>Zero, gdy karta tego nie podaje.</returns>
+    private int ReadLimit(int place)
+    {
+        const int size = 304;
         var caps = stackalloc byte[size];
-        var result = ((delegate* unmanaged[Stdcall]<nint, void*, int>)_device.Method(7))(_device.Pointer, caps);
-        return result >= 0 && (*(uint*)(caps + textureFilterCaps) & minifyAnisotropic) != 0 ? Math.Max(1, *(int*)(caps + maxAnisotropy)) : 1;
+        return ((delegate* unmanaged[Stdcall]<nint, void*, int>)_device.Method(7))(_device.Pointer, caps) >= 0 ? *(int*)(caps + place) : 0;
     }
 
     public ComObject CreateTexture(IReadOnlyList<TextureImage> levels) => CreateFilled(pool => CreateTexture(levels, pool), source =>
@@ -253,11 +270,17 @@ internal sealed unsafe class GraphicsDevice : IDisposable
 
     public void End() => Check(((delegate* unmanaged[Stdcall]<nint, int>)_device.Method(42))(_device.Pointer), "koniec rysowania");
 
-    /// <summary>Scala próbki wygładzania i kopiuje obraz do zwykłej pamięci.</summary>
-    public TextureImage Read(ComObject target, ComObject resolved, ComObject readable, int width, int height)
+    /// <summary>Kopiuje obraz na karcie: scala próbki wygładzania albo zmienia wielkość. Obu naraz nie każda karta umie.</summary>
+    public void Copy(ComObject from, ComObject to, bool isResized)
     {
+        const int none = 0, linear = 2;
         Check(((delegate* unmanaged[Stdcall]<nint, nint, void*, nint, void*, int, int>)_device.Method(34))(
-            _device.Pointer, target.Pointer, null, resolved.Pointer, null, 0), "wygładzenie obrazu");
+            _device.Pointer, from.Pointer, null, to.Pointer, null, isResized ? linear : none), "wygładzenie obrazu");
+    }
+
+    /// <summary>Kopiuje obraz do zwykłej pamięci.</summary>
+    public TextureImage Read(ComObject resolved, ComObject readable, int width, int height)
+    {
         Check(((delegate* unmanaged[Stdcall]<nint, nint, nint, int>)_device.Method(32))(_device.Pointer, resolved.Pointer, readable.Pointer), "odczyt obrazu");
         LockedRect rect;
         Check(((delegate* unmanaged[Stdcall]<nint, LockedRect*, void*, uint, int>)readable.Method(13))(readable.Pointer, &rect, null, LockReadOnly), "odczyt obrazu");

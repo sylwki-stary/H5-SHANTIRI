@@ -88,6 +88,15 @@ Mniejsze tematy są folderami w module, na przykład `Render/Lighting`, a nie os
 - **Lustra** odbijają kostkę z pola `Sky` wybranego światła. Światło bez niej nie daje odbić.
 - **Test rysowania** działa tylko w Windows. Gdzie indziej jest pomijany.
 
+### Karta graficzna i wydajność
+
+- **Kontrakt** jest w `Core/Performance.cs`: `GraphicsSettings` zapisuje się w ustawieniach programu, a `IGraphicsOptions` spełnia `ModelRenderer`. Zmiana działa od następnego obrazu i dotyczy tylko podglądu.
+- **Wybór karty.** `Render/Device/GraphicsCards.cs` bierze listę kart z DXGI, a rysować można na tych, które podaje Direct3D 9. Bez wyboru program bierze tę z największą własną pamięcią. Gdy karta odmówi, próbuje następnej.
+- **Laptop z dwiema kartami** pokazuje programowi czasem tylko jedną. Dlatego wybór z listy trafia też do ustawień grafiki Windows dla `SHANTIRI.exe` (`HKCU\Software\Microsoft\DirectX\UserGpuPreferences`) i działa po ponownym uruchomieniu programu. Powrót do „Automatycznie” usuwa ten wpis. Założenie: Windows stosuje go także do Direct3D 9. Nie sprawdzono tego na takim komputerze.
+- **Za mało pamięci na karcie** nie zatrzymuje podglądu: obraz powstaje wtedy w zwykłej wielkości, a w ostateczności bez wygładzania.
+- **Zapasy w pamięci** (miniatury, tekstury części, przymierzane elementy) rosną z pamięcią komputera. Mnoży je `CacheBudget`.
+- **Granice programu a granice gry.** Zapasy, liczba kart i dokładność podglądu to granice programu, więc można je podnosić. 65 535 wierzchołków siatki, liczba kości i wielkość tekstur wynikają z formatu gry i zostają.
+
 ## Sprawdzenie całej gry
 
 - **`CHECK_GAME.cmd`** uruchamia zbudowany program bez okna (`Host/GameCheckRun.cs`). `Core/GameCheck.cs` otwiera każdy plik tymi samymi metodami co widok Obiekt, a modele i animacje rysuje w małym rozmiarze.
@@ -225,7 +234,7 @@ Mniejsze tematy są folderami w module, na przykład `Render/Lighting`, a nie os
 - **Inna poza.** Pokrewne jednostki mają te same kości, ale siatkę połączoną z nimi czasem w innej pozie: Zbrojny ma ręce rozłożone, a Fanatyk z Renegatów stoi z bronią w ręku. `BindFit` poznaje to po tym, że każda kość leży względem nadrzędnej tak samo jak w grze, i przelicza siatkę kość po kości.
 - **Osobne bryły.** Gdy model z pliku ma inną siatkę niż jednostka, bryły ruszane tą samą jedną kością, na przykład naramiennik z okuciami, trafiają razem do jednego miejsca. Bryły, przez które przechodzi linia, dzielą kości, o ile nikt nie przesunął linii zestawu pędzlem.
 - **Kopia.** Zestaw dostaje własny plik `.glb`, więc zmiana albo usunięcie elementu w bibliotece niczego w nim nie psuje. Pliki gry powstają dopiero przy zapisie moda.
-- **Przymiarka.** Panel „Z biblioteki” ma własny podgląd i animację. `IModelWorkshop.Try` składa jednostkę z dopasowanymi częściami bez zapisywania czegokolwiek w zestawie. Zmiana zaznaczenia przerywa niepotrzebne już dopasowanie. Plik powyżej 50 000 trójkątów przymierza się w wersji uproszczonej do 20 000, a do zestawu trafia wybrana dokładność.
+- **Przymiarka.** Panel „Z biblioteki” ma własny podgląd i animację. `IModelWorkshop.Try` składa jednostkę z dopasowanymi częściami bez zapisywania czegokolwiek w zestawie. Zmiana zaznaczenia przerywa niepotrzebne już dopasowanie. Przymiarka zawsze pokazuje dokładność wybraną na liście, więc do zestawu trafiają gotowe, już policzone części.
 - **Granica trójkątów.** `SceneSimplifier` upraszcza cały plik przed podziałem na części, tą samą metodą co model na mapę (`MeshSimplifier`), więc brzegi części nadal się stykają. Plik w bibliotece zostaje bez zmian.
 - **Nowa wersja pliku.** Część pamięta w `KitSource`, z którego elementu, z której jego wersji, z której części i z jaką granicą powstała. Wersja to rozmiar i czas zapisu pliku. Gdy jest inna, zestaw proponuje aktualizację, a sam niczego nie zmienia. Części dodane przed tym etapem nie mają źródła, więc trzeba je raz dodać od nowa.
 - **Przeniesienie zmian.** `PartRenewer` szuka na nowej siatce miejsc najbliższych tym na starej. Położenie, ruch, materiał i kolory całej części przechodzą zawsze, usunięte kawałki, naklejki i przypięte efekty według miejsca, a malowanie, własna tekstura i kolory fragmentów tylko wtedy, gdy układ tekstury jest ten sam. Czego się nie da przenieść, o tym mówi komunikat. To pomoc edytora, a nie zachowanie gry. Każda wersja części ma w zestawie własny plik, więc „Cofnij” wraca do poprzedniej, a nieużywane pliki znikają przy następnym starcie programu.

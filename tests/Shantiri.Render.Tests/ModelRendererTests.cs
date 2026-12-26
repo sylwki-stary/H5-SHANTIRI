@@ -177,7 +177,7 @@ public sealed class ModelRendererTests
     public void Placed_part_has_its_own_box_and_sways_in_its_own_time()
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Direct3D 9 jest tylko w Windows.");
-        using var device = new GraphicsDevice();
+        using var device = new GraphicsDevice(0);
         var part = new ModelPart(new([new(new(0, 0, 0), Vector3.UnitZ, default, default, 0), new(new(2, 4, 6), Vector3.UnitZ, default, default, 0)], [0, 1, 0], []), new());
         using var buffers = new PartBuffers(device, part);
         var place = Matrix4x4.CreateScale(2) * Matrix4x4.CreateRotationZ(MathF.PI / 2) * Matrix4x4.CreateTranslation(10, 0, 0);
@@ -189,6 +189,23 @@ public sealed class ModelRendererTests
         Assert.Equal(0.5f, placed.GetRows()[3].X, 0.001f);
         Assert.NotEqual(0, placed.FindWindPhase());
         Assert.Equal(0, new PlacedPart(part, buffers, Matrix4x4.Identity, 1).FindWindPhase());
+    }
+
+    [Fact]
+    public void Picture_keeps_its_size_and_place_with_any_graphics_settings()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Direct3D 9 jest tylko w Windows.");
+        var wall = new ModelContent("quad", [new(new([.. new Vector2[] { new(-1, -1), new(1, -1), new(1, 1), new(-1, 1) }.Select(corner => new MeshVertex(new(corner.X, 0, corner.Y), -Vector3.UnitY, default, default, uint.MaxValue))],
+            [0, 1, 2, 0, 2, 3], []), new() { Texture = new([new(1, 1, [200, 0, 0, 255])], false, false), IsSelfLit = true })], new(-1, 0, -1), new(1, 0, 1), []);
+        using var renderer = new ModelRenderer();
+
+        foreach (var settings in new GraphicsSettings[] { new(), new() { Smoothing = 0 }, new() { Smoothing = 8, Detail = 2, ShadowSide = 4096 }, new() { Smoothing = 0, Detail = 1.5f }, new() { Card = "removed" } })
+        {
+            renderer.Settings = settings;
+            var image = renderer.Draw(wall, new(SceneLight.Default, Camera, 101, 51, default));
+            Assert.Equal((101, 51), (image.Width, image.Height));
+            Assert.Equal((200, 0), (image.Pixels[(25 * 101 + 50) * 4], image.Pixels[(25 * 101 + 80) * 4]));
+        }
     }
 
     [Fact]
@@ -374,7 +391,7 @@ public sealed class ModelRendererTests
     public void Sun_flares_fade_when_something_hides_the_sun()
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Direct3D 9 jest tylko w Windows.");
-        using var device = new GraphicsDevice();
+        using var device = new GraphicsDevice(0);
         // Promienie lecą naprzeciw kamery, a ściana stoi do słońca przodem albo tyłem.
         var view = ViewTransform.Create(Camera, Vector3.Zero, 2, 1);
         var flares = new SunFlares(90, 270, [new(new([new(1, 1, [255, 255, 255, 255])], false, false), 1, 0, false)], null);

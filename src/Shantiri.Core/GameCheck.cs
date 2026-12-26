@@ -41,7 +41,7 @@ public readonly record struct GameCheckProgress(int Done, int Count, int Finding
 /// <param name="exchange">Bez niego nic nie jest eksportowane na próbę.</param>
 public sealed class GameCheck(IResourceLibrary library, IModelRenderer? renderer, IAnimator? animator, IModelExchange? exchange = null)
 {
-    private const int Side = 64, LargeSide = 512, MaxWorkers = 6, SlowestShown = 15;
+    private const int Side = 64, LargeSide = 512, SlowestShown = 15;
     private const float FieldOfView = 35;
     private const string MapType = "AdvMapDesc";
 
@@ -60,13 +60,16 @@ public sealed class GameCheck(IResourceLibrary library, IModelRenderer? renderer
     private readonly Lock _drawing = new();
     private int _done, _models, _pictures, _exchanges;
 
+    // Założenie: jeden plik potrzebuje do dwóch gigabajtów pamięci.
+    private static int FindWorkers() => (int)Math.Clamp(CacheBudget.Memory / (2 * GraphicsCard.Gigabyte), 1, Environment.ProcessorCount);
+
     /// <summary>Działa długo, więc wołaj poza wątkiem okna.</summary>
     public GameCheckResult Run(IProgress<GameCheckProgress>? progress = null, CancellationToken cancellation = default)
     {
         // Mapa potrzebuje dużo pamięci, więc na końcu mapy idą pojedynczo.
         foreach (var group in library.Files.GroupBy(file => file.ObjectType == MapType).OrderBy(group => group.Key))
             Parallel.ForEach(Partitioner.Create(group, EnumerablePartitionerOptions.NoBuffering),
-                new() { CancellationToken = cancellation, MaxDegreeOfParallelism = group.Key ? 1 : Math.Min(MaxWorkers, Environment.ProcessorCount) }, file =>
+                new() { CancellationToken = cancellation, MaxDegreeOfParallelism = group.Key ? 1 : FindWorkers() }, file =>
                 {
                     var start = Stopwatch.GetTimestamp();
                     var isShown = false;

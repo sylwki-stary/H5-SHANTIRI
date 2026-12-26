@@ -27,14 +27,24 @@ internal sealed class LibraryModel : LibraryRows
 
     // Filtry
 
-    public IReadOnlyList<string> UnitNames => [AnyUnit, Universal, .. Shelf.Tiles.SelectMany(tile => tile.Item.Units ?? []).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase), NoUnit];
+    /// <summary>Nowa lista tylko wtedy, gdy nazwy są inne. Pole wyboru gubi zaznaczenie przy każdej podmianie listy i odczytuje ją od nowa bez końca.</summary>
+    public IReadOnlyList<string> UnitNames
+    {
+        get
+        {
+            string[] names = [AnyUnit, Universal, .. Shelf.Tiles.SelectMany(tile => tile.Item.Units ?? []).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase), NoUnit];
+            return names.SequenceEqual(field) ? field : field = names;
+        }
+    } = [];
 
     public string Unit
     {
         get;
         set
         {
-            field = value ?? field;
+            if (value is null || value == field)
+                return;
+            field = value;
             Filter();
         }
     } = AnyUnit;
@@ -46,7 +56,9 @@ internal sealed class LibraryModel : LibraryRows
         get;
         set
         {
-            field = value ?? field;
+            if (value is null || value == field)
+                return;
+            field = value;
             Filter();
         }
     } = AnyFaction;

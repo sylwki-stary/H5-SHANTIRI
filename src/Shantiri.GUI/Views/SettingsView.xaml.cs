@@ -7,6 +7,8 @@ namespace Shantiri.GUI.Views;
 
 public partial class SettingsView : UserControl
 {
+    private PerformanceModel? _performance;
+
     public SettingsView()
     {
         InitializeComponent();
@@ -14,6 +16,15 @@ public partial class SettingsView : UserControl
         {
             Session.PropertyChanged += SessionChanged;
             ShowGame();
+            _performance = new(Session);
+            Performance.DataContext = _performance;
+            if (IsVisible)
+                _performance.FindCards();
+        };
+        IsVisibleChanged += (_, _) =>
+        {
+            if (IsVisible)
+                _performance?.FindCards();
         };
     }
 

@@ -7,7 +7,7 @@ namespace Shantiri.Assets.Exchange;
 /// <summary>Czyta scenę z pliku .glb. Rozumie to, co zapisują edytory, a czego nie, mówi wprost.</summary>
 internal sealed class GltfReader
 {
-    private const int MaxValues = 50_000_000;
+    private const int MaxValues = 500_000_000;
 
     // Kolejność według numerów typów z glTF, od 5120.
     private static readonly int[] Sizes = [1, 1, 2, 2, 0, 4, 4];

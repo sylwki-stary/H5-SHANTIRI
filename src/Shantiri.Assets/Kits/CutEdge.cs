@@ -87,7 +87,15 @@ internal sealed class CutEdge
         [.. parts.SelectMany(part => part.Vertices).Select(vertex => FindPoint(vertex.Position)).Where(point => point >= 0)];
 
     /// <summary>Punkt krawędzi w tym miejscu albo -1.</summary>
-    private int FindPoint(Vector3 place) => _index.FindNearest(place) is >= 0 and var point && Vector3.Distance(_points[point].Position, place) <= SameDistance * _size ? point : -1;
+    // Szuka tylko tuż obok, bo prawie wszystkie wierzchołki gęstej części leżą daleko od krawędzi.
+    private int FindPoint(Vector3 place)
+    {
+        var (found, best) = (-1, float.MaxValue);
+        foreach (var point in _index.Find(place, SameDistance * _size))
+            if (Vector3.Distance(_points[point].Position, place) is var distance && (distance < best || distance == best && point < found))
+                (found, best) = (point, distance);
+        return found;
+    }
 
     private static ImportedVertex Snap(ImportedVertex vertex, EdgePoint point)
     {
@@ -198,9 +206,35 @@ internal sealed class CutEdge
 
         public void Move(Vector3 from, Vector3 to)
         {
-            for (var i = 0; i < Vertices.Count; i++)
-                if (Vertices[i].Position == from)
-                    Vertices[i] = Vertices[i] with { Position = to };
+            if (from == to || !Places.Remove(from, out var moved))
+                return;
+            foreach (var i in moved)
+                Vertices[i] = Vertices[i] with { Position = to };
+            if (Places.TryGetValue(to, out var known))
+                known.AddRange(moved);
+            else
+                Places.Add(to, moved);
+        }
+
+        /// <summary>Wierzchołki w każdym miejscu.</summary>
+        private Dictionary<Vector3, List<int>> Places
+        {
+            get
+            {
+                if (field is not null)
+                    return field;
+                var places = new Dictionary<Vector3, List<int>>();
+                for (var i = 0; i < Vertices.Count; i++)
+                    AddPlace(places, i);
+                return field = places;
+            }
+        }
+
+        private void AddPlace(Dictionary<Vector3, List<int>> places, int vertex)
+        {
+            if (!places.TryGetValue(Vertices[vertex].Position, out var known))
+                places.Add(Vertices[vertex].Position, known = []);
+            known.Add(vertex);
         }
 
         /// <summary>Dzieli trójkąt na dwa nowym punktem na jego krawędzi.</summary>
@@ -211,8 +245,10 @@ internal sealed class CutEdge
             var along = to.Position - from.Position;
             var part = Math.Clamp(Vector3.Dot(place - from.Position, along) / along.LengthSquared(), 0, 1);
             var normal = Vector3.Lerp(from.Normal, to.Normal, part);
+            var places = Places;
             Vertices.Add(new(place, normal.LengthSquared() > 0 ? Vector3.Normalize(normal) : from.Normal, Vector2.Lerp(from.Texture, to.Texture, part), Vector2.Lerp(from.Texture2, to.Texture2, part), from.Skin));
             var middle = Vertices.Count - 1;
+            AddPlace(places, middle);
             (Indices[triangle * 3], Indices[triangle * 3 + 1], Indices[triangle * 3 + 2]) = (a, middle, c);
             Indices.AddRange([middle, b, c]);
             if (_numbers.Count > 0)
