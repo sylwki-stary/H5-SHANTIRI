@@ -43,6 +43,7 @@ internal sealed class ModelWorkshop : IModelWorkshop
     private readonly Lazy<BodyShape> _shape;
     private readonly Lazy<UnitFiles> _units;
     private readonly Lazy<UnitMoves> _moves;
+    private readonly Lazy<ModelContent> _unchanged;
     private (ReadyPart? Source, ReadyPart Part, Dictionary<int, TextureMap> Maps) _textures = (null, null!, []);
     private (ReadyPart? Part, byte[]? Removed, PieceFinder? Finder) _pieces;
 
@@ -63,6 +64,8 @@ internal sealed class ModelWorkshop : IModelWorkshop
         _shape = new(() => new(_source.Skeleton, _size));
         _units = new(() => new(game, _clean, Model));
         _moves = new(() => new(game, _clean, Model, _source.Skeleton, animator, _units.Value));
+        _unchanged = new(() => (_clean.GetFile(model) ?? Model) is var file && _clean.ReadModel(file, _clean.ReadObject(file)) is { } content ? content
+            : throw new InvalidDataException($"Nie da się pokazać oryginału modelu {model}."));
         _vertices = new(() => [.. _source.Parts.Select(part => GamePiece.ReadVertices(part).ToArray())]);
         _scene = new(() => new ModelExporter(_source, animator).Export().Scene);
     }
@@ -79,6 +82,7 @@ internal sealed class ModelWorkshop : IModelWorkshop
     public (IReadOnlyList<KitSlot> Slots, byte[] Cut) Propose() => CutPlanner.Plan(_source, _mesh);
 
     public ResourceFile Model { get; }
+    public ModelContent Original => _unchanged.Value;
     public string Shape => _mesh.Shape;
     public IReadOnlyList<string> Bones => [.. _source.Skeleton?.Bones.Select(bone => bone.Name) ?? []];
     public float Height => Math.Max(1e-3f, _source.Content.Max.Z - _source.Content.Min.Z);

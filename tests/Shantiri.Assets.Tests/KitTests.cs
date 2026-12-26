@@ -878,6 +878,9 @@ public sealed class KitTests : IDisposable
         Assert.Equal(kit.Slots, workshop.Propose().Slots);
         Assert.Equal(kit.Cut, workshop.Propose().Cut);
         Assert.True(workshop.Compose(kit, new()).IsInGame);
+        // Do porównania służy zawsze model z gry, a nie wersja, od której zaczyna zestaw.
+        Assert.Equal(GetTriangles(Read(_library, Model)), GetTriangles(workshop.Original));
+        Assert.NotEqual(model.Parts.Count, workshop.Original.Parts.Count);
 
         // W grze bez moda ten sam wygląd trzeba zapisać od nowa, razem z teksturą.
         workshop = _designer.Open(_library, _store.Load(out _).Single(known => known.Name == "Nowy"), _store.GetFolder(kit));
