@@ -99,18 +99,18 @@ public sealed class MoveStudio(IMoveShaper shaper) : IMoveStudio
             var content = Find(key).Content;
             // Ruch innej jednostki nie mówi nic o widoczności siatek tej. Smuga za bronią zostaje przy swoim ruchu.
             if (content.Clip.Numbers.Count == 0)
-                content = content with { Clip = content.Clip with { Numbers = Stand(0.1f, false).Clip.Numbers } };
+                content = content with { Clip = content.Clip with { Numbers = Stand(new() { Length = 0.1f }).Clip.Numbers } };
             content = content with { Trail = null };
             var mixed = Compose(content, edit.Mix with { Base = null });
             return mixed with { Base = content, Segments = [mixed.Segments[0] with { Move = key }, .. mixed.Segments.Skip(1)] };
         }
 
-        AnimationContent Stand(float length, bool hasHit) => shaper.Stand(unit.Model, ReadStance(game, unit), length, hasHit);
+        AnimationContent Stand(MoveMix mix) => shaper.Stand(unit.Model, ReadStance(game, unit), mix);
 
         (ModelAnimation Animation, AnimationContent Content) Find(string key)
         {
             if (key == MoveMix.Stance)
-                return (NewMove.Create(animation.Name), Stand(edit.Mix.Length, edit.Mix.HasHit));
+                return (NewMove.Create(animation.Name), Stand(edit.Mix));
             if (BorrowedMove.Parse(key) is { } borrowed)
                 return ReadBorrowed(game, unit, borrowed);
             var known = unit.Animations.FirstOrDefault(other => other.Key == key) ?? throw new InvalidDataException($"{animation.Name}: jednostka nie ma już ruchu, z którego jest złożony.");

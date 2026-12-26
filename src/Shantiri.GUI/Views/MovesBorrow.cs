@@ -143,7 +143,7 @@ internal sealed partial class MovesModel
         if (!donors.SequenceEqual(Donors))
             Donors = donors;
         var isMarch = !IsNewMove && IsMarch(Player.Selected?.Animation?.Name);
-        BaseChoice[] choices = [.. IsNewMove ? [] : (BaseChoice[])[new("Ten ruch z gry", null)], .. isMarch ? [] : (BaseChoice[])[new("Nieruchoma postawa", MoveMix.Stance)], .. Sources.Where(row => row.Key != SelectedKey && IsMarch(row.Animation.Name) == isMarch).OrderBy(row => row.Unit is null).Select(row => new BaseChoice(row.Title, row.Key))];
+        BaseChoice[] choices = [.. IsNewMove ? [] : (BaseChoice[])[new("Ten ruch z gry", null)], .. isMarch ? [] : (BaseChoice[])[new("Postawa", MoveMix.Stance)], .. Sources.Where(row => row.Key != SelectedKey && IsMarch(row.Animation.Name) == isMarch).OrderBy(row => row.Unit is null).Select(row => new BaseChoice(row.Title, row.Key))];
         if (Edit.Mix.Base is { } key && choices.All(choice => choice.Key != key))
             choices = [.. choices, new("nieznany ruch", key)];
         // Nowa lista zamknęłaby tę, która jest właśnie rozwinięta.

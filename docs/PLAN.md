@@ -61,7 +61,7 @@ Kolejność ustalił właściciel 23 grudnia 2026. Każdy etap zaczyna się na j
 | 15c. Projektant animacji, projekty | osobne projekty w zakładkach, z własną nazwą, kopią i ekranem startowym, także kilka dla jednej jednostki | dwa projekty Chłopa trzymają różne wersje ciosu, a w grze widać tę zapisaną ostatnio |
 | 15d. Projektant animacji, klatki kluczowe | wybór kości na podglądzie, obracanie i przesuwanie jej uchwytami, pozy na osi czasu z płynnym przejściem, kopiowanie póz, także między ruchami | cios Chłopa z ustawioną ręką i głową wygląda w grze tak, jak w podglądzie, a widły zostają w dłoniach |
 | 15e. Projektant animacji, ruch od innej jednostki | wybór jednostki z gry i jej ruchy na listach: cały ruch, część ciała, dołączanie na końcu; dopasowanie do kości, proporcji i broni | Chłop z ciosem Fechmistrza uderza w grze tak, jak w podglądzie, stoi na ziemi i trzyma widły |
-| 15f. Projektant animacji, całkiem nowe ruchy | ruch, którego jednostka nie ma w grze: nazwa z listy tych, o które pyta bitwa, albo własna; początek od nieruchomej postawy albo od innego ruchu; długość, chwila trafienia i pozy; wpis w zestawie animacji | Chłop z nowym `victory` pokazuje je w grze po wygranej bitwie tak, jak w podglądzie |
+| 15f. Projektant animacji, całkiem nowe ruchy | ruch, którego jednostka nie ma w grze: nazwa z listy tych, o które pyta bitwa, albo własna; początek od postawy albo od innego ruchu; długość, chwila trafienia i pozy; wpis w zestawie animacji | Chłop z nowym `victory` pokazuje je w grze po wygranej bitwie tak, jak w podglądzie |
 
 ## Na później
 

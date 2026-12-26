@@ -338,7 +338,7 @@ internal static class StartupSmoke
             Find<CheckBox>(view).First(box => box.Name == "PosingBox").IsChecked = false;
         }
 
-        // Nowy ruch zaczyna od nieruchomej postawy, ma swoją długość i trafienie, a po usunięciu wraca zaznaczenie ruchu z gry.
+        // Nowy ruch zaczyna od postawy, ma swoją długość i trafienie, a po usunięciu wraca zaznaczenie ruchu z gry.
         async Task CheckNewMove()
         {
             var moves = Find<ListBox>(view).First(list => list.Name == "MoveItems");
@@ -347,7 +347,7 @@ internal static class StartupSmoke
                 errors.WriteLine($"Nie da się dodać nowego ruchu. {ReadTexts()}");
             Click("AddMoveButton");
             if (!await WaitFor(() => moves is { Items.Count: 2, SelectedIndex: 1 } && timeline.Timing is { Duration: 1.5f, HasHit: true }))
-                errors.WriteLine($"Nowy ruch nie zaczął od nieruchomej postawy. {ReadTexts()}");
+                errors.WriteLine($"Nowy ruch nie zaczął od postawy. {ReadTexts()}");
             var length = Find<ItemsControl>(view).First(list => list.Name == "LengthSliders");
             Find<Slider>(length).Single().Value = 3;
             if (!await WaitFor(() => timeline.Timing is { Duration: 3 } && IsEnabled("SaveButton")))
