@@ -44,7 +44,7 @@ public sealed class MoveStudioTests : IDisposable
         check = _studio.Check(library, unit, edits);
         Assert.True(check.IsInGame && check.IsSaved);
         // W zakładce oryginałem dalej jest plik z gry.
-        Assert.Equal(1, _studio.Show(library, unit, Find(unit, "move"), new()).Clip.Duration);
+        Assert.Equal(1, _studio.Show(library, unit, Find(unit, "move"), new()).Content.Clip.Duration);
 
         // Drugi zapis nie nakłada się na pierwszy, a ruch bez zmian znika z moda.
         edits = edits.Set(Key(unit, "move"), new()).Set(Key(unit, "attack00"), new() { Tempo = 2 });
@@ -122,6 +122,72 @@ public sealed class MoveStudioTests : IDisposable
         Assert.Empty(_studio.Check(library, unit, edits with { Reach = KitReach.Everywhere }).Blocked);
     }
 
+    [Theory]
+    [InlineData(KitReach.OnlyHere)]
+    [InlineData(KitReach.Everywhere)]
+    public void Sound_and_effect_move_with_the_hit(KitReach reach)
+    {
+        AddSoundAndEffect();
+        var (library, unit) = Open();
+        // Trafienie wypadało w 1 s, a przy połowie tempa wypada w 2 s.
+        var edits = Create(reach).Set(Key(unit, "attack00"), new() { Tempo = 0.5f, EffectShift = 0.25f });
+        var shown = _studio.Show(library, unit, Find(unit, "attack00"), edits.Find(Key(unit, "attack00"))).Content;
+        Assert.Equal((1.1f, 1.45f), (FindPulse(shown.Sound!), shown.Effect!.Lights.Single().Timing.Offset));
+
+        _studio.Save(library, unit, edits, _game.Mod);
+        (library, unit) = Open();
+        var saved = Read(library, "attack00");
+        Assert.Equal((1.1f, 1.45f), (FindPulse(saved.Sound!), saved.Effect!.Lights.Single().Timing.Offset));
+        Assert.Equal((0.5f, 30), (saved.Sound!.Volume, saved.Sound.MaxDistance));
+        Assert.True(_studio.Check(library, unit, edits).IsInGame);
+        Assert.Equal(reach == KitReach.OnlyHere ? 0.1f : 1.1f, FindPulse(Read(library, "attack00", Twin).Sound!));
+
+        // Bez przesuwania zostaje dźwięk z gry, a po przywróceniu znikają też nowe pliki.
+        edits = edits.Set(Key(unit, "attack00"), new() { Tempo = 0.5f, FollowsHit = false });
+        _studio.Save(library, unit, edits, _game.Mod);
+        (library, unit) = Open();
+        Assert.Equal((0.1f, 0.2f), (FindPulse(Read(library, "attack00").Sound!), Read(library, "attack00").Effect!.Lights.Single().Timing.Offset));
+        _studio.Restore(library, unit);
+        Assert.DoesNotContain(_game.Load().Files, file => file.Path.StartsWith("Shantiri/", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void Joined_moves_play_both_sounds()
+    {
+        AddSoundAndEffect();
+        var (library, unit) = Open();
+        var attack = Key(unit, "attack00");
+        var shown = _studio.Show(library, unit, Find(unit, "attack00"), new() { Mix = new() { Next = [attack] } }).Content;
+
+        Assert.Equal(4, shown.Clip.Duration);
+        // Drugi cios zaczyna się po dwóch sekundach.
+        var samples = shown.Sound!.Content.Samples;
+        Assert.Equal([100, 2100], samples.Index().Where(sample => sample.Item > 1000).Select(sample => sample.Index));
+        Assert.Equal([0.2f, 2.2f], shown.Effect!.Lights.Select(light => light.Timing.Offset));
+    }
+
+    /// <summary>Dźwięk z jednym stuknięciem po 0,1 s i światło po 0,2 s.</summary>
+    private void AddSoundAndEffect()
+    {
+        _game.AddText(Attack, $"""
+            <BasicSkelAnim><uid>{Id}4</uid>
+              <Sound href="hit.(Sound).xdb#xpointer(/Sound)"/>
+              <Effect href="#n:inline(Effect)" id="effect"><Effect><Lights><Item href="#n:inline(LightInstance)" id="light"><LightInstance>
+                <Light href="#n:inline(AnimLight)" id="recording"><AnimLight><uid>{Id}8</uid></AnimLight></Light><Scale>1</Scale><Speed>1</Speed><Offset>0.2</Offset><CycleCount>1</CycleCount>
+              </LightInstance></Item></Lights></Effect></Effect>
+            </BasicSkelAnim>
+            """);
+        _game.AddText("Units/Anims/hit.(Sound).xdb", $"<Sound><uid>{Id}7</uid><VolumeBase>0.5</VolumeBase><MaxDistance>30</MaxDistance></Sound>");
+        var samples = new short[400];
+        samples[100] = 20000;
+        const int rate = 1000;
+        _game.Game.AddLoose($"bin/Sounds/{Id}7", [.. "RIFF"u8, .. BitConverter.GetBytes(36 + 800), .. "WAVEfmt "u8, 16, 0, 0, 0, 1, 0, 1, 0, .. BitConverter.GetBytes(rate), .. BitConverter.GetBytes(rate * 2), 2, 0, 16, 0,
+            .. "data"u8, .. BitConverter.GetBytes(800), .. samples.SelectMany(BitConverter.GetBytes)]);
+        _game.Game.AddLoose($"bin/Lights/{Id}8", EffectTests.CreateLight());
+    }
+
+    private static float FindPulse(GameSound sound) => MathF.Round((float)Array.IndexOf(sound.Content.Samples, sound.Content.Samples.Max()) / sound.Content.Rate, 2);
+
     private static UnitMoveEdits Create(KitReach reach) => new(Hero, new Dictionary<string, MoveEdit>()) { Reach = reach };
 
     private (IResourceLibrary, MoveUnit) Open()
@@ -148,11 +214,25 @@ public sealed class MoveStudioTests : IDisposable
     /// <summary>Zmienia samo tempo, bez liczenia pozy.</summary>
     private sealed class FastShaper : IMoveShaper
     {
-        public MoveAbilities Check(ModelContent model) => new(true, true, true);
+        public MoveAbilities Check(ModelContent model) => new(true, true, true, true);
+
+        /// <summary>Tylko dołącza ruchy, bez przejścia między nimi.</summary>
+        public MixedMove Compose(ModelContent model, ModelAnimation animation, AnimationContent original, MoveMix mix, Func<string, (string Name, AnimationContent Content)> find)
+        {
+            var (length, markers, segments) = (0f, new List<ClipMarker>(), new List<MoveSegment>());
+            foreach (var (key, content) in mix.Next.Select(key => (key, find(key).Content)).Prepend((animation.Key, original)))
+            {
+                (int, float)? hit = content.Clip.Markers.FirstOrDefault(marker => marker.Text == MoveTiming.Hit) is { } marker ? (markers.Count, marker.Time) : null;
+                segments.Add(new(key, length, 0, hit));
+                markers.AddRange(content.Clip.Markers.Select(marker => marker with { Time = marker.Time + length }));
+                length += content.Clip.Duration;
+            }
+            return new(mix.IsEmpty ? original : original with { Clip = original.Clip with { Duration = length, Markers = markers } }, segments);
+        }
 
         public AnimationContent Shape(ModelContent model, string name, AnimationContent original, MoveEdit edit)
         {
-            if (edit.IsOriginal)
+            if (!edit.ChangesPoses)
                 return original;
             var clip = original.Clip;
             return original with

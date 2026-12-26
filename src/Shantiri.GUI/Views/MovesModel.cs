@@ -46,6 +46,17 @@ internal sealed class MoveRow(ModelAnimation animation) : INotifyPropertyChanged
     };
 }
 
+/// <summary>Która część ciała ma inny ruch.</summary>
+/// <param name="Part">Null oznacza, że żadna.</param>
+internal sealed record PartChoice(string Name, MovePart? Part)
+{
+    public static PartChoice[] All { get; } =
+        [new("Całe ciało z tego ruchu", null), new("Nogi z innego ruchu", MovePart.Legs), new("Tułów i ręce z innego ruchu", MovePart.Torso), new("Same ręce z innego ruchu", MovePart.Arms)];
+}
+
+/// <summary>Ruch dołączony na końcu.</summary>
+internal sealed record JoinedRow(int Index, string Name);
+
 /// <summary>Stan widoku Animacje: wybrana jednostka, jej ruchy, przepis na każdy z nich, podgląd i zapis do moda. Pliki gry pozostają bez zmian.</summary>
 internal sealed class MovesModel : INotifyPropertyChanged
 {
@@ -65,6 +76,7 @@ internal sealed class MovesModel : INotifyPropertyChanged
     private UnitMoveEdits _edits = new("", new Dictionary<string, MoveEdit>());
     private MoveCheck? _check;
     private (ModelAnimation Animation, AnimationContent Content)? _original;
+    private (ModelAnimation Animation, AnimationContent Content)? _source; // Ruch po złożeniu, a przed zmianą tempa.
     private (string Key, string Field)? _lastEdit;
     private int _opening, _checking;
     private bool _isShaping, _isStale, _isSaving, _isFilling;
@@ -158,6 +170,8 @@ internal sealed class MovesModel : INotifyPropertyChanged
     /// <summary>Klip z gry, od którego liczy się zmiana.</summary>
     private AnimationContent? Original => _original is { } original && original.Animation == Player.Selected?.Animation ? original.Content : null;
 
+    private AnimationContent? Source => _source is { } source && source.Animation == Player.Selected?.Animation ? source.Content : null;
+
     public bool HasMove => IsReady && Original is not null;
     public MoveTiming? Timing { get; private set; }
 
@@ -191,6 +205,66 @@ internal sealed class MovesModel : INotifyPropertyChanged
         set => Change("", edit => edit with { HoldsWeapon = value });
     }
 
+    // Składanie
+
+    /// <summary>Początek i koniec kawałka, który zostaje z ruchu.</summary>
+    public IReadOnlyList<PlaceRow> TrimRows { get; private set; } = [];
+
+    public bool CanMix => _unit?.Abilities.Parts == true && Moves.Count > 1;
+
+    public PartChoice Part
+    {
+        get => PartChoice.All.First(choice => choice.Part == Edit.Mix.Layer?.Part);
+        set
+        {
+            if (value is null || value.Part == Edit.Mix.Layer?.Part)
+                return;
+            // Nogi najczęściej mają iść, a ręce uderzać.
+            var wanted = value.Part == MovePart.Legs ? "move" : "attack";
+            var move = Edit.Mix.Layer?.Move ?? Moves.Where(row => row.Animation.Key != SelectedKey).OrderByDescending(row => row.Name.StartsWith(wanted, StringComparison.OrdinalIgnoreCase)).FirstOrDefault()?.Animation.Key;
+            ChangeMix(mix => mix with { Layer = value.Part is { } part && move is not null ? new(move, part) : null });
+        }
+    }
+
+    public bool HasLayer => Edit.Mix.Layer is not null;
+
+    public MoveRow? LayerMove
+    {
+        get => _isFilling ? null : Moves.FirstOrDefault(row => row.Animation.Key == Edit.Mix.Layer?.Move);
+        set
+        {
+            if (value is not null && Edit.Mix.Layer is { } layer && layer.Move != value.Animation.Key)
+                ChangeMix(mix => mix with { Layer = layer with { Move = value.Animation.Key } });
+        }
+    }
+
+    public IReadOnlyList<JoinedRow> Joined { get; private set; } = [];
+
+    /// <summary>Marsz przesuwa jednostkę z jedną prędkością przez cały klip, więc nic nie da się do niego dołączyć.</summary>
+    public bool CanJoin => HasMove && Original!.MovementSpeed == 0;
+
+    public void Join(MoveRow row)
+    {
+        if (CanJoin)
+            ChangeMix(mix => mix with { Next = [.. mix.Next, row.Animation.Key] });
+    }
+
+    public void RemoveJoined(JoinedRow row) => ChangeMix(mix => mix with { Next = [.. mix.Next.Index().Where(item => item.Index != row.Index).Select(item => item.Item)] });
+
+    // Przesunięte znaczniki dotyczyły poprzedniego złożenia.
+    private void ChangeMix(Func<MoveMix, MoveMix> change, string field = "") => Change(field, edit => change(edit.Mix) is var mix && mix == edit.Mix ? edit : edit with { Mix = mix, Markers = [] });
+
+    // Dźwięk i efekt
+
+    public IReadOnlyList<PlaceRow> ScoreRows { get; private set; } = [];
+    public bool HasScore => HasMove && (ScoreRows.Count > 0 || Edit.Mix.Next.Count > 0);
+
+    public bool FollowsHit
+    {
+        get => Edit.FollowsHit;
+        set => Change("", edit => edit with { FollowsHit = value });
+    }
+
     public string LengthText => Timing is not { } timing || Original is not { } original ? ""
         : Math.Abs(timing.Duration - original.Clip.Duration) < 0.005 ? $"Trwa {timing.Duration:0.00} s, tyle co w grze." : $"Trwa {timing.Duration:0.00} s, a w grze {original.Clip.Duration:0.00} s.";
 
@@ -206,8 +280,9 @@ internal sealed class MovesModel : INotifyPropertyChanged
             [
                 .. timing.HasHit ? [] : (string[])["Ten klip nie ma znacznika trafienia, więc zamach, uderzenie i powrót nie mają osobnego tempa."],
                 // H5-Render: docs/pseudocode/sound.md §11, VA 00B1A260
-                .. (original.Sound is not null || original.Effect is not null) && (edit.IsReversed || Math.Abs(timing.Duration - original.Clip.Duration) >= 0.005)
-                    ? (string[])["Dźwięk i efekt zaczynają się razem z ruchem i grają w swoim tempie. Po zmianie długości mogą się rozminąć z uderzeniem."] : [],
+                .. original.Sound is { IsLooped: true } && !edit.IsOriginal ? (string[])["Dźwięk tego ruchu gra w pętli przez cały czas, więc się nie przesuwa."] : [],
+                .. edit.Mix.Next.Count > 0 && timing.Markers.Count(marker => marker.Marker.Text == MoveTiming.Hit) > 1 ? (string[])["Ruch ma kilka trafień. Gra zadaje obrażenia przy ostatnim."] : [],
+                .. CanJoin ? [] : (string[])["Do marszu nie da się dołączyć innego ruchu, bo gra przesuwa jednostkę z jedną prędkością przez cały klip."],
                 .. edit.IsMirrored ? (string[])["Pozostałe ruchy dalej zaczynają się w zwykłej postawie, więc przejście może być widoczne. Najlepiej odbić też postawę i marsz."] : [],
             ]);
         }
@@ -300,7 +375,7 @@ internal sealed class MovesModel : INotifyPropertyChanged
         Settle();
         if (path != _path)
         {
-            (_unit, _check, _original, Timing, _lastEdit, Result, Problem, HasFailed) = (null, null, null, null, null, "", "", false);
+            (_unit, _check, _original, _source, Timing, _lastEdit, Result, Problem, HasFailed) = (null, null, null, null, null, null, "", "", false);
             _path = path;
             _edits = _session.Moves.Find(path);
             (Moves, EmptyText) = ([], "Wczytywanie…");
@@ -331,9 +406,10 @@ internal sealed class MovesModel : INotifyPropertyChanged
         var shown = Player.Selected;
         var isSame = _unit is not null;
         (_unit, _unitLibrary, EmptyText) = (unit, library, "");
-        _original = null;
+        (_original, _source) = (null, null);
         _isFilling = true;
         PropertyChanged?.Invoke(this, new(nameof(SelectedMove)));
+        PropertyChanged?.Invoke(this, new(nameof(LayerMove)));
         Moves = [.. unit.Animations.Select(animation => new MoveRow(animation))];
         MarkMoves();
         PropertyChanged?.Invoke(this, new(nameof(Moves)));
@@ -432,8 +508,8 @@ internal sealed class MovesModel : INotifyPropertyChanged
                 .OrderBy(row => row.Name, StringComparer.CurrentCultureIgnoreCase)];
         Filter();
         if (_library is null)
-            (_unit, _original, Timing, _check, Moves) = (null, null, null, null, []);
-        EmptyText = _path is null ? "Wybierz jednostkę z listy. Zobaczysz jej ruchy i zmienisz tempo, siłę, stronę i chwilę trafienia." : EmptyText;
+            (_unit, _original, _source, Timing, _check, Moves) = (null, null, null, null, null, []);
+        EmptyText = _path is null ? "Wybierz jednostkę z listy. Zobaczysz jej ruchy, zmienisz ich tempo, siłę i chwilę trafienia albo złożysz z nich nowe." : EmptyText;
         if (_path is not null)
             Open(_path);
         else
@@ -496,7 +572,10 @@ internal sealed class MovesModel : INotifyPropertyChanged
     private void ShowMove()
     {
         var previous = Timing;
-        Timing = Original is { } original ? new(original.Clip, Edit) : null;
+        Timing = Source is { } source ? new(source.Clip, Edit) : null;
+        if (Original != _rowsOf)
+            CreateRows();
+        Joined = [.. Edit.Mix.Next.Index().Select(item => new JoinedRow(item.Index, Moves.FirstOrDefault(row => row.Animation.Key == item.Item)?.Name ?? "nieznany ruch"))];
         // Zatrzymany podgląd zostaje przy tej samej pozie, choć po zmianie tempa wypada ona w innej chwili.
         if (previous is not null && Timing is not null && previous != Timing && !Player.IsPlaying && !Player.IsHeld && _lastEdit is not null)
             _keptPose = previous.ToSource(Player.Time);
@@ -504,9 +583,38 @@ internal sealed class MovesModel : INotifyPropertyChanged
         // Nowa lista zabrałaby suwak spod myszy.
         if (!rows.SequenceEqual(Rows))
             Rows = rows;
-        foreach (var row in rows)
+        foreach (var row in rows.Concat(TrimRows).Concat(ScoreRows))
             row.Refresh();
         PropertyChanged?.Invoke(this, new(null));
+    }
+
+    private AnimationContent? _rowsOf; // Ruch z gry, dla którego powstały suwaki z sekundami.
+
+    private void CreateRows()
+    {
+        _rowsOf = Original;
+        const double shortest = 0.1, most = 5;
+        if (_rowsOf is not { } original)
+        {
+            (TrimRows, ScoreRows) = ([], []);
+            return;
+        }
+        var length = Math.Round(original.Clip.Duration, 2);
+        TrimRows =
+        [
+            Create("Początek kawałka", 0, length, (0, Math.Max(0, length - shortest)), () => Edit.Mix.From,
+                value => ChangeMix(mix => mix with { From = (float)Math.Min(value, (mix.To ?? length) - shortest) }, "Początek")),
+            Create("Koniec kawałka", 0, length, (Math.Min(shortest, length), length), () => Edit.Mix.To ?? length,
+                value => ChangeMix(mix => mix with { To = value >= length ? null : (float)Math.Max(value, mix.From + shortest) }, "Koniec")),
+        ];
+        ScoreRows =
+        [
+            .. original.Sound is null or { IsLooped: true } ? [] : (PlaceRow[])[Create("Dźwięk później o", -1, 1, (-most, most), () => Edit.SoundShift, value => Change("Dźwięk", edit => edit with { SoundShift = (float)value }))],
+            .. original.Effect is null ? [] : (PlaceRow[])[Create("Efekt później o", -1, 1, (-most, most), () => Edit.EffectShift, value => Change("Efekt", edit => edit with { EffectShift = (float)value }))],
+        ];
+
+        static PlaceRow Create(string name, double minimum, double maximum, (double, double) limit, Func<double> read, Action<double> write) =>
+            new(name, null, "s", minimum, maximum, 0.02, limit, () => Math.Round(read(), 2), write) { Digits = 2 };
     }
 
     private float? _keptPose;
@@ -526,10 +634,11 @@ internal sealed class MovesModel : INotifyPropertyChanged
             var edit = _edits.Find(animation.Key);
             try
             {
-                var content = await Task.Run(() => _session.MoveStudio!.Show(library, unit, animation, edit));
+                var (source, content) = await Task.Run(() => _session.MoveStudio!.Show(library, unit, animation, edit));
                 if (_unit != unit || Player.Selected?.Animation != animation)
                     continue;
                 Problem = "";
+                _source = (animation, source);
                 Player.Swap(unit.Model, content);
                 if (_keptPose is { } pose && Timing is { } timing && !_isStale)
                     (_keptPose, Player.Time) = (null, timing.ToNew(pose));
@@ -550,9 +659,9 @@ internal sealed class MovesModel : INotifyPropertyChanged
         var edit = _edits.Find(animation.Key);
         return () =>
         {
-            var original = studio.Show(library, unit, animation, new());
-            var content = studio.Show(library, unit, animation, edit);
-            _original = (animation, original);
+            var original = studio.Show(library, unit, animation, new()).Content;
+            var (source, content) = studio.Show(library, unit, animation, edit);
+            (_original, _source) = ((animation, original), (animation, source));
             return content;
         };
     }

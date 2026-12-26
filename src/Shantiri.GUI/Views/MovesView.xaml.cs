@@ -62,6 +62,26 @@ public partial class MovesView : UserControl, IResourceView
         e.Handled = true;
     }
 
+    /// <summary>Wybór z listy od razu dołącza ruch, a pole wraca do pustego, żeby ten sam dało się wybrać jeszcze raz.</summary>
+    private void Join(object sender, SelectionChangedEventArgs e)
+    {
+        if (sender is not ComboBox { SelectedItem: MoveRow row } box)
+            return;
+        box.SelectedItem = null;
+        Model.Join(row);
+    }
+
+    // Kółko nad zwiniętą listą ma przewijać panel, a nie po cichu zmieniać wybór.
+    private void ScrollPage(object sender, MouseWheelEventArgs e)
+    {
+        if (((ComboBox)sender).IsDropDownOpen)
+            return;
+        Page.ScrollToVerticalOffset(Page.VerticalOffset - e.Delta);
+        e.Handled = true;
+    }
+
+    private void RemoveJoined(object sender, RoutedEventArgs e) => Model.RemoveJoined((JoinedRow)((FrameworkElement)sender).DataContext);
+
     private void Undo(object sender, RoutedEventArgs e) => Model.Undo();
 
     private void ResetMove(object sender, RoutedEventArgs e) => Model.Reset();

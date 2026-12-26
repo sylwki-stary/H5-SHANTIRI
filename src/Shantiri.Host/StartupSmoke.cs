@@ -229,7 +229,7 @@ internal static class StartupSmoke
         session.Cache = CacheSize.Automatic;
     }
 
-    /// <summary>Dokłada do gry jednostkę ze szkieletem, zmienia tempo jej ruchu, zapisuje je w modzie, przywraca oryginał i cofa.</summary>
+    /// <summary>Dokłada do gry jednostkę ze szkieletem, zmienia tempo jej ruchu, zapisuje je w modzie, przywraca oryginał, cofa i dołącza drugi ruch.</summary>
     private static async Task CheckMoves(MainWindow window, CoreSession session, string game, StringWriter errors)
     {
         const string unit = "Characters/Moving.(Character).xdb";
@@ -278,6 +278,9 @@ internal static class StartupSmoke
         Click("UndoButton");
         if (!await WaitFor(() => timeline.Timing is { Duration: 30 }))
             errors.WriteLine("„Cofnij” nie przywróciło zmienionego ruchu.");
+        Find<ComboBox>(view).First(box => box.Name == "NextBox").SelectedIndex = 0;
+        if (!await WaitFor(() => timeline.Timing is { Duration: > 59 and < 60 } && Find<ItemsControl>(view).First(list => list.Name == "JoinedItems").Items.Count == 1))
+            errors.WriteLine($"Drugi ruch nie dołączył się do pierwszego. {ReadTexts()}");
 
         string ReadTexts() => string.Join(' ', Find<TextBlock>(view).Where(text => text.IsVisible).Select(text => text.Text));
 

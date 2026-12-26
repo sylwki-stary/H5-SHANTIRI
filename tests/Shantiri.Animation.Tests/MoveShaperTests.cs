@@ -31,7 +31,7 @@ public sealed class MoveShaperTests
     [Fact]
     public void Rig_finds_legs_and_weapon()
     {
-        Assert.Equal(new MoveAbilities(true, true, true), _shaper.Check(Model));
+        Assert.Equal(new MoveAbilities(true, true, true, true), _shaper.Check(Model));
         var original = CreateBend();
         Assert.Same(original, _shaper.Shape(Model, "attack00", original, new()));
     }
@@ -106,6 +106,68 @@ public sealed class MoveShaperTests
         Assert.Equal(4.5f, changed.MovementSpeed, 1e-4f);
         Assert.Equal(2 / 3f, changed.Clip.Duration, 1e-4f);
         Compare(Pose(new(move, 1, 3, []), 0.6f), Pose(changed, 0.4f), 0.01f);
+    }
+
+    [Fact]
+    public void Trimmed_and_joined_moves_keep_their_poses_and_hits()
+    {
+        var original = CreateBend();
+        var mixed = _shaper.Compose(Model, Key("attack00"), original, new() { From = 0.2f, Next = ["attack01"] }, _ => ("attack01", original));
+        var clip = mixed.Content.Clip;
+
+        // Przejście trwa 0,2 s, więc drugi cios zaczyna się w 0,6 s.
+        Assert.Equal(1.6f, clip.Duration, 1e-4f);
+        Assert.Equal([0.3f, 1.1f], clip.Markers.Select(marker => marker.Time), (a, b) => Math.Abs(a - b) < 1e-4f);
+        Assert.Equal([(Key("attack00").Key, 0, 0.2f), ("attack01", 0.6f, 0)], mixed.Segments.Select(segment => (segment.Move, MathF.Round(segment.Start, 4), MathF.Round(segment.SourceStart, 4))));
+        Assert.All(mixed.Segments, segment => Assert.Equal(0.5f, segment.Hit!.Value.Time));
+        Compare(Pose(original, 0.4f), Pose(mixed.Content, 0.2f), 0.01f);
+        Compare(Pose(original, 0.5f), Pose(mixed.Content, 1.1f), 0.01f);
+        Compare(Pose(original, 1), Pose(mixed.Content, 1.6f), 0.01f);
+        Assert.Same(original, _shaper.Compose(Model, Key("attack00"), original, new(), _ => default).Content);
+    }
+
+    [Fact]
+    public void Legs_can_walk_while_the_body_strikes()
+    {
+        var (strike, walk) = (CreateBend(), CreateWalk());
+        var mixed = _shaper.Compose(Model, Key("attack00"), strike, new() { Layer = new("move", MovePart.Legs) }, _ => ("move", walk)).Content;
+
+        Assert.Equal((1, 0), (mixed.Clip.Duration, mixed.MovementSpeed));
+        var (before, stepped, after) = (Pose(strike, 0.5f), Pose(walk, 0.25f), Pose(mixed, 0.5f));
+        // Dwa kroki po pół sekundy: w połowie ciosu zaczyna się drugi.
+        Assert.InRange(Vector3.Distance(before[LeftHand], after[LeftHand]), 0, 0.01f);
+        Assert.InRange(Vector3.Distance(after[Spear], after[RightHand]), 0, 0.01f);
+        var (foot, quarter) = (Array.IndexOf(Names, "L_Foot"), Pose(mixed, 0.625f));
+        Assert.True(Vector3.Distance(quarter[foot], before[foot]) > 0.1f);
+        Assert.True(stepped.Length == after.Length);
+        // Na brzegach zostaje sam cios, więc gra nie skoczy przy cięciu.
+        Compare(Pose(strike, 0), Pose(mixed, 0), 0.001f);
+        Compare(Pose(strike, 1), Pose(mixed, 1), 0.001f);
+    }
+
+    [Fact]
+    public void Strike_on_the_march_keeps_the_march_going()
+    {
+        var (strike, walk) = (CreateBend(), CreateWalk());
+        var mixed = _shaper.Compose(Model, Key("move"), walk, new() { Layer = new("attack00", MovePart.Torso) }, _ => ("attack00", strike)).Content;
+
+        // Cios trwa tyle, co dwa kroki, więc jednostka idzie tak samo szybko.
+        Assert.Equal((1, 3), (mixed.Clip.Duration, MathF.Round(mixed.MovementSpeed, 3)));
+        Assert.Equal(0.5f, Assert.Single(mixed.Clip.Markers).Time, 1e-4f);
+        Assert.InRange(Vector3.Distance(Pose(strike, 0.5f)[LeftHand], Pose(mixed, 0.5f)[LeftHand]), 0, 0.01f);
+    }
+
+    private static ModelAnimation Key(string name) => new(name, "", new("", name, []));
+
+    /// <summary>Krok trwa pół sekundy: nogi wychylają się raz w przód i raz w tył, a cały szkielet idzie w stronę -Y.</summary>
+    private static AnimationContent CreateWalk()
+    {
+        float[] times = [.. Enumerable.Range(0, 21).Select(i => i / 40f)];
+        return new(new("move", 0.5f, 0.025f, [new("Global", new(1, [0, 0.5f], [0, 0, 0, 0, -1.5f, 0]), Empty, Empty), Swing("L_Thigh", 1), Swing("R_Thigh", -1), .. Names.Where(name => name is not ("Global" or "L_Thigh" or "R_Thigh")).Select(Stay)], [], []), 1, 3, []);
+
+        BoneTrack Swing(string bone, int side) => Stay(bone) with { Rotation = new(1, times, [.. times.Select(time => Quaternion.CreateFromAxisAngle(Vector3.UnitX, side * 0.5f * MathF.Sin(time * 4 * MathF.PI))).SelectMany(turn => (float[])[turn.X, turn.Y, turn.Z, turn.W])]) };
+
+        static BoneTrack Stay(string bone) => Skeleton.Bones.First(known => known.Name == bone).Rest.Position is var place ? new(bone, new(1, [0, 0.5f], [place.X, place.Y, place.Z, place.X, place.Y, place.Z]), Empty, Empty) : null!;
     }
 
     /// <summary>Tułów pochyla się do przodu do połowy klipu i wraca. Włócznia idzie razem z prawą dłonią.</summary>

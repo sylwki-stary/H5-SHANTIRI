@@ -77,6 +77,21 @@ public sealed class MoveTests : IDisposable
         Assert.Contains(session.Messages.Items, message => message.Text.Contains("moves.damaged.json", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void Joined_moves_are_remembered_and_older_recipes_still_work()
+    {
+        var edit = new MoveEdit { Mix = new() { From = 0.2f, To = 1, Layer = new("move", MovePart.Legs), Next = ["attack01"] }, FollowsHit = false, SoundShift = -0.1f, EffectShift = 0.3f };
+        var session = CreateSession();
+        session.Moves = session.Moves.Set(session.Moves.Find(Unit).Set("attack", edit));
+        Assert.Equal(edit, CreateSession().Moves.Find(Unit).Find("attack"));
+        Assert.NotEqual(edit, edit with { Mix = edit.Mix with { Next = ["hit"] } });
+        Assert.False(new MoveEdit { Mix = new() { Next = ["attack01"] } }.IsOriginal);
+
+        // Przepis z etapu 15a nie zna składania ani przesuwania dźwięku.
+        File.WriteAllText(Path.Combine(_folder.Path, "Data", "moves.json"), """{"Units":[{"Path":"UNIT","Moves":{"attack":{"Tempo":1.5}}}]}""".Replace("UNIT", Unit, StringComparison.Ordinal));
+        Assert.Equal(new MoveEdit { Tempo = 1.5f }, CreateSession().Moves.Find(Unit).Find("attack"));
+    }
+
     private static ClipContent CreateClip(float duration, params (float Time, string Text)[] markers) =>
         new("ruch", duration, 0.04f, [new("Root", Empty, Empty, Empty)], [], [.. markers.Select(marker => new ClipMarker(marker.Time, marker.Text))]);
 

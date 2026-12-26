@@ -34,20 +34,38 @@ public sealed record MoveEdit
     /// <summary>Przy innej sile dłonie nie puszczają broni.</summary>
     public bool HoldsWeapon { get; init; } = true;
 
+    /// <summary>Z czego składa się ruch, zanim zmieni się jego tempo, siła i strona.</summary>
+    public MoveMix Mix { get; init; } = new();
+
+    /// <summary>Znaczniki przesunięte w złożonym ruchu.</summary>
     public IReadOnlyList<MovedMarker> Markers { get; init; } = [];
+
+    /// <summary>Dźwięk i efekt przesuwają się razem z trafieniem.</summary>
+    public bool FollowsHit { get; init; } = true;
+
+    /// <summary>O ile sekund później gra dźwięk. Ujemna wartość to wcześniej.</summary>
+    public float SoundShift { get; init; }
+
+    /// <summary>O ile sekund później gra efekt.</summary>
+    public float EffectShift { get; init; }
 
     /// <summary>Ruch jest taki sam jak w grze.</summary>
     [JsonIgnore]
-    public bool IsOriginal => Tempo == 1 && Windup == 1 && Strike == 1 && Back == 1 && Power == 1 && !IsMirrored && !IsReversed && Markers.Count == 0;
+    public bool IsOriginal => !ChangesPoses && Mix.IsEmpty && SoundShift == 0 && EffectShift == 0;
+
+    /// <summary>Zmienia się coś w samym ruchu, nie licząc jego złożenia.</summary>
+    [JsonIgnore]
+    public bool ChangesPoses => Tempo != 1 || Windup != 1 || Strike != 1 || Back != 1 || Power != 1 || IsMirrored || IsReversed || Markers.Count > 0;
 
     public MoveEdit MoveMarker(int index, float time) => this with { Markers = [.. Markers.Where(marker => marker.Index != index), new(index, time)] };
 
     public bool Equals(MoveEdit? other) => other is not null
         && (Tempo, Windup, Strike, Back, Power) == (other.Tempo, other.Windup, other.Strike, other.Back, other.Power)
         && (IsMirrored, IsReversed, HoldsFeet, HoldsWeapon) == (other.IsMirrored, other.IsReversed, other.HoldsFeet, other.HoldsWeapon)
+        && (Mix, FollowsHit, SoundShift, EffectShift) == (other.Mix, other.FollowsHit, other.SoundShift, other.EffectShift)
         && Markers.SequenceEqual(other.Markers);
 
-    public override int GetHashCode() => HashCode.Combine(Tempo, Windup, Strike, Back, Power, IsMirrored, IsReversed, Markers.Count);
+    public override int GetHashCode() => HashCode.Combine(Tempo, Windup, Strike, Back, Power, IsMirrored, IsReversed, Mix);
 }
 
 /// <summary>Zmienione ruchy jednej jednostki, według <see cref="ModelAnimation.Key"/>.</summary>

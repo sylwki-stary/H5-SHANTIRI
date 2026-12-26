@@ -171,18 +171,46 @@
             <Button x:Name="RestoreButton" Content="Przywróć ruchy z gry" Click="Restore" IsEnabled="{Binding CanRestore}" Margin="0,8,0,0" ToolTip="Usuwa z modów ruchy tej jednostki zapisane w tej zakładce" />
           </WrapPanel>
         </StackPanel>
-        <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+        <StackPanel DockPanel.Dock="Top" IsEnabled="{Binding HasMove}">
+          <WrapPanel Margin="0,0,0,4">
+            <Button x:Name="UndoButton" Content="Cofnij" Click="Undo" IsEnabled="{Binding CanUndo}" Margin="0,0,8,8" />
+            <Button x:Name="ResetButton" Content="Wyczyść zmiany ruchu" Click="ResetMove" IsEnabled="{Binding CanReset}" Margin="0,0,0,8" />
+          </WrapPanel>
+          <TextBlock x:Name="LengthBlock" Text="{Binding LengthText}" Style="{StaticResource OptionalText}" Margin="0,0,0,8" />
+        </StackPanel>
+        <ScrollViewer x:Name="Page" VerticalScrollBarVisibility="Auto" Focusable="False">
           <StackPanel IsEnabled="{Binding HasMove}" Margin="0,0,8,0">
             <ItemsControl x:Name="MoveSliders" ItemsSource="{Binding Rows}" ItemTemplate="{StaticResource MoveSlider}" Focusable="False" />
             <CheckBox x:Name="FeetBox" Content="Stopy na ziemi" IsChecked="{Binding HoldsFeet}" IsEnabled="{Binding CanHoldFeet}" Margin="0,2,0,6" ToolTip="Przy innej sile stopy zostają tam, gdzie stawia je gra." />
             <CheckBox x:Name="WeaponBox" Content="Dłonie na broni" IsChecked="{Binding HoldsWeapon}" IsEnabled="{Binding CanHoldWeapon}" Margin="0,0,0,12" ToolTip="Przy innej sile druga dłoń nie odrywa się od broni." />
             <CheckBox x:Name="MirrorBox" Content="Lustro" IsChecked="{Binding IsMirrored}" IsEnabled="{Binding CanMirror}" Margin="0,0,0,6" ToolTip="Lewa strona robi to, co prawa. Broń przechodzi do drugiej ręki." />
             <CheckBox x:Name="ReverseBox" Content="Od tyłu" IsChecked="{Binding IsReversed}" Margin="0,0,0,12" ToolTip="Ruch gra od końca do początku." />
-            <WrapPanel Margin="0,0,0,4">
-              <Button x:Name="UndoButton" Content="Cofnij" Click="Undo" IsEnabled="{Binding CanUndo}" Margin="0,0,8,8" />
-              <Button x:Name="ResetButton" Content="Wyczyść zmiany ruchu" Click="ResetMove" IsEnabled="{Binding CanReset}" Margin="0,0,0,8" />
-            </WrapPanel>
-            <TextBlock x:Name="LengthBlock" Text="{Binding LengthText}" Style="{StaticResource OptionalText}" Margin="0,0,0,8" />
+            <TextBlock Text="Składanie" Style="{DynamicResource SectionHeading}" Margin="0,4,0,6" />
+            <ItemsControl x:Name="TrimSliders" ItemsSource="{Binding TrimRows}" ItemTemplate="{StaticResource MoveSlider}" Focusable="False" />
+            <StackPanel IsEnabled="{Binding CanMix}">
+              <ComboBox x:Name="PartBox" PreviewMouseWheel="ScrollPage" ItemsSource="{x:Static views:PartChoice.All}" SelectedItem="{Binding Part}" DisplayMemberPath="Name" Margin="0,0,0,8" AutomationProperties.Name="Część ciała z innego ruchu"
+                        ToolTip="Jedna część ciała może grać inny ruch tej samej jednostki, na przykład ręce cios, a nogi marsz." />
+              <ComboBox x:Name="LayerBox" PreviewMouseWheel="ScrollPage" ItemsSource="{Binding Moves}" SelectedItem="{Binding LayerMove}" DisplayMemberPath="Name" Margin="0,0,0,8" AutomationProperties.Name="Ruch dla tej części ciała"
+                        Visibility="{Binding HasLayer, Converter={StaticResource ShowWhen}}" />
+            </StackPanel>
+            <ItemsControl x:Name="JoinedItems" ItemsSource="{Binding Joined}" Focusable="False">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <DockPanel Margin="0,0,0,6">
+                    <Button DockPanel.Dock="Right" Content="Usuń" Click="RemoveJoined" AutomationProperties.Name="{Binding Name, StringFormat=Usuń dołączony ruch {0}}" />
+                    <TextBlock Text="{Binding Name, StringFormat=potem {0}}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                  </DockPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Text="Dołącz na końcu" Style="{DynamicResource Caption}" Margin="0,0,0,2" />
+            <ComboBox x:Name="NextBox" PreviewMouseWheel="ScrollPage" ItemsSource="{Binding Moves}" SelectionChanged="Join" DisplayMemberPath="Name" IsEnabled="{Binding CanJoin}" Margin="0,0,0,12" AutomationProperties.Name="Ruch dołączany na końcu"
+                      ToolTip="Wybrany ruch zagra zaraz po tym, z płynnym przejściem. Możesz dołączyć kilka." />
+            <StackPanel x:Name="ScorePanel" Visibility="{Binding HasScore, Converter={StaticResource ShowWhen}}">
+              <TextBlock Text="Dźwięk i efekt" Style="{DynamicResource SectionHeading}" Margin="0,4,0,6" />
+              <CheckBox x:Name="FollowBox" Content="Razem z trafieniem" IsChecked="{Binding FollowsHit}" Margin="0,0,0,8" ToolTip="Gdy trafienie wypada wcześniej albo później niż w grze, dźwięk i efekt przesuwają się razem z nim." />
+              <ItemsControl x:Name="ScoreSliders" ItemsSource="{Binding ScoreRows}" ItemTemplate="{StaticResource MoveSlider}" Focusable="False" />
+            </StackPanel>
             <TextBlock Text="{Binding MoveNote}" Style="{StaticResource OptionalText}" />
           </StackPanel>
         </ScrollViewer>

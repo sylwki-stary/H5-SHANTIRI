@@ -3,15 +3,21 @@ namespace Shantiri.Core;
 /// <param name="Mirror">Szkielet ma lewą i prawą stronę.</param>
 /// <param name="Feet">Znaleziono nogi, które da się ugiąć tak, żeby stopa została na miejscu.</param>
 /// <param name="Weapon">Znaleziono broń, przy której da się utrzymać dłonie.</param>
-public sealed record MoveAbilities(bool Mirror, bool Feet, bool Weapon);
+/// <param name="Parts">Da się oddzielić nogi, tułów i ręce, więc każda część może mieć inny ruch.</param>
+public sealed record MoveAbilities(bool Mirror, bool Feet, bool Weapon, bool Parts);
 
 /// <summary>Liczy zmieniony ruch. Implementuje go moduł Animation. Można go wołać z dowolnego wątku.</summary>
 public interface IMoveShaper
 {
     MoveAbilities Check(ModelContent model);
 
+    /// <summary>Składa ruch z kilku. Wynik jest punktem wyjścia dla <see cref="Shape"/>.</summary>
+    /// <param name="find">Podaje nazwę i animację z gry według klucza.</param>
+    MixedMove Compose(ModelContent model, ModelAnimation animation, AnimationContent original, MoveMix mix, Func<string, (string Name, AnimationContent Content)> find);
+
     /// <param name="name">Nazwa animacji. Postawa i marsz powtarzają się, więc ich siła liczy się od średniej pozy.</param>
-    /// <returns>Ta sama animacja z nowym klipem. Przepis bez zmian oddaje animację z gry.</returns>
+    /// <param name="original">Animacja z gry albo wynik <see cref="Compose"/>.</param>
+    /// <returns>Ta sama animacja z nowym klipem. Przepis bez zmian oddaje animację bez zmian.</returns>
     AnimationContent Shape(ModelContent model, string name, AnimationContent original, MoveEdit edit);
 }
 
@@ -27,6 +33,11 @@ public sealed record MoveUnit(ResourceFile File, ModelContent Model, IReadOnlyLi
 /// <param name="IsSaved">W którymś modzie są ruchy zapisane w tej zakładce.</param>
 public sealed record MoveCheck(IReadOnlyList<string> Sharers, IReadOnlyList<string> Replaced, IReadOnlyList<string> Blocked, bool IsInGame, bool IsSaved);
 
+/// <summary>Ruch gotowy do pokazania.</summary>
+/// <param name="Source">Złożony ruch przed zmianą tempa. Do jego chwil odnosi się <see cref="MoveTiming"/>. Bez składania to animacja z gry.</param>
+/// <param name="Content">Animacja po wszystkich zmianach.</param>
+public sealed record ShownMove(AnimationContent Source, AnimationContent Content);
+
 /// <summary>Otwiera i zapisuje ruchy jednostek. Implementuje to moduł Assets. Każda metoda czyta albo zapisuje pliki, więc wołaj ją poza wątkiem okna.</summary>
 public interface IMoveStudio
 {
@@ -35,7 +46,7 @@ public interface IMoveStudio
     MoveUnit Open(IResourceLibrary library, ResourceFile file);
 
     /// <summary>Animacja z gry po zmianach, dokładnie taka, jaka trafi do moda.</summary>
-    AnimationContent Show(IResourceLibrary library, MoveUnit unit, ModelAnimation animation, MoveEdit edit);
+    ShownMove Show(IResourceLibrary library, MoveUnit unit, ModelAnimation animation, MoveEdit edit);
 
     /// <summary>Co się stanie przy zapisie tych ruchów.</summary>
     MoveCheck Check(IResourceLibrary library, MoveUnit unit, UnitMoveEdits edits);

@@ -71,6 +71,26 @@ internal sealed class MoveRig
         return bone;
     }
 
+    /// <summary>Tułów i nogi da się rozdzielić.</summary>
+    public bool HasParts => Feet.Count > 0 && FindShoulders() is >= 0 and var shoulders && !IsCarrier(shoulders);
+
+    /// <summary>Kości, od których zaczyna się tułów albo ręce. Wszystko pod nimi idzie razem z nimi, a reszta ciała należy do nóg.</summary>
+    public IReadOnlyList<int> FindStarts(MovePart part)
+    {
+        var shoulders = FindShoulders();
+        if (part == MovePart.Arms)
+            return [.. Hands.Select(hand => Climb(hand.Upper, above => above == shoulders)).Distinct()];
+        return [Climb(shoulders, IsCarrier)];
+
+        // Najwyższa kość przed tą, na której trzeba się zatrzymać.
+        int Climb(int bone, Func<int, bool> isEnd)
+        {
+            while (Skeleton.Bones[bone].Parent is >= 0 and var above && !isEnd(above))
+                bone = above;
+            return bone;
+        }
+    }
+
     /// <summary>Szkielet ma pary kości, więc lustro coś w nim zmienia.</summary>
     public bool HasSides => _pair.Index().Count(pair => pair.Index != pair.Item) >= 4;
 
@@ -249,7 +269,7 @@ internal sealed class MoveRig
         }
     }
 
-    private bool IsUnder(int bone, int above)
+    public bool IsUnder(int bone, int above)
     {
         for (; bone >= 0; bone = Skeleton.Bones[bone].Parent)
             if (bone == above)

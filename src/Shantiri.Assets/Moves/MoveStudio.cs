@@ -21,9 +21,20 @@ public sealed class MoveStudio(IMoveShaper shaper) : IMoveStudio
 
     private readonly ConditionalWeakTable<ResourceLibrary, ResourceLibrary> _originals = [];
     private readonly ConditionalWeakTable<MoveUnit, ConcurrentDictionary<string, AnimationContent>> _clips = [];
+    private readonly ConditionalWeakTable<MoveUnit, Composed> _composed = [];
 
     /// <param name="Data">Plik z klipem.</param>
-    private sealed record ChangedClip(ModelAnimation Animation, MoveEdit Edit, ResourceFile Data, AnimationContent Before, AnimationContent After);
+    /// <param name="Score">Dźwięk i efekt w nowych chwilach.</param>
+    private sealed record ChangedClip(ModelAnimation Animation, MoveEdit Edit, ResourceFile Data, AnimationContent Before, AnimationContent After, MoveScore Score)
+    {
+        /// <summary>Zmienia się też opis animacji, a nie tylko klip.</summary>
+        public bool ChangesText => HasOtherSpeed || Score.IsChanged;
+        public bool HasOtherSpeed => Math.Abs(After.MovementSpeed - Before.MovementSpeed) > 1e-4f;
+        public bool HasOtherClip => !ReferenceEquals(After.Clip, Before.Clip);
+    }
+
+    /// <summary>Ostatnio złożony ruch. Suwaki zmieniają go wiele razy, a złożenie zostaje to samo.</summary>
+    private sealed record Composed(string Move, MoveMix Mix, MixedMove Result);
 
     public MoveUnit Open(IResourceLibrary library, ResourceFile file)
     {
@@ -41,8 +52,30 @@ public sealed class MoveStudio(IMoveShaper shaper) : IMoveStudio
             : ObjectDesign.FindClips(source.FindAnimations(known, source.ReadObject(known)).Where(animation => animation is { IsEffect: false, Effect: null, Field: { Link.File: not null } or { Object.Id: not null } }));
     }
 
-    public AnimationContent Show(IResourceLibrary library, MoveUnit unit, ModelAnimation animation, MoveEdit edit) =>
-        shaper.Shape(unit.Model, animation.Name, ReadOriginal((ResourceLibrary)library, unit, animation), edit);
+    public ShownMove Show(IResourceLibrary library, MoveUnit unit, ModelAnimation animation, MoveEdit edit)
+    {
+        var (source, content, _) = Create((ResourceLibrary)library, unit, animation, edit);
+        return new(source, content);
+    }
+
+    /// <summary>Składa ruch, zmienia go i układa na nowo dźwięk i efekt.</summary>
+    private (AnimationContent Source, AnimationContent Content, MoveScore Score) Create(ResourceLibrary game, MoveUnit unit, ModelAnimation animation, MoveEdit edit)
+    {
+        if (!_composed.TryGetValue(unit, out var composed) || composed.Move != animation.Key || composed.Mix != edit.Mix)
+        {
+            composed = new(animation.Key, edit.Mix, shaper.Compose(unit.Model, animation, ReadOriginal(game, unit, animation), edit.Mix, key => Find(key) is var found ? (found.Animation.Name, found.Content) : default));
+            _composed.AddOrUpdate(unit, composed);
+        }
+        var source = composed.Result;
+        var score = new MoveScore(FindOriginal(game), source, edit, Find);
+        return (source.Content, score.Put(shaper.Shape(unit.Model, animation.Name, source.Content, edit)), score);
+
+        (ModelAnimation Animation, AnimationContent Content) Find(string key)
+        {
+            var known = unit.Animations.FirstOrDefault(other => other.Key == key) ?? throw new InvalidDataException($"{animation.Name}: jednostka nie ma już ruchu, z którego jest złożony.");
+            return (known, ReadOriginal(game, unit, known));
+        }
+    }
 
     public MoveCheck Check(IResourceLibrary library, MoveUnit unit, UnitMoveEdits edits)
     {
@@ -58,9 +91,9 @@ public sealed class MoveStudio(IMoveShaper shaper) : IMoveStudio
             blocked.Add($"{string.Join(" i ", same.Select(change => change.Animation.Name))}: w grze to ten sam klip, więc nie mogą mieć różnych zmian.");
         if (isOnlyHere && changes.SelectMany(change => new[] { unit.File.Path, change.Animation.Set?.Path, FindText(change) }).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).FirstOrDefault(IsTaken) is { } taken)
             blocked.Add($"Plik {taken[(taken.LastIndexOf('/') + 1)..]} zmienił już w modzie projektant modeli albo import z pliku .glb. Osobna kopia ruchów zgubiłaby tamte zmiany, więc wybierz zapis dla wszystkich.");
-        foreach (var change in changes.Where(change => !isOnlyHere && HasOtherSpeed(change)))
+        foreach (var change in changes.Where(change => !isOnlyHere && change.ChangesText))
             if (FindText(change) is { } text && IsTaken(text))
-                blocked.Add($"{change.Animation.Name}: ten sam opis animacji zmienił już w modzie projektant modeli. Tempo tego ruchu ustaw tam, a tu zostaw 100%.");
+                blocked.Add($"{change.Animation.Name}: ten sam opis animacji zmienił już w modzie projektant modeli albo import z pliku .glb. Tempo i dźwięk tego ruchu ustaw tam, a tu zostaw je bez zmian.");
         if (blocked.Count > 0)
             return new(FindSharers(game, unit, changes), [], blocked, false, isSaved);
         var files = CreateFiles(game, unit, changes, edits.Reach);
@@ -85,7 +118,7 @@ public sealed class MoveStudio(IMoveShaper shaper) : IMoveStudio
         var archive = new ModArchive(modPath);
         archive.SetModel(root, files, (_, _) => false);
         // Gotowe klipy muszą dać się odczytać, zanim mod się zmieni.
-        foreach (var (path, content) in files.Where(file => file.Key.StartsWith("bin/", StringComparison.OrdinalIgnoreCase)))
+        foreach (var (path, content) in files.Where(file => file.Key.StartsWith("bin/animations/", StringComparison.OrdinalIgnoreCase)))
             if (GrannyReader.ReadClip(content).Tracks.Count == 0)
                 throw new InvalidDataException($"Program sprawdził gotowy klip {path} i nie ma w nim ruchu. Mod się nie zmienił.");
         archive.Write(game);
@@ -124,8 +157,8 @@ public sealed class MoveStudio(IMoveShaper shaper) : IMoveStudio
             if (edits.Find(animation.Key) is { IsOriginal: false } edit)
             {
                 var data = clean.ReadObject(animation.Field)?.ContentFile ?? throw new InvalidDataException($"Gra nie ma klipu animacji {animation.Name}.");
-                var before = ReadOriginal(game, unit, animation);
-                result.Add(new(animation, edit, data, before, shaper.Shape(unit.Model, animation.Name, before, edit)));
+                var (_, after, score) = Create(game, unit, animation, edit);
+                result.Add(new(animation, edit, data, ReadOriginal(game, unit, animation), after, score));
             }
         return result;
     }
@@ -136,14 +169,14 @@ public sealed class MoveStudio(IMoveShaper shaper) : IMoveStudio
         if (reach == KitReach.OnlyHere && changes.Count > 0)
             return CreateCopies(game, clean, unit, changes);
         var files = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
-        foreach (var change in changes)
+        foreach (var change in changes.Where(change => change.HasOtherClip))
             files[change.Data.Path] = GrannyWriter.WriteClip(clean.Read(change.Data, bytes => bytes), change.After.Clip, "");
-        foreach (var file in changes.Where(HasOtherSpeed).GroupBy(change => FindText(change), StringComparer.OrdinalIgnoreCase))
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in changes.Where(change => change.ChangesText).GroupBy(change => FindText(change), StringComparer.OrdinalIgnoreCase))
         {
             var edits = new ModelEdits(clean, clean.GetFile(file.Key!)!);
-            // Gra przesuwa jednostkę według tego pola. Bez zmiany stopy ślizgałyby się po ziemi. H5-Render: docs/pseudocode/animation.md, VA 00892080
             foreach (var change in file)
-                edits.Find(change.Animation.Field).SetValue("MovementSpeed", Format(change.After.MovementSpeed));
+                SetFields(edits.Find(change.Animation.Field), unit, change, names, files);
             foreach (var (path, content) in edits.Write())
                 files[path] = content;
         }
@@ -158,16 +191,18 @@ public sealed class MoveStudio(IMoveShaper shaper) : IMoveStudio
     {
         var files = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
         var links = new Dictionary<string, ClipChange>(StringComparer.OrdinalIgnoreCase);
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var change in changes)
         {
             var id = ModelEdits.CreateId($"{unit.File.Path}{Entry}|{change.Animation.Key}");
-            files[$"bin/Animations/{id}"] = GrannyWriter.WriteClip(clean.Read(change.Data, bytes => bytes), change.After.Clip, "");
+            if (change.HasOtherClip)
+                files[$"bin/Animations/{id}"] = GrannyWriter.WriteClip(clean.Read(change.Data, bytes => bytes), change.After.Clip, "");
             links[change.Animation.Key] = new(change.Animation.Name, (text, node) =>
             {
                 var clip = new ObjectText(text, node);
-                clip.Set("uid", $"<uid>{id}</uid>");
-                if (HasOtherSpeed(change))
-                    clip.Set("MovementSpeed", $"<MovementSpeed>{Format(change.After.MovementSpeed)}</MovementSpeed>");
+                if (change.HasOtherClip)
+                    clip.Set("uid", $"<uid>{id}</uid>");
+                SetFields(clip, unit, change, names, files);
             });
         }
         var copier = new ObjectCopier(clean, links, ModelExchange.FindAdded(game));
@@ -177,9 +212,21 @@ public sealed class MoveStudio(IMoveShaper shaper) : IMoveStudio
         return files;
     }
 
-    private static string Format(float value) => value.ToString("G6", CultureInfo.InvariantCulture);
-
-    private static bool HasOtherSpeed(ChangedClip change) => Math.Abs(change.After.MovementSpeed - change.Before.MovementSpeed) > 1e-4f;
+    /// <summary>Zmienia w opisie animacji to, co nie jest zapisane w klipie: prędkość marszu, dźwięk i efekt.</summary>
+    private static void SetFields(ObjectText clip, MoveUnit unit, ChangedClip change, HashSet<string> names, Dictionary<string, byte[]> files)
+    {
+        // Gra przesuwa jednostkę według tego pola. Bez zmiany stopy ślizgałyby się po ziemi. H5-Render: docs/pseudocode/animation.md, VA 00892080
+        if (change.HasOtherSpeed)
+            clip.Set("MovementSpeed", $"<MovementSpeed>{change.After.MovementSpeed.ToString("G6", CultureInfo.InvariantCulture)}</MovementSpeed>");
+        if (!change.Score.IsChanged)
+            return;
+        // Arena i mapa przygody mają często animacje o tej samej nazwie.
+        var (name, number) = (ModelEdits.Clean(change.Animation.Name.Split(',')[0]), 1);
+        while (!names.Add(number == 1 ? name : $"{name}_{number}"))
+            number++;
+        foreach (var (field, element) in change.Score.Write($"{ModelEdits.FolderOf(unit.File.Path)}/Ruchy/{(number == 1 ? name : $"{name}_{number}")}", files))
+            clip.Set(field, element);
+    }
 
     /// <summary>Plik z obiektem BasicSkelAnim.</summary>
     private static string? FindText(ChangedClip change) => change.Animation.Field.Link?.File?.Path ?? change.Animation.Set?.Path;
