@@ -157,6 +157,28 @@
     </Setter>
   </Style>
 
+  <!-- Przycisk na pasku podglądu. Tag to ikona. -->
+  <Style x:Key="PreviewButton" TargetType="Button">
+    <Setter Property="Foreground" Value="{DynamicResource SecondaryText}" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Margin" Value="1" />
+    <Setter Property="FocusVisualStyle" Value="{DynamicResource FocusFrame}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border Background="{TemplateBinding Background}" CornerRadius="4" Padding="6">
+            <ContentControl Style="{DynamicResource Icon}" Tag="{TemplateBinding Tag}" Foreground="{TemplateBinding Foreground}" />
+          </Border>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter Property="Background" Value="{DynamicResource ButtonHover}" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+
   <!-- Mały krzyżyk na karcie. -->
   <Style x:Key="TabClose" TargetType="Button">
     <Setter Property="Foreground" Value="{DynamicResource SecondaryText}" />

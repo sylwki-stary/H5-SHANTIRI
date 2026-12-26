@@ -167,6 +167,10 @@ public partial class ModelKitView : UserControl, IResourceView, IStateView
 
     private void MoveToBone(object sender, RoutedEventArgs e) => Model.MoveToBone();
 
+    private void FitToBone(object sender, RoutedEventArgs e) => Model.IsPlacing = true;
+
+    private void PinEffect(object sender, RoutedEventArgs e) => Model.PinEffectToBone();
+
     private void DyePart(object sender, RoutedEventArgs e) => Model.Dye(((SampleRow)((FrameworkElement)sender).DataContext).Color);
 
     private void ResetDyes(object sender, RoutedEventArgs e) => Model.ResetDyes();

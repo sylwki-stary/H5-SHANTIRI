@@ -67,7 +67,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
         _placing.Tick += (_, _) => EndPlacing();
         PlaceRows = CreatePlaceRows();
         (FinishRows, _proportions) = (CreateFinishRows(), CreateProportions());
-        (EffectRows, SpotRows, TuneRows) = CreateEffectRows();
+        (EffectRows, SpotRows, MoveEffectRows, TurnEffectRows) = CreateEffectRows();
         SpeedRow = CreateSpeedRow();
         PullRow = new("Dociśnij kształt", null, "%", 0, 100, 1, (0, 100), () => Placed.Pull * 100, value => Place(place => place with { Pull = (float)value / 100 }));
         Player.PropertyChanged += (_, e) =>
@@ -221,7 +221,20 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
     public bool IsPainting => IsReady && IsCut && Slot is { IsWhole: false } && !_kit!.IsCutLocked;
     /// <summary>Przeciąganie lewym przyciskiem maluje, zamiast obracać widok.</summary>
     public bool IsBrushing => IsPainting || IsMarking && Reach == PieceReach.Brush && !IsIconing;
-    public string MouseHint => IsIconing ? "Na ikonę trafi to, co jest w ramce. Lewy przycisk obraca, prawy przesuwa, kółko zbliża." : IsMarking ? MarkHint : IsPickingEffect ? "Kliknij na tej części miejsce, w którym ma być efekt. Przeciąganie nadal obraca widok." : IsPickingBone ? "Kliknij kość albo miejsce na ciele, z którym ma się ruszać część. Przeciąganie nadal obraca widok." : PlaceTarget is not null ? "Ciągnij kolorowe uchwyty przy części. Poza nimi mysz działa jak zawsze: lewy przycisk obraca widok, prawy przesuwa, kółko zbliża." : IsPainting ? "Lewy przycisk maluje, prawy obraca, środkowy przesuwa, kółko zbliża." : BonePoints is not null ? "Kliknij kość, żeby coś do niej podpiąć. Romb to wolny zaczep, a zielone kości ruszają zaznaczoną częścią." : Spread > 0 ? "Kliknij część na modelu, żeby ją wybrać. Rozsunięte części stoją bez ruchu." : "Kliknij część na modelu, żeby ją wybrać.";
+    public string MouseHint => this switch
+    {
+        { IsIconing: true } => "Na ikonę trafi to, co jest w ramce. Lewy przycisk obraca, prawy przesuwa, kółko zbliża.",
+        { IsMarking: true } => MarkHint,
+        { IsPickingEffect: true } => "Kliknij na tej części miejsce, w którym ma być efekt. Przeciąganie nadal obraca widok.",
+        { IsPickingEffectBone: true } => "Kliknij kość albo miejsce na modelu, do którego przypiąć efekt. Przeciąganie nadal obraca widok.",
+        { IsPickingBone: true } => "Kliknij kość albo miejsce na ciele, z którym ma się ruszać część. Przeciąganie nadal obraca widok.",
+        { PlaceTarget.Tool: PlaceTool.Move } => "Strzałka przesuwa w jedną stronę, pole obok strzałek w płaszczyźnie, a kropka dowolnie.",
+        { PlaceTarget: not null } => "Ciągnij kolorowe uchwyty. Poza nimi mysz działa jak zawsze: lewy przycisk obraca widok, prawy przesuwa, kółko zbliża.",
+        { IsPainting: true } => "Lewy przycisk maluje, prawy obraca, środkowy przesuwa, kółko zbliża.",
+        { BonePoints: not null } => "Kliknij kość, żeby coś do niej podpiąć. Romb to wolny zaczep, a zielone kości ruszają zaznaczoną częścią.",
+        { Spread: > 0 } => "Kliknij część na modelu, żeby ją wybrać. Rozsunięte części stoją bez ruchu.",
+        _ => "Kliknij część na modelu, żeby ją wybrać.",
+    };
 
     // Miejsca i części
 
@@ -305,15 +318,15 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
 
     /// <summary>Dopasować można własną część, którą widać na modelu.</summary>
     public bool CanPlace => IsReady && IsCompose && ShownPart is { } part && (!part.IsAddition || _kit!.Look.Additions.Contains(part.Id));
-    public string PlaceHint => HasPartTabs && PartTab == 2 && !CanPlace ? "Załóż tę część, żeby dopasować jej położenie." : "";
+    public string PlaceHint => HasPartTabs && PartTab == 2 && !ShowsPlace ? "Załóż tę część, żeby dopasować jej położenie." : "";
+    public string PlaceNote => ShowsPlace && IsOriginalShown ? CopyNote : "";
 
     /// <summary>
-    /// Zakładka z ustawieniami części: 0 to kolory, 1 ruch, 2 położenie, 3 materiał, 4 kawałki, a 5 efekty. Część główna nie ma ruchu do wyboru, a część z gry
-    /// także położenia.
+    /// Zakładka z ustawieniami części: 0 to kolory, 1 ruch, 2 położenie, 3 materiał, 4 kawałki, a 5 efekty. Część połączona z ciałem nie ma ruchu do wyboru.
     /// </summary>
     public int PartTab
     {
-        get => field == 1 && !HasAddition || field == 2 && !HasOwnPart ? 0 : field;
+        get => field == 1 && !CanChooseMotion ? 0 : field;
         set
         {
             if (value < 0 || value == field)
@@ -332,8 +345,8 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
     }
 
     public bool HasPartTabs => IsReady && IsCompose && (HasOwnPart || IsOriginalShown);
-    public bool ShowsMotion => HasAddition && PartTab == 1;
-    public bool ShowsPlace => CanPlace && PartTab == 2;
+    public bool ShowsMotion => CanChooseMotion && PartTab == 1;
+    public bool ShowsPlace => PartTab == 2 && (CanPlace || IsOriginalShown);
 
     /// <summary>Widać uchwyty i suwaki położenia.</summary>
     public bool IsPlacing
@@ -344,6 +357,8 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
             if (value == IsPlacing)
                 return;
             EndPlacing();
+            if (value && IsOriginalShown)
+                Edit(part => part); // Uchwyty ustawiają kopię, a część z gry zostaje na liście.
             field = value;
             if (value)
             {
@@ -365,6 +380,18 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
         }
     }
 
+    /// <summary>Uchwyty stoją pionowo i poziomo także wtedy, gdy kości w tej chwili animacji są obrócone. Bez tego idą za osiami części, tak jak suwaki.</summary>
+    public bool HasStraightHandles
+    {
+        get;
+        set
+        {
+            field = value;
+            Refresh();
+        }
+    } = true;
+
+    public bool HasFreeHandles => Tool != PlaceTool.Size;
     public bool IsMoving { get => Tool == PlaceTool.Move; set => Choose(value, PlaceTool.Move); }
     public bool IsTurning { get => Tool == PlaceTool.Turn; set => Choose(value, PlaceTool.Turn); }
     public bool IsSizing { get => Tool == PlaceTool.Size; set => Choose(value, PlaceTool.Size); }
@@ -393,10 +420,16 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
     {
         get
         {
-            if (!IsPlacing || IsIconing || Spread > 0 || _view is not { } view)
+            if (!IsPlacing && !IsTuning || IsIconing || Spread > 0 || _view is not { } view)
                 return null;
             int[] parts = [.. view.Pieces.Index().Where(piece => piece.Item.Part == ShownPart!.Id).Select(piece => piece.Index)];
-            return parts.Length == 0 ? null : new(Tool, view.Pieces[parts[0]].Center, Tool == PlaceTool.Size ? ShownPart!.Place.Rotation : Matrix4x4.Identity, parts);
+            if (IsTuning)
+                return FindEffectTarget(parts);
+            return parts.Length == 0 ? null : new(Tool, view.Pieces[parts[0]].Center, Tool == PlaceTool.Size ? ShownPart!.Place.Rotation : Matrix4x4.Identity, parts) 
+            {
+                IsStraight = HasStraightHandles && Tool != PlaceTool.Size,
+                Stretch = view.Pieces[parts[0]].Stretch,
+            };
         }
     }
 
@@ -426,10 +459,10 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
         };
 
         PlaceRow CreateMove(string name, string color, Func<float> read, Func<KitPlace, float, KitPlace> write) => new(name, color, "%", -25, 25, 0.2, (-200, 200),
-            () => read() / Height * 100, value => Place(place => write(place, (float)(value / 100 * Height))));
+            () => read() / Height * 100, value => Place(place => write(place, (float)(value / 100 * Height)))) { HasOtherAxes = () => HasStraightHandles };
 
         PlaceRow CreateTurn(string name, string color, Func<float> read, Func<KitPlace, float, KitPlace> write) => new(name, color, "°", -180, 180, 1, (-180, 180),
-            () => read(), value => Place(place => write(place, (float)value)));
+            () => read(), value => Place(place => write(place, (float)value))) { HasOtherAxes = () => HasStraightHandles };
 
         PlaceRow CreateSize(string name, string color, Func<float> read, Func<KitPlace, float, KitPlace> write) => new(name, color, "%", 25, 200, 1, (SmallestSize * 100, LargestSize * 100),
             () => read() * 100, value => Place(place => write(place, (float)value / 100)));
@@ -450,6 +483,11 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
     /// <summary>Zmiana z uchwytu na podglądzie.</summary>
     public void Drag(PlaceDrag drag)
     {
+        if (IsTuning)
+        {
+            DragEffect(drag);
+            return;
+        }
         if (!IsPlacing)
             return;
         _placing.Stop();
@@ -461,9 +499,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
         SetPlace((drag.Tool, drag.Axis) switch
         {
             (PlaceTool.Move, _) => _dragStart.WithMove(_dragStart.Move + drag.Move),
-            (PlaceTool.Turn, 0) => _dragStart.WithRotation(_dragStart.Rotation * Matrix4x4.CreateRotationX(drag.Amount)),
-            (PlaceTool.Turn, 1) => _dragStart.WithRotation(_dragStart.Rotation * Matrix4x4.CreateRotationY(drag.Amount)),
-            (PlaceTool.Turn, _) => _dragStart.WithRotation(_dragStart.Rotation * Matrix4x4.CreateRotationZ(drag.Amount)),
+            (PlaceTool.Turn, _) => _dragStart.WithRotation(_dragStart.Rotation * Matrix4x4.CreateFromAxisAngle(drag.Around, drag.Amount)),
             (_, 0) => _dragStart with { SizeX = Limit(_dragStart.SizeX) },
             (_, 1) => _dragStart with { SizeY = Limit(_dragStart.SizeY) },
             (_, 2) => _dragStart with { SizeZ = Limit(_dragStart.SizeZ) },
@@ -503,7 +539,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
     private void EndPlacing()
     {
         _placing.Stop();
-        _dragStart = null;
+        (_dragStart, _effectStart) = (null, null);
         if (_placeStart is not { } start || _kit is null)
             return;
         _placeStart = null;
@@ -529,14 +565,24 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
     }
 
     /// <summary>Przysuwa część do ciała, aż się go dotknie.</summary>
-    public void Snug() => Move((workshop, kit, part) => workshop.Snug(kit, part));
+    public void Snug()
+    {
+        if (CanSnug)
+            Move((workshop, kit, part) => workshop.Snug(kit, part));
+    }
 
     /// <summary>Przenosi część tam, gdzie jest jej kość.</summary>
-    public void MoveToBone() => Move((workshop, kit, part) => workshop.MoveToBone(kit, part));
+    public void MoveToBone()
+    {
+        if (CanMoveToBone)
+            Move((workshop, kit, part) => workshop.MoveToBone(kit, part));
+    }
+
+    public bool CanMoveToBone => CanPlace && CanChooseMotion && IsFromBone;
 
     private async void Move(Func<IModelWorkshop, ModelKit, string, KitPlace> find)
     {
-        if (!CanSnug || _workshop is not { } workshop)
+        if (_workshop is not { } workshop)
             return;
         EndPlacing();
         var (kit, part) = (_kit!, ShownPart!);
@@ -554,7 +600,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
         }
     }
 
-    // Ruch i kopie dodatku
+    // Ruch części i kopie dodatku
 
     public bool HasAddition => IsReady && IsCompose && ShownPart is { IsAddition: true };
     public IReadOnlyList<KitGroup> Groups => KitGroup.All;
@@ -573,6 +619,12 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
         }
     }
 
+    /// <summary>Ruch można wybrać dodatkowi i rzeczy, która nie łączy się z ciałem, na przykład broni, także tej z gry.</summary>
+    public bool CanChooseMotion => IsReady && IsCompose && Bones.Count > 0 && (ShownPart is { } part ? _kit!.CanChooseMotion(part) : IsOriginalShown && Slot is { IsWhole: true });
+
+    /// <summary>Tylko część z pliku ma wagi z edytora grafiki.</summary>
+    public string FileMotionName => ShownPart is { File.Length: > 0 } ? "Jak w pliku" : "Jak w grze";
+
     private KitMotion Motion => ShownPart?.Motion ?? KitMotion.FromFile;
     public bool IsFromFile { get => Motion.Kind == KitMotionKind.File; set => ChooseMotion(value, KitMotionKind.File); }
     public bool IsFromBody { get => Motion.Kind == KitMotionKind.Body; set => ChooseMotion(value, KitMotionKind.Body); }
@@ -580,10 +632,12 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
 
     public string MotionHint => Motion.Kind switch
     {
-        KitMotionKind.File => "Część rusza się z kośćmi, które dostała w Blenderze.",
+        KitMotionKind.File => ShownPart is { File.Length: > 0 } ? "Część rusza się z kośćmi, które dostała w Blenderze." : "Część rusza się tak, jak w modelu z gry.",
         KitMotionKind.Body => "Część zgina się jak ciało, na którym leży. Dobre dla ubrań i pancerza, bo ciało rzadziej je wtedy przebija.",
         _ => "Część jest sztywna i trzyma się jednej kości. Dobre dla tarczy, hełmu albo sakiewki. Gdy po zmianie kości leży daleko od niej, przenieś ją.",
     };
+
+    public string MotionNote => ShowsMotion && IsOriginalShown ? CopyNote : "";
 
     public IReadOnlyList<MotionBone> Bones { get; private set; } = [];
 
@@ -600,24 +654,27 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
     /// <summary>Następne kliknięcie na modelu wskaże kość.</summary>
     public bool IsPickingBone
     {
-        get => field && HasAddition && IsFromBone;
+        get => field && CanChooseMotion && IsFromBone;
         set
         {
             if (value == IsPickingBone)
                 return;
             field = value;
+            if (value)
+                Player.Pause(); // W ruszający się model trudno trafić.
             Refresh();
         }
     }
 
     private void ChooseMotion(bool isChosen, KitMotionKind kind)
     {
-        if (!isChosen || kind == Motion.Kind || !HasAddition)
+        if (!isChosen || kind == Motion.Kind || !CanChooseMotion)
             return;
+        var kit = OpenShown(out var part);
         try
         {
             // Zaczyna od kości, która i tak rusza częścią najmocniej.
-            SetMotion(kind != KitMotionKind.Bone ? new(kind) : _workshop!.FindBone(_kit!, ShownPart!.Id) is { } bone ? new(kind, bone) : Motion);
+            SetMotion(kind != KitMotionKind.Bone ? new(kind) : _workshop!.FindBone(kit, part.Id) is { } bone ? new(kind, bone) : Motion);
         }
         catch (Exception e) when (IsDiskProblem(e))
         {
@@ -627,8 +684,12 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
 
     private void SetMotion(KitMotion motion)
     {
-        if (HasAddition && motion != Motion)
-            SetPart(ShownPart! with { Motion = motion });
+        if (!CanChooseMotion || motion == Motion)
+            return;
+        if (ShownPart is { } part)
+            SetPart(part with { Motion = motion });
+        else
+            Edit(copy => copy with { Motion = motion });
     }
 
     /// <summary>Zmiana ustawień części za jednym razem.</summary>
@@ -1064,6 +1125,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
                 return;
             (_workshop, _animations, ProportionRows) = (workshop, animations, ChooseProportions(regions));
             Bones = [.. workshop.Bones.Select((bone, number) => new MotionBone(bone, ModelBones.Describe(workshop.Skeleton, number)))];
+            EffectBones = [new("", "Do tej części"), .. Bones];
         }
         catch (Exception e) when (IsDiskProblem(e))
         {
@@ -1153,11 +1215,14 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
                 // Nowy ruch pojawia się razem z modelem, żeby efekt nie zostawał w tyle za częścią.
                 var hasMoves = ChangesMoves(kit);
                 var animation = _view is not null && (hasMoves || _hadMoves) ? Player.Selected?.Animation : null;
+                var (tuned, part) = (IsTuning ? ShownEffect : null, ShownPart?.Id);
                 AnimationContent? content;
+                KitEffectSpot? spot;
                 try
                 {
-                    (view, content) = await Task.Run(() => (page == KitPage.Compose ? workshop.Show(kit, kit.Look, spread, mark) : page == KitPage.Import && check is not null ? check.View
-                        : workshop.ShowCut(kit, _colors, spread), animation is null ? null : workshop.ShowMove(kit, kit.Look, animation)));
+                    (view, content, spot) = await Task.Run(() => (page == KitPage.Compose ? workshop.Show(kit, kit.Look, spread, mark) : page == KitPage.Import && check is not null ? check.View
+                        : workshop.ShowCut(kit, _colors, spread), animation is null ? null : workshop.ShowMove(kit, kit.Look, animation),
+                        tuned is null ? null : workshop.FindEffectSpot(kit, kit.Look, part!, tuned)));
                 }
                 catch (Exception e) when (IsDiskProblem(e))
                 {
@@ -1167,7 +1232,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
                 }
                 if (workshop != _workshop)
                     continue;
-                _hadMoves = hasMoves;
+                (_hadMoves, _effectSpot) = (hasMoves, (tuned?.Id, spot));
                 Put(view, Player.Selected?.Animation == animation ? content : null);
             }
         }
@@ -1188,6 +1253,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new(nameof(Model)));
         PropertyChanged?.Invoke(this, new(nameof(TotalText)));
         PropertyChanged?.Invoke(this, new(nameof(PlaceTarget)));
+        PropertyChanged?.Invoke(this, new(nameof(MouseHint)));
         PropertyChanged?.Invoke(this, new(nameof(BonePoints)));
         PropertyChanged?.Invoke(this, new(nameof(BoneText)));
         if (isFirst)
@@ -1215,6 +1281,12 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
         if (IsPickingEffect)
         {
             PickEffect(piece, triangle);
+            return;
+        }
+        if (IsPickingEffectBone)
+        {
+            if (_workshop.FindBone(view, part, triangle) is { } bone)
+                PinEffect(bone);
             return;
         }
         if (IsPainting)
@@ -1843,7 +1915,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
                     else
                     {
                         kit = _session.Kits.AddPart(kit, tile.Part.Name, check.Slot, check.Triangles, check.Content, out part, check.Slot is null ? tile.Part.Group ?? check.Group : null);
-                        part = part with { Dyes = tile.Part.Dyes, Finish = tile.Part.Finish, Effects = [.. tile.Part.Effects.Where(effect => effect.Triangle is null)], HidesBody = tile.Part.HidesBody && part.IsAddition };
+                        part = part with { Dyes = tile.Part.Dyes, Finish = tile.Part.Finish, Effects = [.. tile.Part.Effects.Where(effect => effect.Triangle is null && (effect.Bone is null || Bones.Any(bone => bone.Id == effect.Bone)))], HidesBody = tile.Part.HidesBody && part.IsAddition };
                         kit = kit.WithPart(part);
                     }
                     if ((check?.OpenPoints ?? tile.OpenPoints) is > 0 and var open)
@@ -1893,7 +1965,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
         foreach (var row in ToolRows)
             row.Refresh();
         PullRow.Refresh();
-        foreach (var row in FinishRows.Concat(ProportionRows).Concat(EffectRows).Concat(SpotRows).Concat(TuneRows).Append(SpeedRow))
+        foreach (var row in FinishRows.Concat(ProportionRows).Concat(EffectRows).Concat(SpotRows).Concat(ToolTuneRows).Append(SpeedRow))
             row.Refresh();
     }
 }

@@ -59,6 +59,7 @@ public sealed class UnitMovesTests : IDisposable
     {
         var (library, kit, workshop) = Open();
         (kit, var part) = AddEffect(kit, workshop, effect => effect with { Spots = 2, Speed = 2, X = 0.25f, TurnZ = 90 });
+        kit = kit.WithPart(kit.FindPart(part)! with { Effects = [.. kit.FindPart(part)!.Effects, kit.FindPart(part)!.Effects[0].PinTo("Arm") with { Id = "arm", Z = 1 }] });
         kit = kit with { Reach = reach };
         var look = kit.Look.WithMove(new(Find(workshop, "attack00").Key) { Speed = 1.5f }).WithMove(new(Find(workshop, "move").Key) { Loan = new("move", GiantWalk, GiantModel) });
 
@@ -135,6 +136,48 @@ public sealed class UnitMovesTests : IDisposable
 
         IReadOnlyList<ParticleEmitter> Emitters(ModelKit kit) => workshop.ShowMove(kit, kit.Look, Find(workshop, "move")).Effect!.Emitters;
         ModelKit Change(Func<KitEffect, KitEffect> change) => kit.WithPart(kit.FindPart(part)! with { Effects = [change(kit.FindPart(part)!.Effects[0])] });
+    }
+
+    [Fact]
+    public void Effect_pinned_to_a_bone_ignores_the_shape_of_the_part()
+    {
+        var (_, kit, workshop) = Open();
+        (kit, var part) = AddEffect(kit, workshop, effect => effect.PinTo("Arm").WithMove(new(0.25f, 0, 0.5f)));
+        var effect = kit.FindPart(part)!.Effects[0];
+        var emitters = Emitters(kit);
+        Assert.Equal(2, emitters.Count); // Mimo kilku miejsc na części przy kości jest jedno.
+        Assert.All(emitters, emitter => Assert.Equal("Arm", emitter.Place.Bone));
+        Assert.Equal(emitters.Select(emitter => emitter.Place), Emitters(kit.WithPlace(part, new KitPlace { X = 5, Size = 2 })).Select(emitter => emitter.Place));
+
+        // Uchwyty na podglądzie stoją dokładnie tam, gdzie efekt.
+        var spot = workshop.FindEffectSpot(kit, kit.Look, part, effect)!;
+        Assert.Equal(1, spot.Bone);
+        Assert.Equal(workshop.FindEffectSpot(kit, kit.Look, part, effect.PinTo("Arm"))!.Center + effect.Move, spot.Center, (a, b) => Vector3.Distance(a, b) < 1e-4f);
+
+        // Kość, której ta jednostka nie ma, zabiera tylko ten efekt.
+        var missing = kit.WithPart(kit.FindPart(part)! with { Effects = [effect with { Bone = "Ogon" }, effect with { Id = "b" }] });
+        Assert.Equal(2, Emitters(missing).Count);
+        Assert.Null(workshop.FindEffectSpot(missing, missing.Look, part, effect with { Bone = "Ogon" }));
+
+        IReadOnlyList<ParticleEmitter> Emitters(ModelKit kit) => workshop.ShowMove(kit, kit.Look, Find(workshop, "move")).Effect!.Emitters;
+    }
+
+    [Fact]
+    public void Handles_follow_the_effect_in_any_pose()
+    {
+        // Stojąca jednostka ma rękę obróconą i przesuniętą, a w innej chwili jest gdzie indziej.
+        var skeleton = new SkeletonContent("", [new("Hand", -1, Place(1, 2, 3), Matrix4x4.CreateTranslation(-1, -2, -3))]);
+        var standing = Matrix4x4.CreateRotationX(0.7f) * Matrix4x4.CreateTranslation(0.3f, 0, 1);
+        var placer = new EffectPlacer(skeleton, [standing]);
+
+        var place = placer.Pin(0, new(2, 2, 3), new KitEffect("a", "Ogień", Fire, 1).WithMove(new(0, 0, 1)));
+        var spot = placer.Locate(place);
+
+        Assert.Equal(Vector3.Transform(new(2, 2, 3), standing) + Vector3.UnitZ, spot.Center, (a, b) => Vector3.Distance(a, b) < 1e-4f);
+        var later = Matrix4x4.CreateRotationZ(1.1f) * Matrix4x4.CreateTranslation(4, 5, 6);
+        // Gra: miejsce względem kości razy kość w tej chwili.
+        var inGame = Vector3.Transform(place.Position, Matrix4x4.CreateTranslation(1, 2, 3) * later);
+        Assert.Equal(inGame, Vector3.Transform(spot.Center, spot.Frame * later), (a, b) => Vector3.Distance(a, b) < 1e-4f);
     }
 
     [Fact]

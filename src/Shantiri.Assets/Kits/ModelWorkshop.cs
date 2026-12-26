@@ -429,9 +429,28 @@ internal sealed class ModelWorkshop : IModelWorkshop
             if (kit.FindPart(id) is { Effects.Count: > 0 } known)
             {
                 var part = Reshape(Place(kit, id), look.Proportions).Part;
-                found.AddRange(known.Effects.Select(effect => new PlacedEffect(effect, _moves.Value.Placer.Find(part, effect))));
+                found.AddRange(known.Effects.Select(effect => new PlacedEffect(effect, FindPlaces(part, effect, look.Proportions))));
             }
         return found;
+    }
+
+    /// <param name="part">Część już po zmianie proporcji.</param>
+    private IReadOnlyList<EffectPlace> FindPlaces(ReadyPart part, KitEffect effect, KitProportions proportions)
+    {
+        if (effect.Bone is null)
+            return _moves.Value.Placer.Find(part, effect);
+        var bone = Bones.Index().FirstOrDefault(known => known.Item == effect.Bone, (Index: -1, Item: "")).Index;
+        if (bone < 0)
+            return []; // Część mogła przyjść z jednostki, która ma tę kość.
+        var place = _tools.Value.Rig.FindPlace(effect.Bone);
+        return [_moves.Value.Placer.Pin(bone, proportions.IsOriginal ? place : _shape.Value.Move(proportions, place, Vector3.Zero, [new(bone, 1)]).Position, effect)];
+    }
+
+    public KitEffectSpot? FindEffectSpot(ModelKit kit, KitLook look, string part, KitEffect effect)
+    {
+        CheckShape(kit);
+        var places = FindPlaces(Reshape(Place(kit, part), look.Proportions).Part, effect, look.Proportions);
+        return places.Count == 0 ? null : _moves.Value.Placer.Locate(places[places.Count / 2]);
     }
 
     public KitUnits FindUnits() => _units.Value.Found;
@@ -561,6 +580,15 @@ internal sealed class ModelWorkshop : IModelWorkshop
     {
         if (proportions.IsOriginal || placed.Part.Meshes.Count == 0)
             return placed;
+        if (placed.Grip is { } grip)
+        {
+            var move = _shape.Value.Move(proportions, grip.Place, Vector3.Zero, [new(grip.Bone, 1)]).Position - grip.Place;
+            return placed with
+            {
+                Part = placed.Part with { Meshes = [.. placed.Part.Meshes.Select(mesh => mesh with { Vertices = [.. mesh.Vertices.Select(vertex => vertex with { Position = vertex.Position + move })] })] },
+                Center = placed.Center + move,
+            };
+        }
         var before = PartPlacer.FindCenter(placed.Part);
         var part = placed.Part with
         {
@@ -592,11 +620,32 @@ internal sealed class ModelWorkshop : IModelWorkshop
     {
         var placed = Reshape(own, proportions);
         var part = placed.Part;
+        var stretch = FindStretch(own, proportions);
         foreach (var (index, mesh) in part.Meshes.Index())
         {
             var built = PartBuilder.Build(mesh, [], [.. Enumerable.Repeat(-1, mesh.Indices.Length)], _source.Skeleton is not null, out _);
-            yield return (new(built.ToMeshPart(move), part.Looks[index]) { MeshName = PartReader.NameMesh(id, index) }, new(slot, id, []) { Center = placed.Center, Numbers = mesh.Numbers.Length == 0 ? [] : [.. built.Sources.Select(triangle => mesh.Numbers[triangle])] });
+            yield return (new(built.ToMeshPart(move), part.Looks[index]) { MeshName = PartReader.NameMesh(id, index) }, new(slot, id, []) { Center = placed.Center, Stretch = stretch, Numbers = mesh.Numbers.Length == 0 ? [] : [.. built.Sources.Select(triangle => mesh.Numbers[triangle])] });
         }
+    }
+
+    /// <summary>Proporcje przesuwają każdy wierzchołek według jego kości, więc dla całej części liczą się średnie wagi.</summary>
+    private Matrix4x4 FindStretch(PlacedPart placed, KitProportions proportions)
+    {
+        if (proportions.IsOriginal || placed.Grip is not null)
+            return Matrix4x4.Identity;
+        var weights = placed.Part.Meshes.SelectMany(mesh => mesh.Vertices).SelectMany(vertex => vertex.Skin).GroupBy(influence => influence.Joint, influence => influence.Weight)
+            .Select(bone => new GltfInfluence(bone.Key, bone.Sum())).ToArray();
+        var total = weights.Sum(bone => bone.Weight);
+        if (total <= 0)
+            return Matrix4x4.Identity;
+        GltfInfluence[] skin = [.. weights.Select(bone => bone with { Weight = bone.Weight / total })];
+        var (step, center) = (_size * 0.01f, Move(Vector3.Zero));
+        var (x, y, z) = (Find(Vector3.UnitX), Find(Vector3.UnitY), Find(Vector3.UnitZ));
+        return new(x.X, x.Y, x.Z, 0, y.X, y.Y, y.Z, 0, z.X, z.Y, z.Z, 0, 0, 0, 0, 1);
+
+        Vector3 Find(Vector3 axis) => (Move(axis * step) - center) / step;
+
+        Vector3 Move(Vector3 away) => _shape.Value.Move(proportions, placed.Center + away, Vector3.Zero, skin).Position;
     }
 
     public KitPlace Snug(ModelKit kit, string part)
@@ -609,7 +658,16 @@ internal sealed class ModelWorkshop : IModelWorkshop
     {
         CheckShape(kit);
         var ((placer, rig, _), known) = (_tools.Value, kit.FindPart(part)!);
-        return known.Motion.Bone is { } bone ? placer.MoveTo(LoadMirrored(kit, part), known.Place, rig.FindPlace(bone)) : known.Place;
+        if (known.Motion.Bone is not { } bone)
+            return known.Place;
+        var ready = LoadMirrored(kit, part);
+        if (known.IsAddition)
+            return placer.MoveTo(ready, known.Place, rig.FindPlace(bone));
+        // Miecz przeniesiony środkiem do drugiej ręki tkwiłby w dłoni ostrzem, więc liczy się miejsce, za które trzymała go dotychczasowa kość.
+        if (NameBones(ready.Meshes.SelectMany(mesh => mesh.Vertices).SelectMany(vertex => vertex.Skin)).FirstOrDefault() is not { } own)
+            return known.Place;
+        var hold = Vector3.Transform(rig.FindPlace(own), known.Place.WithMove(Vector3.Zero).CreateMatrix(PartPlacer.FindCenter(ready)));
+        return known.Place.WithMove(rig.FindPlace(bone) - hold);
     }
 
     /// <summary>Część bez usuniętych kawałków, po właściwej stronie ciała.</summary>
@@ -652,12 +710,12 @@ internal sealed class ModelWorkshop : IModelWorkshop
             return new(ready, Vector3.Zero); // Pędzel zabrał temu miejscu wszystkie trójkąty albo użytkownik wszystkie usunął.
         var (placer, rig, cover) = _tools.Value;
         var placed = placer.Place(known.IsMirrored ? rig.Mirror(ready) : ready, known.Place, known.Slot is { } slot && !known.Place.IsOriginal ? CreateEdge(kit, FindSlot(kit, slot)).Places : []);
-        if (known.IsAddition)
-        {
-            if (known.HidesBody)
-                placed = placed with { Hidden = cover.FindHidden(placed.Part) };
+        if (known is { IsAddition: true, HidesBody: true })
+            placed = placed with { Hidden = cover.FindHidden(placed.Part) };
+        if (kit.CanChooseMotion(known))
             placed = placed with { Part = rig.Bind(placed.Part, known.Motion) };
-        }
+        if (known is { IsAddition: false, Motion: { Kind: KitMotionKind.Bone, Bone: { } bone } } && kit.CanChooseMotion(known) && _source.Skeleton is not null)
+            placed = placed with { Grip = (Bones.Index().First(one => one.Item == bone).Index, rig.FindPlace(bone)) };
         lock (_lock)
             _placed[id] = (part, known, kit.Cut, placed);
         return placed;

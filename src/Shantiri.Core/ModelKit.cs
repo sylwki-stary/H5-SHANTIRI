@@ -27,7 +27,7 @@ public sealed record KitPart(string Id, string Name, string? Slot, string File, 
     /// <summary>Poprawka położenia, taka sama w każdym wyglądzie zestawu.</summary>
     public KitPlace Place { get; init; } = KitPlace.Original;
 
-    /// <summary>Z czym rusza się dodatek. Część na miejscu z gry zawsze ma wagi z pliku, bo musi pasować do reszty na linii cięcia.</summary>
+    /// <summary>Z czym rusza się część. Działa tylko tam, gdzie pozwala na to <see cref="ModelKit.CanChooseMotion"/>.</summary>
     public KitMotion Motion { get; init; } = KitMotion.FromFile;
 
     /// <summary>Część jest odbiciem swojego pliku na drugą stronę ciała.</summary>
@@ -167,6 +167,11 @@ public sealed record ModelKit(string Name, string Model)
     [JsonIgnore]
     public double Combinations => Slots.Aggregate(Math.Pow(2, Parts.Count(part => part.IsAddition)), (count, slot) => count * (1 + Parts.Count(part => part.Slot == slot.Id)));
 
+    /// <summary>
+    /// Ruch można wybrać dodatkowi i rzeczy, która nie łączy się z ciałem, na przykład broni. Część przy linii cięcia musi mieć te same wagi co reszta.
+    /// </summary>
+    public bool CanChooseMotion(KitPart part) => part.IsAddition || Slots.Any(slot => slot.Id == part.Slot && slot.IsWhole);
+
     public KitPart? FindPart(string? id) => Parts.FirstOrDefault(part => part.Id == id);
 
     /// <summary>Ile trójkątów modelu z gry jest w tym miejscu.</summary>
@@ -200,7 +205,7 @@ public sealed record ModelKit(string Name, string Model)
                 IsMirrored = !known.IsMirrored,
                 Place = known.Place.Mirror(),
                 Motion = known.Motion.Bone is { } bone ? known.Motion with { Bone = BoneSides.FindPair(bone, bones) } : known.Motion,
-                Effects = [.. known.Effects.Select(effect => effect.Mirror())],
+                Effects = [.. known.Effects.Select(effect => effect.Mirror(bones))],
             };
         return this with { Parts = [.. Parts, copy] };
     }

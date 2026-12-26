@@ -250,11 +250,47 @@ public sealed class ModelKitTests : IDisposable
     [Fact]
     public void Mirrored_copy_has_its_effect_on_the_other_side()
     {
-        var kit = new ModelKit("Rycerz", "a.xdb") { Parts = [new("bark", "Bark", null, "bark.glb", 1) { Effects = [new("e", "Blask", "glow.xdb", 1) { X = 2, Y = 3, TurnX = 10, TurnZ = 40, Size = 1.5f }] }] };
+        var kit = new ModelKit("Rycerz", "a.xdb") { Parts = [new("bark", "Bark", null, "bark.glb", 1) { Effects = [new("e", "Blask", "glow.xdb", 1) { Bone = "L_Hand", X = 2, Y = 3, TurnX = 10, TurnZ = 40, Size = 1.5f }] }] };
 
-        kit.WithCopy("bark", isMirrored: true, [], out var copy);
+        kit.WithCopy("bark", isMirrored: true, ["L_Hand", "R_Hand"], out var copy);
 
         var effect = Assert.Single(copy.Effects);
         Assert.Equal((-2f, 3f, 10f, -40f, 1.5f), (effect.X, effect.Y, effect.TurnX, effect.TurnZ, effect.Size));
+        Assert.Equal("R_Hand", effect.Bone);
+    }
+
+    [Fact]
+    public void Effect_is_either_on_the_part_or_at_a_bone()
+    {
+        var spread = new KitEffect("e", "Ogień", "fire.xdb", 1) { Spots = 3, X = 1, TurnZ = 40 };
+        Assert.Equal(spread, spread.PutOn(null)); // Leży już wzdłuż części, więc dopasowanie zostaje.
+
+        var pinned = (spread with { Triangle = 7 }).PinTo("Head");
+        Assert.Equal((false, (string?)"Head", (int?)null, Vector3.Zero, 40f, 3), (pinned.IsSpread, pinned.Bone, pinned.Triangle, pinned.Move, pinned.TurnZ, pinned.Spots));
+        var back = pinned.WithMove(new(1, 2, 3)).PutOn(5);
+        Assert.Equal((false, (string?)null, (int?)5, Vector3.Zero), (back.IsSpread, back.Bone, back.Triangle, back.Move));
+        Assert.True(back.PutOn(null).IsSpread);
+    }
+
+    [Theory]
+    [InlineData(0, 0, 90)]
+    [InlineData(1, 90, 0)]
+    public void Effect_turns_around_the_axis_of_the_world(int axis, float turnZ, float turned)
+    {
+        // Efekt obrócony wcześniej w poziomie dalej pochyla się dokładnie tak, jak pokazuje pierścień.
+        var around = axis == 0 ? Vector3.UnitX : Vector3.UnitY;
+        var effect = (new KitEffect("e", "Ogień", "fire.xdb", 1) { TurnZ = turnZ }).WithTurn(around, MathF.PI / 2);
+
+        var up = Vector3.Transform(Vector3.UnitZ, effect.Rotation);
+        Assert.Equal(axis == 0 ? new(0, -1, 0) : new Vector3(1, 0, 0), up, (a, b) => Vector3.Distance(a, b) < 1e-3f);
+        Assert.Equal(turned, axis == 0 ? effect.TurnX : 0, 0.01f);
+    }
+
+    [Fact]
+    public void Only_a_part_apart_from_the_body_chooses_its_motion()
+    {
+        var kit = new ModelKit("Rycerz", "a.xdb") { Slots = [new("body", "Tułów"), new("sword", "Broń", IsWhole: true)] };
+
+        Assert.Equal([false, true, true], new[] { "body", "sword", null }.Select(slot => kit.CanChooseMotion(new("p", "Część", slot, "p.glb", 1))));
     }
 }

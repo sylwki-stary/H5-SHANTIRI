@@ -14,7 +14,10 @@ internal sealed class PlaceRow(string name, string? color, string unit, double m
 
     public string Name { get; } = name;
     public string? Color { get; } = color;
-    public bool HasColor => Color is not null;
+
+    /// <summary>Uchwyty mają teraz inne kierunki niż suwak, więc kolor łączyłby niewłaściwe pary.</summary>
+    public Func<bool>? HasOtherAxes { get; init; }
+    public bool HasColor => Color is not null && HasOtherAxes?.Invoke() != true;
     public string Unit { get; } = unit;
     public double Minimum { get; } = minimum;
     public double Maximum { get; } = maximum;

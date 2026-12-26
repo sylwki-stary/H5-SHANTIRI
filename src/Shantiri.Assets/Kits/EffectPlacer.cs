@@ -57,6 +57,17 @@ internal sealed class EffectPlacer
         })];
     }
 
+    /// <summary>Efekt przypięty wprost do kości.</summary>
+    /// <param name="point">Miejsce przy tej kości, w pozie z siatki.</param>
+    public EffectPlace Pin(int bone, Vector3 point, KitEffect effect) => Place(bone, point, effect);
+
+    /// <summary>To samo miejsce dla uchwytów na podglądzie.</summary>
+    public KitEffectSpot Locate(EffectPlace place)
+    {
+        var bone = _skeleton.Bones.Index().First(known => known.Item.Name == place.Bone).Index;
+        return new(bone, Vector3.Transform(place.Position, _standing[bone]), ExchangeAxes.Invert(_standing[bone]) * ExchangeAxes.Invert(_skeleton.Bones[bone].InverseBind));
+    }
+
     /// <summary>Ustawienia, od których zaczyna nowy efekt na tej części.</summary>
     /// <param name="height">Wysokość efektu w jego własnej wielkości albo zero, gdy nie wiadomo.</param>
     public KitEffect Fit(ReadyPart part, KitEffect effect, float height)

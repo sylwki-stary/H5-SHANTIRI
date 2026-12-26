@@ -2,7 +2,7 @@ using System.Text.Json.Serialization;
 
 namespace Shantiri.Core;
 
-/// <summary>Skąd dodatek bierze ruch.</summary>
+/// <summary>Skąd dodatek albo broń bierze ruch.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<KitMotionKind>))]
 public enum KitMotionKind
 {

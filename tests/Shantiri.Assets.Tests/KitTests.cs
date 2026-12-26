@@ -286,6 +286,55 @@ public sealed class KitTests : IDisposable
     }
 
     [Fact]
+    public void Weapon_goes_to_another_bone_by_its_grip()
+    {
+        var slot = _kit.Slots[3].Id;
+        var sword = _kit.WithPainted(slot, out var painted).FindPart(painted.Id)! with { Id = "p1" };
+        _kit = _kit with { Parts = [sword], Look = _kit.Look.Choose(slot, sword.Id) };
+        var before = GetPart(_kit).Vertices.Select(vertex => vertex.Position).ToArray();
+        _kit = _kit.WithPart(sword with { Motion = new(KitMotionKind.Bone, "L_Leg") });
+
+        // Samo podpięcie zmienia tylko kość.
+        Assert.All(GetPart(_kit).Skin, skin => Assert.Equal([new GltfInfluence(1, 1)], ModelExporter.ReadInfluences(skin)));
+        Assert.Equal(before, GetPart(_kit).Vertices.Select(vertex => vertex.Position));
+        Assert.Equal(GetTriangles(_workshop.Show(_kit, _kit.Look).Model), GetTriangles(Read(_workshop.Compose(_kit, _kit.Look).Library, Model)));
+
+        // Po przeniesieniu miejsce, za które trzymała ją kość miecza, jest przy nowej kości, także gdy miecz jest większy.
+        _kit = _kit.WithPlace(sword.Id, new KitPlace(X: 9, Size: 2));
+        var place = _workshop.MoveToBone(_kit, sword.Id);
+        var grip = Vector3.Transform(new Vector3(3, 0, 2), place.CreateMatrix((before.Aggregate(Vector3.Min) + before.Aggregate(Vector3.Max)) / 2));
+        Assert.Equal(2, place.Size);
+        // Kość nogi rusza dołem słupa, więc jej miejsce jest na jego osi, poniżej tułowia.
+        Assert.InRange(new Vector2(grip.X, grip.Y).Length(), 0, 0.2f);
+        Assert.InRange(grip.Z, 0, 1.5f);
+    }
+
+    [Fact]
+    public void Bigger_head_carries_the_weapon_and_enlarges_the_hat()
+    {
+        AddHat();
+        var slot = _kit.Slots[3].Id;
+        var sword = _kit.WithPainted(slot, out var painted).FindPart(painted.Id)! with { Id = "s", Motion = new(KitMotionKind.Bone, "Head") };
+        _kit = _kit with { Parts = [_kit.Parts[0] with { Motion = new(KitMotionKind.Bone, "Head") }, sword], Look = _kit.Look.Choose(slot, "s") };
+
+        var (usual, large) = (_workshop.Show(_kit, _kit.Look), _workshop.Show(_kit, _kit.Look with { Proportions = new(Head: 2) }));
+
+        Assert.Equal(GetSize(usual, "s"), GetSize(large, "s"), (a, b) => Vector3.Distance(a, b) < 1e-3f);
+        Assert.NotEqual(Find(usual, "s").Piece.Center, Find(large, "s").Piece.Center);
+        Assert.Equal(2 * GetSize(usual, "p1"), GetSize(large, "p1"), (a, b) => Vector3.Distance(a, b) < 1e-3f);
+        // Uchwyt na podglądzie musi o tym wiedzieć, żeby część nie uciekała spod myszy.
+        Assert.Equal((Matrix4x4.Identity, 2f), (Find(large, "s").Piece.Stretch, MathF.Round(Find(large, "p1").Piece.Stretch.M11, 3)));
+
+        static (MeshPart Mesh, KitPiece Piece) Find(KitView view, string part) => view.Pieces.Index().Where(piece => piece.Item.Part == part).Select(piece => (view.Model.Parts[piece.Index].Mesh, piece.Item)).First();
+
+        static Vector3 GetSize(KitView view, string part)
+        {
+            var box = GetBox(Find(view, part).Mesh.Vertices.Select(vertex => vertex.Position));
+            return box.Max - box.Min;
+        }
+    }
+
+    [Fact]
     public void Addition_goes_to_its_new_bone()
     {
         // Płytka z przodu tułowia trafia na przód głowy, a obręcz wokół tułowia obejmuje głowę.
