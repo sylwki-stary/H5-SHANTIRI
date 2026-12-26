@@ -84,7 +84,7 @@ public sealed class ModelRenderer : IModelRenderer
         private readonly List<ComObject> _shared = [];
         private readonly List<IDisposable> _modelObjects = [];
         private readonly Dictionary<object, ComObject> _textures = new(ReferenceEqualityComparer.Instance);
-        private readonly ComObject _white, _black, _clear, _noShadow, _declaration, _vertexShader, _litVertexShader;
+        private readonly ComObject _white, _missing, _black, _clear, _noShadow, _declaration, _vertexShader, _litVertexShader;
         private readonly ComObject _reflection, _reflectionSurface, _reflectionDepth;
         private readonly ComObject _plain, _bump, _detail, _gloss, _mirror, _transparentMirror;
         private readonly ComObject _clouds, _sky, _layeredWater, _reflectingWater, _terrain;
@@ -114,6 +114,7 @@ public sealed class ModelRenderer : IModelRenderer
                 _samples = _device.FindSamples();
                 _maxAnisotropy = _device.FindMaxAnisotropy();
                 _white = Share(_device.CreateTexture([new(1, 1, [255, 255, 255, 255])]));
+                _missing = Share(_device.CreateTexture([MissingPicture.Create()]));
                 _black = Share(_device.CreateTexture([new(1, 1, [0, 0, 0, 255])]));
                 _clear = Share(_device.CreateTexture([new(1, 1, [0, 0, 0, 0])]));
                 _noShadow = Share(_device.CreateTexture([new(1, 1, [255, 255, 255, 0])]));
@@ -506,6 +507,7 @@ public sealed class ModelRenderer : IModelRenderer
             // H5-Render: docs/pseudocode/water-sky.md §4 (tafla). Dla nieba, chmur, gruntu i śladów to założenie.
             SetTexture(0, material.Texture, material.Kind switch
             {
+                _ when material.IsTextureMissing => _missing,
                 MaterialKind.ReflectingWater when IsReflecting(material) => _black,
                 MaterialKind.Sky or MaterialKind.Clouds or MaterialKind.Terrain or MaterialKind.Tracks => _clear,
                 _ => _white,
