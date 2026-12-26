@@ -29,10 +29,8 @@ public interface IMoveShaper
     /// <exception cref="InvalidDataException">Budowa jednostek za bardzo się różni.</exception>
     AnimationContent Transfer(ModelContent model, AnimationContent stance, ModelContent donor, AnimationContent donorStance, string name, AnimationContent content);
 
-    /// <summary>Jednostka stoi nieruchomo tak, jak w pierwszej klatce postawy.</summary>
-    /// <param name="length">Ile to trwa, w sekundach.</param>
-    /// <param name="hasHit">W połowie jest znacznik trafienia.</param>
-    AnimationContent Stand(ModelContent model, AnimationContent stance, float length, bool hasHit);
+    /// <summary>Jednostka stoi w swojej postawie. Długość, oddech i znacznik trafienia są w przepisie.</summary>
+    AnimationContent Stand(ModelContent model, AnimationContent stance, MoveMix mix);
 
     /// <param name="name">Nazwa animacji. Postawa i marsz powtarzają się, więc ich siła liczy się od średniej pozy.</param>
     /// <param name="original">Animacja z gry albo wynik <see cref="Compose"/>.</param>

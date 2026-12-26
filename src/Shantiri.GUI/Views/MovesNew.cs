@@ -6,7 +6,7 @@ namespace Shantiri.GUI.Views;
 /// <param name="Name">Null oznacza własną nazwę.</param>
 internal sealed record NewNameChoice(string? Name, string Title, string When);
 
-/// <summary>Ruchy, których jednostka nie ma w grze: wybór nazwy, dodawanie, usuwanie i nieruchoma postawa, od której zaczynają.</summary>
+/// <summary>Ruchy, których jednostka nie ma w grze: wybór nazwy, dodawanie, usuwanie i postawa, od której zaczynają.</summary>
 internal sealed partial class MovesModel
 {
     private const string OwnNameText = "Tej nazwy gra nie zna, więc sama nie odtworzy ruchu. Zrobi to dopiero skrypt mapy.";
@@ -73,13 +73,19 @@ internal sealed partial class MovesModel
     /// <summary>Zaznaczonego ruchu nie ma w grze.</summary>
     public bool IsNewMove => SelectedKey is { } key && NewMove.IsNew(key);
 
-    public string OriginalText => IsNewMove ? "Nieruchoma postawa" : "Ruch z gry";
+    public string OriginalText => IsNewMove ? "Postawa" : "Ruch z gry";
 
-    /// <summary>Ruch zaczyna od nieruchomej postawy.</summary>
+    /// <summary>Ruch zaczyna od postawy.</summary>
     public bool HasStance => HasMove && Edit.Mix.Base == MoveMix.Stance;
 
-    /// <summary>Długość ruchu od nieruchomej postawy. Klip z gry ma swoją.</summary>
+    /// <summary>Długość ruchu od postawy. Klip z gry ma swoją.</summary>
     public IReadOnlyList<PlaceRow> LengthRows { get; private set; } = [];
+
+    public bool Breathes
+    {
+        get => Edit.Mix.Breathes;
+        set => Change("", edit => edit with { Mix = edit.Mix with { Breathes = value } });
+    }
 
     public bool HasHit
     {

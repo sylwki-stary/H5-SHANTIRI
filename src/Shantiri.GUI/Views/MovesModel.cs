@@ -372,7 +372,7 @@ internal sealed partial class MovesModel : INotifyPropertyChanged
                 .. timing.HasHit ? [] : (string[])["Ten klip nie ma znacznika trafienia, więc zamach, uderzenie i powrót nie mają osobnego tempa."],
                 // H5-Render: docs/pseudocode/sound.md §11, VA 00B1A260
                 .. (IsNewMove ? Whole : original)?.Sound is { IsLooped: true } && !edit.IsOriginal ? (string[])["Dźwięk tego ruchu gra w pętli przez cały czas, więc się nie przesuwa."] : [],
-                .. edit.Mix.Next.Count > 0 && timing.Markers.Count(marker => marker.Marker.Text == MoveTiming.Hit) > 1 ? (string[])["Ruch ma kilka trafień. Gra zadaje obrażenia przy ostatnim."] : [],
+                .. edit.Mix.Next.Count > 0 && timing.Markers.Count(marker => marker.Marker.Text == MoveTiming.Hit) > 1 ? (string[])["Ruch ma kilka trafień, a gra zna tylko jedno. Obrażenia i reakcja wroga wypadają przy ostatnim, więc wcześniejszy cios wygląda jak nieudany."] : [],
                 .. CanJoin ? [] : (string[])["Do marszu nie da się dołączyć innego ruchu, bo gra przesuwa jednostkę z jedną prędkością przez cały klip."],
                 .. edit.IsMirrored ? (string[])["Pozostałe ruchy dalej zaczynają się w zwykłej postawie, więc przejście może być widoczne. Najlepiej odbić też postawę i marsz."] : [],
                 .. edit.Poses.Count > 0 && (edit.IsMirrored || edit.Power != 1) ? (string[])["Lustro i siła nie zmieniają ustawionych póz."] : [],
@@ -751,7 +751,8 @@ internal sealed partial class MovesModel : INotifyPropertyChanged
             try
             {
                 var shown = await Task.Run(() => _session.MoveStudio!.Show(library, unit, animation, edit));
-                if (_unit != unit || Player.Selected?.Animation != animation)
+                // Ruch, który dopiero się czyta, pokaże sam odczyt, już z tymi zmianami.
+                if (_unit != unit || Player.Selected?.Animation != animation || Original is null)
                     continue;
                 Problem = "";
                 _source = (animation, shown);
@@ -775,7 +776,7 @@ internal sealed partial class MovesModel : INotifyPropertyChanged
         var edit = _edits.Find(animation.Key);
         return () =>
         {
-            var original = studio.Show(library, unit, animation, new()).Content;
+            var original = studio.Show(library, unit, animation, NewMove.IsNew(animation.Key) ? NewMove.Start : new()).Content;
             var shown = studio.Show(library, unit, animation, edit);
             (_original, _source) = ((animation, original), (animation, shown));
             return shown.Content;

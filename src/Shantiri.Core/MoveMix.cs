@@ -36,16 +36,19 @@ public sealed record BorrowedMove(string Unit, string Key)
 /// <summary>Z jakich ruchów jednostki składa się ruch. Puste złożenie to cały ruch z gry.</summary>
 public sealed record MoveMix
 {
-    /// <summary>W miejscu klucza ruchu: jednostka stoi nieruchomo w swojej postawie.</summary>
+    /// <summary>W miejscu klucza ruchu: jednostka stoi w swojej postawie.</summary>
     public const string Stance = "=";
 
     /// <summary>Klucz ruchu, który zastępuje cały ten ruch. Null oznacza ruch z gry.</summary>
     public string? Base { get; init; }
 
-    /// <summary>Ile sekund trwa nieruchoma postawa. Liczy się tylko przy <see cref="Stance"/>.</summary>
+    /// <summary>Ile sekund trwa postawa. Liczy się tylko przy <see cref="Stance"/>.</summary>
     public float Length { get; init; } = 1.5f;
 
-    /// <summary>Nieruchoma postawa ma w połowie znacznik trafienia, który potem można przesunąć.</summary>
+    /// <summary>Postawa porusza się tak, jak w klipie z gry. Bez tego trwa jej pierwsza klatka.</summary>
+    public bool Breathes { get; init; }
+
+    /// <summary>Postawa ma w połowie znacznik trafienia, który potem można przesunąć.</summary>
     public bool HasHit { get; init; }
 
     /// <summary>Od której sekundy ruchu z gry się zaczyna.</summary>
@@ -65,7 +68,7 @@ public sealed record MoveMix
     /// <summary>Klucze wszystkich ruchów, z których jest złożony, poza ruchem z gry.</summary>
     public IEnumerable<string> FindMoves() => [.. Base is null ? [] : (string[])[Base], .. Layer is null ? [] : (string[])[Layer.Move], .. Next];
 
-    public bool Equals(MoveMix? other) => other is not null && (Base, Length, HasHit, From, To, Layer) == (other.Base, other.Length, other.HasHit, other.From, other.To, other.Layer) && Next.SequenceEqual(other.Next);
+    public bool Equals(MoveMix? other) => other is not null && (Base, Length, Breathes, HasHit, From, To, Layer) == (other.Base, other.Length, other.Breathes, other.HasHit, other.From, other.To, other.Layer) && Next.SequenceEqual(other.Next);
 
     public override int GetHashCode() => HashCode.Combine(Base, Length, From, To, Layer, Next.Count);
 }

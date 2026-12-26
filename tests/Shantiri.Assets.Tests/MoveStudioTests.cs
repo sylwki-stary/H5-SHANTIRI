@@ -311,9 +311,9 @@ public sealed class MoveStudioTests : IDisposable
 
         public AnimationContent Transfer(ModelContent model, AnimationContent stance, ModelContent donor, AnimationContent donorStance, string name, AnimationContent content) => content;
 
-        public AnimationContent Stand(ModelContent model, AnimationContent stance, float length, bool hasHit) => stance with
+        public AnimationContent Stand(ModelContent model, AnimationContent stance, MoveMix mix) => stance with
         {
-            Clip = stance.Clip with { Duration = length, Markers = hasHit ? [new(length / 2, MoveTiming.Hit)] : [], Numbers = [new("Opacity", new(0, [0], [1]))] },
+            Clip = stance.Clip with { Duration = mix.Length, Markers = mix.HasHit ? [new(mix.Length / 2, MoveTiming.Hit)] : [], Numbers = [new("Opacity", new(0, [0], [1]))] },
             MovementSpeed = 0,
             Sound = null,
             Effect = null,

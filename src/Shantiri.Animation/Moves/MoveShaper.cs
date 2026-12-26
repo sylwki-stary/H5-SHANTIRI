@@ -44,13 +44,29 @@ public sealed class MoveShaper : IMoveShaper
         return new MoveTransfer(own, new ClipPoses(own, stance.Clip, stance.MovementSpeed).Place(0), other, new ClipPoses(other, donorStance.Clip, donorStance.MovementSpeed).Place(0)).Transfer(name, content);
     }
 
-    public AnimationContent Stand(ModelContent model, AnimationContent stance, float length, bool hasHit)
+    public AnimationContent Stand(ModelContent model, AnimationContent stance, MoveMix mix)
     {
         var rig = new MoveRig(model);
-        var pose = new ClipPoses(rig, stance.Clip, stance.MovementSpeed).Place(0);
-        float[] times = [0, length];
-        return new(new("stand", length, LongestStep, [.. rig.Skeleton.Bones.Index().Select(bone => ClipWriter.CreateTrack(bone.Item.Name, times, [pose[bone.Index], pose[bone.Index]]))],
-            [.. stance.Clip.Numbers.Select(track => track with { Curve = ClipWriter.CreateNumbers(track.Curve, stance.Clip, times, [0, 0]) })], hasHit ? [new(length / 2, MoveTiming.Hit)] : []), 1, 0, []);
+        var length = mix.Length;
+        var poses = new ClipPoses(rig, stance.Clip, stance.MovementSpeed);
+        var steps = mix.Breathes ? Math.Max(2, (int)MathF.Ceiling(length / LongestStep) + 1) : 2;
+        float[] times = [.. Enumerable.Range(0, steps).Select(step => length * step / (steps - 1))], sources = [.. times.Select(FindSource)];
+        BoneTransform[][] frames = [.. sources.Select(poses.Place)];
+        return new(new("stand", length, LongestStep, [.. rig.Skeleton.Bones.Index().Select(bone => ClipWriter.CreateTrack(bone.Item.Name, times, [.. frames.Select(frame => frame[bone.Index])]))],
+            [.. stance.Clip.Numbers.Select(track => track with { Curve = ClipWriter.CreateNumbers(track.Curve, stance.Clip, times, sources) })], mix.HasHit ? [new(length / 2, MoveTiming.Hit)] : []), 1, 0, []);
+
+        // Ruch ma się skończyć tak, jak zaczął, bo potem gra wraca do postawy bez płynnego przejścia. Dlatego mieści się w nim cały oddech albo kilka,
+        // trochę szybszych lub wolniejszych, a w krótkim ruchu tylko jego początek, tam i z powrotem.
+        float FindSource(float time)
+        {
+            if (!mix.Breathes || length <= 0)
+                return 0;
+            const float fastest = 1.5f;
+            var (pace, whole) = (stance.SpeedFactor > 0 ? stance.SpeedFactor : 1, stance.Clip.Duration);
+            var breaths = length * pace / whole;
+            return breaths * fastest < 1 ? Math.Min(time, length - time) * pace
+                : time >= length ? 0 : time / length * Math.Max(1, MathF.Round(breaths)) % 1 * whole;
+        }
     }
 
     private static MixedMove Rebase(ModelAnimation animation, AnimationContent original, AnimationContent other, MoveMix mix, MoveMixer mixer)

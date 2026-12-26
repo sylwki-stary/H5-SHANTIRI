@@ -114,7 +114,7 @@
               <TextBlock Text="Ruchy" Style="{DynamicResource Strong}" Margin="0,16,0,6" />
             </StackPanel>
             <StackPanel DockPanel.Dock="Bottom" IsEnabled="{Binding IsReady}" Margin="0,8,0,0">
-              <CheckBox x:Name="AddMoveBox" Content="Dodaj nowy ruch" IsChecked="{Binding IsAdding}" ToolTip="Ruch, którego jednostka nie ma w grze. Zaczyna od nieruchomej postawy albo od innego ruchu." />
+              <CheckBox x:Name="AddMoveBox" Content="Dodaj nowy ruch" IsChecked="{Binding IsAdding}" ToolTip="Ruch, którego jednostka nie ma w grze. Zaczyna od postawy albo od innego ruchu." />
               <StackPanel x:Name="AddMovePanel" Visibility="{Binding IsAdding, Converter={StaticResource ShowWhen}}" Margin="0,8,0,0">
                 <ComboBox x:Name="MoveNameBox" ItemsSource="{Binding NameChoices}" SelectedItem="{Binding NewName}" DisplayMemberPath="Title" AutomationProperties.Name="Nazwa nowego ruchu" />
                 <TextBox x:Name="OwnNameBox" Text="{Binding OwnName, UpdateSourceTrigger=PropertyChanged}" KeyDown="AddMoveOnEnter" Visibility="{Binding HasOwnName, Converter={StaticResource ShowWhen}}" Tag="Nazwa" Margin="0,8,0,0" AutomationProperties.Name="Własna nazwa ruchu" />
@@ -240,9 +240,10 @@
               <StackPanel IsEnabled="{Binding HasMove}" Margin="0,0,8,0">
                 <TextBlock Text="Zacznij od ruchu" Style="{DynamicResource Caption}" Margin="0,0,0,2" />
                 <ComboBox x:Name="BaseBox" PreviewMouseWheel="ScrollPage" ItemsSource="{Binding BaseChoices}" SelectedItem="{Binding Base}" DisplayMemberPath="Name" Margin="0,0,0,8" AutomationProperties.Name="Ruch, od którego zaczyna się ten"
-                          ToolTip="Ten ruch można zastąpić innym, także od innej jednostki, albo zacząć od nieruchomej postawy i ustawić własne pozy. Program dopasuje go do kości i broni tej jednostki, a potem możesz go dalej zmieniać." />
+                          ToolTip="Ten ruch można zastąpić innym, także od innej jednostki, albo zacząć od postawy i ustawić własne pozy. Program dopasuje go do kości i broni tej jednostki, a potem możesz go dalej zmieniać." />
                 <ItemsControl x:Name="LengthSliders" ItemsSource="{Binding LengthRows}" ItemTemplate="{StaticResource MoveSlider}" Focusable="False" />
-                <CheckBox x:Name="HitBox" Content="Ma chwilę trafienia" IsChecked="{Binding HasHit}" Visibility="{Binding HasStance, Converter={StaticResource ShowWhen}}" Margin="0,2,0,12" ToolTip="Na osi czasu pojawi się znacznik, który można przeciągnąć. Bez niego gra zadaje obrażenia w połowie ruchu." />
+                <CheckBox x:Name="BreathBox" Content="Oddycha" IsChecked="{Binding Breathes}" Visibility="{Binding HasStance, Converter={StaticResource ShowWhen}}" Margin="0,2,0,6" ToolTip="Jednostka porusza się jak w zwykłej postawie z gry, a Twoje pozy nakładają się na ten ruch. Bez tego stoi całkiem nieruchomo." />
+                <CheckBox x:Name="HitBox" Content="Ma chwilę trafienia" IsChecked="{Binding HasHit}" Visibility="{Binding HasStance, Converter={StaticResource ShowWhen}}" Margin="0,0,0,12" ToolTip="Na osi czasu pojawi się znacznik, który można przeciągnąć. Bez niego gra zadaje obrażenia w połowie ruchu." />
                 <ItemsControl x:Name="DonorItems" ItemsSource="{Binding Donors}" Focusable="False">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate>

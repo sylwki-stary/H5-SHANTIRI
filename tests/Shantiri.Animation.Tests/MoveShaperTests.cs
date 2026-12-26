@@ -304,7 +304,7 @@ public sealed class MoveShaperTests
         var stance = CreateBend(end: 0.6f);
         stance = stance with { Clip = stance.Clip with { Numbers = [new("Opacity", new(1, [0, 1], [0.5f, 1]))] } };
 
-        var still = _shaper.Stand(Model, stance, 3, hasHit: true);
+        var still = _shaper.Stand(Model, stance, new() { Length = 3, HasHit = true });
 
         Assert.Equal((3, 1, 0), (still.Clip.Duration, still.SpeedFactor, still.MovementSpeed));
         Assert.Equal(new(1.5f, MoveTiming.Hit), Assert.Single(still.Clip.Markers));
@@ -314,7 +314,23 @@ public sealed class MoveShaperTests
         var posed = _shaper.Shape(Model, "victory", still, new() { Poses = [new(1.5f, [new PosedBone("Spine") { Turn = Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.5f) }])] });
         Assert.InRange(Vector3.Distance(Pose(posed, 1.5f)[LeftHand], Pose(still, 1.5f)[LeftHand]), 0.1f, 0.5f);
         Compare(Pose(still, 0.5f), Pose(posed, 0.5f), 1e-3f);
-        Assert.Empty(_shaper.Stand(Model, stance, 1, hasHit: false).Clip.Markers);
+        Assert.Empty(_shaper.Stand(Model, stance, new() { Length = 1 }).Clip.Markers);
+    }
+
+    [Theory]
+    [InlineData(2.2f, 0.55f, 0.5f)] // Dwa trochę wolniejsze oddechy.
+    [InlineData(0.8f, 0.4f, 0.5f)] // Jeden szybszy.
+    [InlineData(0.4f, 0.2f, 0.2f)] // Tylko początek i z powrotem.
+    public void Living_stance_breathes_and_ends_the_way_it_starts(float length, float time, float source)
+    {
+        var stance = CreateBend();
+
+        var alive = _shaper.Stand(Model, stance, new() { Length = length, Breathes = true });
+
+        Assert.Equal(length, alive.Clip.Duration);
+        Compare(Pose(stance, source), Pose(alive, time), 0.03f);
+        Compare(Pose(stance, 0), Pose(alive, 0), 1e-3f);
+        Compare(Pose(stance, 0), Pose(alive, length), 1e-3f);
     }
 
     [Fact]
