@@ -32,6 +32,8 @@
   <Geometry x:Key="IconSide">M4,8 h12 v12 H4 z M4,8 l4,-4 h12 v12 l-4,4 M16,8 l4,-4 M18,7 v10</Geometry>
   <Geometry x:Key="IconTop">M4,8 h12 v12 H4 z M4,8 l4,-4 h12 v12 l-4,4 M16,8 l4,-4 M7,6 h10</Geometry>
 
+  <Geometry x:Key="IconBattle">M3,20 L13,10 M3,16 l4,4 M21,4 l-8,6 M21,4 l-6,8 M21,20 L11,10 M21,16 l-4,4 M3,4 l8,6 M3,4 l6,8</Geometry>
+
   <!-- Rodzaje zasobów -->
   <Geometry x:Key="IconFolder">M3,6 h7 l2,2 h9 v11 H3 z</Geometry>
   <Geometry x:Key="IconArchive">M4,4 h16 v5 H4 z M5,9 v11 h14 V9 M10,13 h4</Geometry>

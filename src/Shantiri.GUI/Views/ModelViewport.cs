@@ -70,6 +70,12 @@ public sealed class ModelViewport : FrameworkElement
     private static readonly DependencyPropertyKey HasModelKey = DependencyProperty.RegisterReadOnly(nameof(HasModel), typeof(bool), typeof(ModelViewport), new(false));
     private static readonly DependencyPropertyKey HasSidesKey = DependencyProperty.RegisterReadOnly(nameof(HasSides), typeof(bool), typeof(ModelViewport), new(false));
     private static readonly DependencyPropertyKey HasSkeletonKey = DependencyProperty.RegisterReadOnly(nameof(HasSkeleton), typeof(bool), typeof(ModelViewport), new(false));
+    private static readonly DependencyPropertyKey BattleTextKey = DependencyProperty.RegisterReadOnly(nameof(BattleText), typeof(string), typeof(ModelViewport), new(""));
+    public static readonly DependencyProperty BattleTextProperty = BattleTextKey.DependencyProperty;
+    public static readonly DependencyProperty ShowsBattleProperty = DependencyProperty.Register(nameof(ShowsBattle), typeof(bool), typeof(ModelViewport),
+        new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.BindsTwoWayByDefault, (sender, e) => ((ModelViewport)sender).UseBattle((bool)e.NewValue)));
+    public static readonly DependencyProperty LeaderProperty = DependencyProperty.Register(nameof(Leader), typeof(ModelViewport), typeof(ModelViewport),
+        new((sender, e) => ((ModelViewport)sender).FollowLeader((ModelViewport?)e.OldValue, (ModelViewport?)e.NewValue)));
     public static readonly DependencyProperty HasModelProperty = HasModelKey.DependencyProperty, HasSkeletonProperty = HasSkeletonKey.DependencyProperty,
         HasSidesProperty = HasSidesKey.DependencyProperty;
     public static readonly DependencyProperty ChosenBoneProperty = DependencyProperty.Register(nameof(ChosenBone), typeof(int?), typeof(ModelViewport),
@@ -81,6 +87,9 @@ public sealed class ModelViewport : FrameworkElement
     private float _yaw = StartYaw, _pitch = StartPitch, _zoom = 1;
     private Vector3 _target;
     private (Vector3 Target, float Yaw, float Pitch, float Zoom)? _outside; // Widok sprzed ujęcia w ramce.
+    private (Vector3 Target, float Yaw, float Pitch)? _free; // Widok sprzed kamery bitwy.
+    private float _battleDistance;
+    private SceneCamera? _camera; // Kamera z ostatniego rysowania.
     private float _reach;
     private float _radius; // Połowa wielkości modelu, dla której jest obecne zbliżenie.
     private float _floor; // Obrót i zbliżanie nie schodzą kamerą sceny niżej, bo pod gruntem nic nie widać.
@@ -149,6 +158,18 @@ public sealed class ModelViewport : FrameworkElement
     /// <summary>Czy to pojedynczy model, który można obejrzeć z przodu, z boku i z góry. Scena ma własną kamerę.</summary>
     public bool HasSides => (bool)GetValue(HasSidesProperty);
 
+    /// <summary>
+    /// Kamera bitwy: odległość, kąty i wielkość modelu takie jak w grze na pełnym ekranie. Mysz obraca, pochyla i zbliża ją tylko w tych granicach
+    /// co w grze, a po wyłączeniu wraca wcześniejszy widok. Działa tylko z pojedynczym modelem.
+    /// </summary>
+    public bool ShowsBattle { get => (bool)GetValue(ShowsBattleProperty); set => SetValue(ShowsBattleProperty, value); }
+
+    /// <summary>Odległość kamery bitwy. Puste, gdy kamera jest zwykła.</summary>
+    public string BattleText => (string)GetValue(BattleTextProperty);
+
+    /// <summary>Podgląd, za którego kamerą idzie ten. Ruchy myszy i klawiszy też trafiają do niego. Oba powinny mieć tę samą wielkość.</summary>
+    public ModelViewport? Leader { get => (ModelViewport?)GetValue(LeaderProperty); set => SetValue(LeaderProperty, value); }
+
     /// <summary>Czy to pojedynczy model, który ma kości.</summary>
     public bool HasSkeleton => (bool)GetValue(HasSkeletonProperty);
 
@@ -171,6 +192,9 @@ public sealed class ModelViewport : FrameworkElement
     /// Najmniejszy promień wokół środka modelu, który obejmuje początkowa kamera. Późniejsza zmiana nie rusza kamery. W XAML musi być przed modelem.
     /// </summary>
     public float Reach { get => (float)GetValue(ReachProperty); set => SetValue(ReachProperty, value); }
+
+    /// <summary>Kamera pokazuje coś innego niż przed chwilą.</summary>
+    private event Action? CameraMoved;
 
     /// <summary>Kliknięto scenę. Obiekt jest pusty, gdy w tym miejscu żadnego nie ma.</summary>
     public event Action<SceneObject?>? Picked;
@@ -249,6 +273,12 @@ public sealed class ModelViewport : FrameworkElement
         SetValue(HasSidesKey, Model is { Scene: null });
         SetValue(HasSkeletonKey, Model is { Scene: null, Skeleton.Bones.Count: > 0 });
         UpdateTicking();
+        ShowBattleText();
+        if (Leader is not null)
+        {
+            Redraw(); // Kamera należy do tamtego podglądu.
+            return;
+        }
         // Bez modelu kamera czeka. Po zapisie ten sam obiekt znika na chwilę i wraca, a widok ma zostać.
         if (Model is null || Subject is not null && Subject == _shownSubject)
         {
@@ -266,20 +296,75 @@ public sealed class ModelViewport : FrameworkElement
 
     public void ResetCamera()
     {
+        if (Leader is { } leader)
+        {
+            leader.ResetCamera();
+            return;
+        }
+        if (Model is not { } model)
+            return;
+        _free = null;
         SetCurrentValue(FollowsCameraProperty, false);
-        if (Model?.Scene is { } scene)
+        if (model.Scene is { } scene)
             Place(scene.Camera);
         else
-            Place(new(Model is { } model ? (model.Min + model.Max) / 2 : default, 0, StartYaw, StartPitch, FieldOfView));
+            Place(new((model.Min + model.Max) / 2, 0, StartYaw, StartPitch, FieldOfView));
         MoveFrame(FindWholeDistance());
+        if (ShowsBattle)
+            StartBattle();
+        ShowBattleText();
+        Redraw();
+    }
+
+    private void UseBattle(bool isOn)
+    {
+        if (isOn)
+            StartBattle();
+        else if (_free is { } free)
+        {
+            ((_target, _yaw, _pitch), _free) = (free, null);
+            Redraw();
+        }
+        ShowBattleText();
+    }
+
+    /// <summary>Ustawia kamerę tak, jak na początku walki, z modelem na środku pola.</summary>
+    private void StartBattle()
+    {
+        if (Model is not { Scene: null } model)
+            return;
+        SetCurrentValue(FramedProperty, null); // Ikona ma własną kamerę.
+        _free = (_target, _yaw, _pitch);
+        (_target, _yaw, _pitch) = ((model.Min + model.Max) / 2, BattleCamera.StartYaw, BattleCamera.StartPitch);
+        _battleDistance = FindBattleStart();
+        ShowBattleText();
+        Redraw();
+    }
+
+    // Założenie: gra działa na pełnym ekranie głównego monitora, w jego rozdzielczości.
+    private static float FindBattleStart() => BattleCamera.FindStart(SystemParameters.PrimaryScreenWidth, SystemParameters.PrimaryScreenHeight);
+
+    private void ShowBattleText() => SetValue(BattleTextKey, _free is null || Model is null ? ""
+        : $"Kamera bitwy, odległość {_battleDistance:0} (w grze od {BattleCamera.Nearest:0} do {FindBattleStart():0})");
+
+    private void FollowLeader(ModelViewport? old, ModelViewport? leader)
+    {
+        old?.CameraMoved -= Redraw;
+        leader?.CameraMoved += Redraw;
         Redraw();
     }
 
     /// <summary>Pokazuje model dokładnie z tej strony, a za drugim razem z przeciwnej. Zbliżenie i środek widoku zostają.</summary>
     public void LookFrom(ModelSide side)
     {
+        if (Leader is { } leader)
+        {
+            leader.LookFrom(side);
+            return;
+        }
         if (!HasSides)
             return;
+        SetCurrentValue(ShowsBattleProperty, false); // Kamera bitwy zawsze patrzy z ukosa.
         // Przód modelu patrzy w grze w stronę ujemnych Y.
         var (yaw, pitch) = side switch { ModelSide.Front => (0f, 0f), ModelSide.Side => (90f, 0f), _ => (0f, -MaxPitch) };
         if (_yaw == yaw && _pitch == pitch)
@@ -297,6 +382,7 @@ public sealed class ModelViewport : FrameworkElement
         var (min, max) = (new Vector3(float.MaxValue), new Vector3(float.MinValue));
         foreach (var vertex in target.Parts.SelectMany(part => model.Parts[part].Mesh.Vertices))
             (min, max) = (Vector3.Min(min, vertex.Position), Vector3.Max(max, vertex.Position));
+        SetCurrentValue(ShowsBattleProperty, false);
         const float space = 1.6f; // Wokół części ma być widać ciało.
         _target = gizmo.Center;
         _zoom = Math.Clamp(Math.Max(Vector3.Distance(model.Min, model.Max) / 2, _reach) / Math.Max(1e-3f, Vector3.Distance(min, max) / 2 * space), 1, MaxZoom);
@@ -335,12 +421,13 @@ public sealed class ModelViewport : FrameworkElement
 
     private SceneCamera? FindFlightCamera() => FollowsCamera && Model?.Scene is not null ? Pose?.Camera : null;
 
-    private SceneCamera FindCamera() => FindFlightCamera() ?? new(_target, FindDistance(), _yaw, _pitch, FindFieldOfView());
+    private SceneCamera FindCamera() => Leader?.FindCamera() ?? FindFlightCamera() ?? new(_target, FindDistance(), _yaw, _pitch, FindFieldOfView());
 
     private void UseFrame(SceneCamera? old, SceneCamera? camera)
     {
         if (camera is not null)
         {
+            SetCurrentValue(ShowsBattleProperty, false);
             if (old is null)
                 _outside = (_target, _yaw, _pitch, _zoom);
             (_target, _yaw, _pitch) = (camera.Target, camera.Yaw, camera.Pitch);
@@ -375,7 +462,8 @@ public sealed class ModelViewport : FrameworkElement
         context.DrawRectangle(null, new((Brush)FindResource("Accent"), 2), frame);
     }
 
-    private float FindFieldOfView() => Model?.Scene?.Camera.FieldOfView ?? FieldOfView;
+    private float FindFieldOfView() => _free is not null ? BattleCamera.FindFieldOfView(ActualHeight, SystemParameters.PrimaryScreenWidth, SystemParameters.PrimaryScreenHeight)
+        : Model?.Scene?.Camera.FieldOfView ?? FieldOfView;
 
     protected override void OnRender(DrawingContext context)
     {
@@ -599,9 +687,15 @@ public sealed class ModelViewport : FrameworkElement
 
     private void Turn(float yaw, float pitch)
     {
+        if (Leader is { } leader)
+        {
+            leader.Turn(yaw, pitch);
+            return;
+        }
         TakeCamera();
         _yaw = (_yaw + yaw) % 360;
-        _pitch = Math.Clamp(_pitch + pitch, -MaxPitch, MaxPitch);
+        // Obrót jest wolny, bo jednostka może w walce stać w każdą stronę.
+        _pitch = _free is null ? Math.Clamp(_pitch + pitch, -MaxPitch, MaxPitch) : Math.Clamp(_pitch + pitch, BattleCamera.SteepestPitch, BattleCamera.FlattestPitch);
         KeepAboveFloor();
         MoveFrame();
         Redraw();
@@ -610,6 +704,11 @@ public sealed class ModelViewport : FrameworkElement
     /// <summary>Przesuwa model o tyle pikseli, w płaszczyźnie obrazu.</summary>
     private void Move(float x, float y)
     {
+        if (Leader is { } leader)
+        {
+            leader.Move(x, y);
+            return;
+        }
         if (ActualHeight < 1)
             return;
         TakeCamera();
@@ -634,6 +733,18 @@ public sealed class ModelViewport : FrameworkElement
 
     private void Zoom(float steps)
     {
+        if (Leader is { } leader)
+        {
+            leader.Zoom(steps);
+            return;
+        }
+        if (_free is not null)
+        {
+            _battleDistance = Math.Clamp(_battleDistance / MathF.Pow(ZoomStep, steps), BattleCamera.Nearest, FindBattleStart());
+            ShowBattleText();
+            Redraw();
+            return;
+        }
         if (Framed is { } framed)
         {
             var whole = FindWholeDistance();
@@ -651,6 +762,8 @@ public sealed class ModelViewport : FrameworkElement
     {
         if (Model?.Scene is { } scene)
             return scene.Camera.Distance / _zoom;
+        if (_free is not null && Model is { } model)
+            return BattleCamera.FindDepth(_battleDistance, (model.Min.Z + model.Max.Z) / 2, _pitch);
         return Framed?.Distance ?? FindWholeDistance() / _zoom;
     }
 
@@ -682,6 +795,11 @@ public sealed class ModelViewport : FrameworkElement
 
     private async void Redraw()
     {
+        if (Leader is null && FindCamera() is var camera && camera != _camera)
+        {
+            _camera = camera;
+            CameraMoved?.Invoke();
+        }
         // Podczas rysowania liczy się tylko to, że trzeba je powtórzyć z najnowszym ustawieniem.
         _isOutdated = true;
         if (_isDrawing)

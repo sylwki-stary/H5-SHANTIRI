@@ -11,7 +11,8 @@
       <Style TargetType="RadioButton" BasedOn="{StaticResource PreviewToggle}" />
     </ResourceDictionary>
   </UserControl.Resources>
-  <Border Style="{DynamicResource Card}" Padding="2" Visibility="{Binding Viewport.HasModel, ElementName=Bar, Converter={StaticResource ShowWhen}}">
+  <StackPanel>
+  <Border Style="{DynamicResource Card}" Padding="2" HorizontalAlignment="Right" Visibility="{Binding Viewport.HasModel, ElementName=Bar, Converter={StaticResource ShowWhen}}">
     <StackPanel Orientation="Horizontal" DataContext="{Binding Viewport.Options, ElementName=Bar}">
       <!-- Przyciski w jednym panelu wykluczają się same. Nazwa grupy połączyłaby je z paskami w innych kartach. -->
       <StackPanel Orientation="Horizontal">
@@ -39,7 +40,15 @@
                 ToolTip="Z boku, a drugi raz z drugiego (3 na klawiaturze numerycznej)" />
         <Button x:Name="TopButton" Style="{DynamicResource PreviewButton}" Tag="{DynamicResource IconTop}" Click="LookFromTop" AutomationProperties.Name="Widok z góry"
                 ToolTip="Z góry, a drugi raz z dołu (7 na klawiaturze numerycznej)" />
+        <ToggleButton x:Name="BattleToggle" Tag="{DynamicResource IconBattle}" IsChecked="{Binding Viewport.ShowsBattle, ElementName=Bar}" AutomationProperties.Name="Jak w bitwie"
+                      Visibility="{Binding HasBattle, ElementName=Bar, Converter={StaticResource ShowWhen}}">
+          <ToggleButton.ToolTip>
+            <TextBlock MaxWidth="320" TextWrapping="Wrap" Text="Jak w bitwie: odległość, kąt i wielkość modelu takie jak na początku walki, gdy gra zajmuje cały ekran. Kółko zbliża kamerę w tych samych granicach co w grze." />
+          </ToggleButton.ToolTip>
+        </ToggleButton>
       </StackPanel>
     </StackPanel>
   </Border>
+  <TextBlock x:Name="BattleBlock" Text="{Binding Viewport.BattleText, ElementName=Bar}" Style="{StaticResource OptionalText}" TextWrapping="Wrap" TextAlignment="Right" MaxWidth="240" HorizontalAlignment="Right" Margin="4,6,4,0" />
+  </StackPanel>
 </UserControl>

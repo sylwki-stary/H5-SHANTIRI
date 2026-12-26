@@ -73,9 +73,15 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
         Player.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName is null or nameof(AnimationPlayer.Pose))
+            {
                 PropertyChanged?.Invoke(this, new(nameof(Pose)));
+                PropertyChanged?.Invoke(this, new(nameof(OriginalPose)));
+            }
             if (e.PropertyName is null or nameof(AnimationPlayer.Selected))
+            {
                 ShowMove();
+                ShowComparison();
+            }
             FollowPlayer();
         };
         Lighting.PropertyChanged += (_, e) =>
@@ -1260,6 +1266,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
             Player.Show(_library, view.Model, _animations, Player.Selected is { Animation: not null } played ? played : FindIdle(), isSame: true);
         else
             Player.Swap(view.Model, content);
+        ShowComparison();
     }
 
     private AnimationChoice? FindIdle() => _animations.FirstOrDefault(animation => animation.Name.StartsWith("idle", StringComparison.OrdinalIgnoreCase)) is { } idle ? new(idle) : null;
@@ -1962,6 +1969,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
         FindEffects();
         FindSharers();
         PropertyChanged?.Invoke(this, new(null));
+        ShowComparison();
         foreach (var row in ToolRows)
             row.Refresh();
         PullRow.Refresh();

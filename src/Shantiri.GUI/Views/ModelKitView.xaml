@@ -288,7 +288,9 @@
         </StackPanel>
 
         <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
-          <Button DockPanel.Dock="Right" Content="Pokaż cały model" Click="ResetCamera" Margin="16,0,0,0" />
+          <Button DockPanel.Dock="Right" Content="Pokaż cały model" Click="ResetCamera" Margin="8,0,0,0" />
+          <ToggleButton x:Name="CompareToggle" DockPanel.Dock="Right" Content="Porównaj z oryginałem" IsChecked="{Binding IsComparing}" IsEnabled="{Binding IsReady}" Margin="16,0,0,0" Visibility="{Binding IsCompose, Converter={StaticResource ShowWhen}}"
+                        ToolTip="Obok składanego modelu staje oryginał z gry. Oba obracają się razem i grają tę samą animację." />
           <TextBlock Text="Rozsuń części" Style="{DynamicResource Secondary}" VerticalAlignment="Center" Margin="0,0,8,0" />
           <Slider x:Name="SpreadSlider" Maximum="1" Value="{Binding Spread}" SmallChange="0.05" LargeChange="0.2" IsMoveToPointEnabled="True" MaxWidth="260" HorizontalAlignment="Stretch"
                   VerticalAlignment="Center" AutomationProperties.Name="Rozsuń części" />
@@ -305,14 +307,36 @@
 
         <Border Background="{DynamicResource FrameBackground}" MinHeight="120">
           <Grid>
-            <views:ModelViewport x:Name="Viewport" Subject="{Binding Subject}" Model="{Binding Model}" Pose="{Binding Pose}" IsPainting="{Binding IsBrushing, Mode=OneWay}"
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition>
+                <ColumnDefinition.Style>
+                  <Style TargetType="ColumnDefinition">
+                    <Setter Property="Width" Value="0" />
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding IsComparing}" Value="True">
+                        <Setter Property="Width" Value="*" />
+                      </DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </ColumnDefinition.Style>
+              </ColumnDefinition>
+              <ColumnDefinition />
+            </Grid.ColumnDefinitions>
+            <views:ModelViewport x:Name="Viewport" Grid.Column="1" Subject="{Binding Subject}" Model="{Binding Model}" Pose="{Binding Pose}" IsPainting="{Binding IsBrushing, Mode=OneWay}"
                                  Light="{Binding Lighting.Light}" Options="{Binding Preview, Mode=OneWay}" SharpTextures="{Binding SharpTextures, Mode=OneWay}"
                                  Renderer="{Binding Renderer}" Background="{DynamicResource FrameBackground}" PartPicked="Pick" Painted="EndStroke"
                                  Placed="{Binding PlaceTarget}" Framed="{Binding IconCamera}" PlaceDragged="DragPart" Bones="{Binding BonePoints, Mode=OneWay}" ChosenBone="{Binding ChosenBone, Mode=OneWay}" BonePicked="PickBone"
                                  AutomationProperties.Name="Składany model" FocusVisualStyle="{DynamicResource FocusFrameInside}" />
-            <views:PreviewBar Viewport="{Binding ElementName=Viewport}" />
-            <TextBlock Text="{Binding Problem}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="12" />
-            <TextBlock Text="{Binding Problem, ElementName=Viewport}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="12" />
+            <views:PreviewBar Grid.Column="1" Viewport="{Binding ElementName=Viewport}" />
+            <views:ModelViewport x:Name="OriginalViewport" Leader="{Binding ElementName=Viewport}" Model="{Binding OriginalModel}" Pose="{Binding OriginalPose}"
+                                 Light="{Binding Lighting.Light}" Options="{Binding Preview, Mode=OneWay}" SharpTextures="{Binding SharpTextures, Mode=OneWay}"
+                                 Renderer="{Binding Renderer}" Background="{DynamicResource FrameBackground}" Visibility="{Binding IsComparing, Converter={StaticResource ShowWhen}}"
+                                 AutomationProperties.Name="Oryginał z gry" FocusVisualStyle="{DynamicResource FocusFrameInside}" />
+            <Border Width="1" Background="{DynamicResource Line}" HorizontalAlignment="Right" Visibility="{Binding IsComparing, Converter={StaticResource ShowWhen}}" />
+            <TextBlock x:Name="OriginalBlock" Text="{Binding OriginalText}" Style="{StaticResource OptionalText}" VerticalAlignment="Bottom" Margin="12" />
+            <TextBlock x:Name="ComparedBlock" Grid.Column="1" Text="{Binding ComparedText}" Style="{StaticResource OptionalText}" VerticalAlignment="Bottom" Margin="12" />
+            <TextBlock Grid.Column="1" Text="{Binding Problem}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="12" />
+            <TextBlock Grid.Column="1" Text="{Binding Problem, ElementName=Viewport}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="12" />
           </Grid>
         </Border>
       </DockPanel>

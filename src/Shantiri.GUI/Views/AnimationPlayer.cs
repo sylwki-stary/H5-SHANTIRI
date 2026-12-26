@@ -129,6 +129,9 @@ internal sealed class AnimationPlayer : INotifyPropertyChanged
     public float Duration => CanPlay ? _clock.Duration : 1;
     public string TimeText => CanPlay ? $"{_clock.Time:0.00} z {_clock.Duration:0.00} s" : "";
 
+    /// <summary>Ile sekund gra już animacja, licząc zwykłym zegarem, a nie czasem klipu.</summary>
+    public float Elapsed => (_clock.Repeats * _clock.Duration + _clock.Time) / (_content is { SpeedFactor: > 0 and var speed } ? speed : 1);
+
     /// <summary>Znaczniki zapisane w klipie, na przykład chwila trafienia, i prędkość ruchu.</summary>
     public string Facts { get; private set; } = "";
     public string Problem { get; private set; } = "";

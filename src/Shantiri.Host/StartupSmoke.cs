@@ -494,6 +494,21 @@ internal static class StartupSmoke
                 errors.WriteLine($"Podgląd nie pokazał modelu z wybranej strony ({button}).");
         }
         viewport.ResetCamera();
+        // Kamera bitwy ma własną odległość i kąt, a po wyłączeniu wraca poprzedni widok.
+        var free = viewport.Camera;
+        Find<ToggleButton>(view).First(button => button.Name == "BattleToggle").IsChecked = true;
+        if (viewport.Camera is not { Pitch: BattleCamera.StartPitch, Yaw: BattleCamera.StartYaw } || viewport.Camera.Distance == free.Distance || viewport.BattleText.Length == 0)
+            errors.WriteLine("Podgląd nie pokazał modelu z kamery bitwy.");
+        // Oryginał stoi obok i ma tę samą kamerę.
+        Find<ToggleButton>(view).First(button => button.Name == "CompareToggle").IsChecked = true;
+        var original = Find<ModelViewport>(view).First(known => known.Name == "OriginalViewport");
+        if (!await WaitFor(() => original is { IsVisible: true, HasImage: true }) || original.Camera != viewport.Camera || viewport.Camera.Pitch != BattleCamera.StartPitch)
+            errors.WriteLine("Projektant modeli nie pokazał oryginału obok składanego modelu.");
+        Find<ToggleButton>(view).First(button => button.Name == "CompareToggle").IsChecked = false;
+        Find<ToggleButton>(view).First(button => button.Name == "BattleToggle").IsChecked = false;
+        // Odległość zwykłej kamery zależy od szerokości podglądu, a ta wraca dopiero po ułożeniu okna.
+        if (!await WaitFor(() => !original.IsVisible && viewport.Camera == free))
+            errors.WriteLine("Podgląd nie wrócił do zwykłego widoku.");
         // Dodatek na drugiej stronie ciała to osobna część z tym samym plikiem.
         var rows = Find<ListBox>(view).First(list => list.Name == "SlotItems");
         rows.SelectedIndex = rows.Items.Count - 1;

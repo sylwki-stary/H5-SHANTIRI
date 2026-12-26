@@ -39,6 +39,9 @@ public interface IModelWorkshop
     /// <summary>Plik modelu w grze.</summary>
     ResourceFile Model { get; }
 
+    /// <summary>Model z gry bez żadnych zmian, także wtedy, gdy zestaw zaczyna od wersji z moda.</summary>
+    ModelContent Original { get; }
+
     /// <summary>Wzór siatki, dla której jest ten warsztat. Zestaw z innym nie pasuje.</summary>
     string Shape { get; }
 
