@@ -36,12 +36,12 @@ public sealed class ModelKitStore(string folder)
     }
 
     /// <summary>
-    /// Usuwa tekstury, których zestaw już nie używa. Podczas pracy zostają, bo może do nich wrócić „Cofnij”, więc wołaj to tylko przy starcie programu, gdy historia jest pusta.
+    /// Usuwa tekstury i dźwięki, których zestaw już nie używa. Podczas pracy zostają, bo może do nich wrócić „Cofnij”, więc wołaj to tylko przy starcie programu, gdy historia jest pusta.
     /// </summary>
     public void RemoveOldTextures(ModelKit kit)
     {
         foreach (var file in Directory.EnumerateFiles(GetFolder(kit)).Select(Path.GetFileName).OfType<string>()
-            .Where(KitTexture.IsNameOf).Except(kit.Files, StringComparer.OrdinalIgnoreCase).ToArray())
+            .Where(file => KitTexture.IsNameOf(file) || KitSound.IsNameOf(file)).Except(kit.Files, StringComparer.OrdinalIgnoreCase).ToArray())
             try
             {
                 DeleteFile(kit, file);
@@ -102,6 +102,15 @@ public sealed class ModelKitStore(string folder)
         if (!File.Exists(Path.Combine(GetFolder(kit), texture.File)))
             WriteFile(kit, texture.File, content);
         return texture;
+    }
+
+    /// <summary>Zapisuje w zestawie nagranie dla animacji. Takie, które już tam jest, zostawia.</summary>
+    public KitSound AddSound(ModelKit kit, string name, byte[] content)
+    {
+        var sound = new KitSound(name, File: KitSound.CreateName(name, content));
+        if (!File.Exists(Path.Combine(GetFolder(kit), sound.File)))
+            WriteFile(kit, sound.File, content);
+        return sound;
     }
 
     /// <summary>Część na to samo miejsce, której plik ma dokładnie taką treść, albo null.</summary>

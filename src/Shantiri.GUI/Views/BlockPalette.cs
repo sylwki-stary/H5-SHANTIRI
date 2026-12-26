@@ -16,7 +16,8 @@ internal sealed record BlockRow(ResourceFile File)
 }
 
 /// <summary>Lista klocków z gry: całe efekty i ich pojedyncze części.</summary>
-internal sealed class BlockPalette : INotifyPropertyChanged
+/// <param name="only">Inny rodzaj obiektów, na przykład dźwięki. Lista ma wtedy tylko je.</param>
+internal sealed class BlockPalette(string? only = null) : INotifyPropertyChanged
 {
     // H5-Render: docs/engine/05-ndb-classes.md (SEffect, SParticleInstance, SLightInstance, SModelInstance)
     private static readonly Dictionary<string, string> Types = new()
@@ -60,7 +61,7 @@ internal sealed class BlockPalette : INotifyPropertyChanged
 
     public void Show(IResourceLibrary? library)
     {
-        _all = library is null ? [] : [.. library.Files.Where(IsBlock).Select(file => new BlockRow(file)).OrderBy(row => row.Name, StringComparer.CurrentCultureIgnoreCase)];
+        _all = library is null ? [] : [.. library.Files.Where(file => only is null ? IsBlock(file) : file.ObjectType == only).Select(file => new BlockRow(file)).OrderBy(row => row.Name, StringComparer.CurrentCultureIgnoreCase)];
         EmptyText = library is { HasLinks: true } ? "Brak klocków o tej nazwie i rodzaju." : "Klocki pojawią się, gdy skończy się odczyt powiązań między plikami.";
         Filter();
     }

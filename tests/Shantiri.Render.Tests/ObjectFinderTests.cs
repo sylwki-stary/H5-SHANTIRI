@@ -32,8 +32,10 @@ public class ObjectFinderTests
         var (near, far) = (Wall().Parts[0], Move(Wall().Parts[0], 5));
         var model = Wall() with { Parts = [far, near] };
 
-        Assert.Equal((1, 0), ObjectFinder.Find(model, Camera, null, new(0.05f, -0.05f), 1));
-        Assert.Equal((1, 1), ObjectFinder.Find(model, Camera, null, new(-0.05f, 0.05f), 1));
+        var hit = ObjectFinder.Find(model, Camera, null, new(0.05f, -0.05f), 1)!.Value;
+        Assert.Equal((1, 0), (hit.Part, hit.Triangle));
+        Assert.Equal(1, hit.Share.X + hit.Share.Y + hit.Share.Z, 1e-4f);
+        Assert.Equal(1, ObjectFinder.Find(model, Camera, null, new(-0.05f, 0.05f), 1)?.Triangle);
         Assert.Null(ObjectFinder.Find(model, Camera, null, new(0.5f, 0), 1));
         // Część, którą klip chowa, niczego nie zasłania.
         Assert.Equal(0, ObjectFinder.Find(model, Camera, new([], [1, 0]), new(0.01f, 0), 1)?.Part);

@@ -11,6 +11,9 @@ internal sealed record ReadyPart(IReadOnlyList<ImportedPart> Meshes, IReadOnlyLi
 {
     /// <summary>Siatki są kawałkiem modelu tej jednostki, a numery w <see cref="ImportedPart.Numbers"/> to numery jego trójkątów.</summary>
     public bool IsFromModel { get; init; }
+
+    /// <summary>Środek obrotu części ze zmienionym kształtem, czyli ten sprzed zmiany. Null oznacza środek siatek. Dzięki temu wydłużana część nie ucieka z miejsca.</summary>
+    public Vector3? Pivot { get; init; }
 }
 
 /// <summary>Czyta nową część z pliku .glb z edytora i przygotowuje ją do zestawu.</summary>

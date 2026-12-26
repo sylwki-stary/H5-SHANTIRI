@@ -67,17 +67,17 @@ internal static class ObjectFinder
     }
 
     /// <summary>Część i jej trójkąt, które widać w danym punkcie obrazu pojedynczego modelu.</summary>
-    public static (int Part, int Triangle)? Find(ModelContent model, SceneCamera camera, ModelPose? pose, Vector2 point, float aspect)
+    public static ModelHit? Find(ModelContent model, SceneCamera camera, ModelPose? pose, Vector2 point, float aspect)
     {
         var ray = CreateRay(camera, point, aspect);
-        var (found, nearest) = (((int, int)?)null, float.MaxValue);
+        var (found, nearest) = ((ModelHit?)null, float.MaxValue);
         for (var i = 0; i < model.Parts.Count; i++)
         {
             if (pose?.Opacity.ElementAtOrDefault(i) == 0 && pose.Opacity.Length > 0)
                 continue;
-            var distance = FindHit(model.Parts[i], Skinning.Move(model.Parts[i].Mesh, pose?.Bones ?? []), ray, isGround: false, out var triangle);
+            var distance = FindHit(model.Parts[i], Skinning.Move(model.Parts[i].Mesh, pose?.Bones ?? []), ray, isGround: false, out var hit);
             if (distance < nearest)
-                (found, nearest) = ((i, triangle), distance);
+                (found, nearest) = (new(i, hit.Triangle, hit.Share), distance);
         }
         return found;
     }
@@ -90,9 +90,9 @@ internal static class ObjectFinder
     }
 
     /// <summary>Najbliższe trafienie w część albo największa liczba, gdy promień ją mija.</summary>
-    private static float FindHit(ModelPart part, MeshVertex[] vertices, Ray ray, bool isGround, out int triangle)
+    private static float FindHit(ModelPart part, MeshVertex[] vertices, Ray ray, bool isGround, out (int Triangle, Vector3 Share) hit)
     {
-        triangle = -1;
+        hit = (-1, Vector3.Zero);
         var material = part.Material;
         // Poświaty i niebo nie są niczym, co można wskazać. Przez wodę widać dno, a woda i ozdoby gruntu leżą na innych warstwach.
         if (material.IsAdditive || material.Kind == MaterialKind.Sky || isGround && material.Alpha is MaterialAlpha.Overlay or MaterialAlpha.Decal)
@@ -115,7 +115,7 @@ internal static class ObjectFinder
             if (v < 0 || w < 0 || v + w > 1 || distance <= 0 || distance >= nearest)
                 continue;
             if (isGround || IsSolid(material, a.Texture + (b.Texture - a.Texture) * v + (c.Texture - a.Texture) * w))
-                (nearest, triangle) = (distance, i / 3);
+                (nearest, hit) = (distance, (i / 3, new(1 - v - w, v, w)));
         }
         return nearest;
     }

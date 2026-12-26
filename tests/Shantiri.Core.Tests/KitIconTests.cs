@@ -88,7 +88,7 @@ public sealed class KitIconTests
         }
 
         public SceneObject? Find(SceneContent scene, SceneCamera camera, ModelPose? pose, Vector2 point, float aspect) => null;
-        public (int Part, int Triangle)? Find(ModelContent model, SceneCamera camera, ModelPose? pose, Vector2 point, float aspect) => null;
+        public ModelHit? Find(ModelContent model, SceneCamera camera, ModelPose? pose, Vector2 point, float aspect) => null;
         public void Dispose()
         {
         }

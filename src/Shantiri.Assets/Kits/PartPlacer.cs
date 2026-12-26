@@ -24,7 +24,7 @@ internal sealed class PartPlacer(BodySurface body)
     private readonly float _size = body.Size;
 
     // Przy krawędzi cięcia część zostaje na miejscu, żeby nie zrobiła się szpara. Cała poprawka działa dopiero w tej odległości.
-    private const float EdgeReach = 0.08f;
+    public const float EdgeReach = 0.08f;
 
     // Dalej od ciała leży już coś, co ma odstawać, na przykład rondo kapelusza. Między połową tej odległości a całością docisk słabnie.
     private const float PullReach = 0.04f;
@@ -45,7 +45,11 @@ internal sealed class PartPlacer(BodySurface body)
     // Tyle miejsc części może się schować w ciele przy dosuwaniu. Bez tego zatrzymałoby je pierwsze pojedyncze.
     private const float SunkShare = 0.02f;
 
-    public static Vector3 FindCenter(ReadyPart part)
+    /// <summary>Miejsce, wokół którego część się obraca.</summary>
+    public static Vector3 FindCenter(ReadyPart part) => part.Pivot ?? FindMiddle(part);
+
+    /// <summary>Środek siatek części.</summary>
+    public static Vector3 FindMiddle(ReadyPart part)
     {
         var (min, max) = (new Vector3(float.MaxValue), new Vector3(float.MinValue));
         foreach (var vertex in part.Meshes.SelectMany(mesh => mesh.Vertices))

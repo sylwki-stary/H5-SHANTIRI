@@ -55,7 +55,11 @@ public sealed record KitUnits(IReadOnlyList<KitMapUnit> Maps, IReadOnlyList<KitG
 
 /// <param name="File">Plik AdvMapMonsterShared.</param>
 /// <param name="Scale">Ile razy jednostka będzie na mapie większa, gdy dostanie model z bitwy.</param>
-public sealed record KitMapUnit(ResourceFile File, KitMapFit Fit, float Scale = 1);
+public sealed record KitMapUnit(ResourceFile File, KitMapFit Fit, float Scale = 1)
+{
+    /// <summary>Mapa może dostać uproszczoną kopię modelu z bitwy.</summary>
+    public bool CanSimplify { get; init; } = Fit == KitMapFit.Fits;
+}
 
 public enum KitMapFit
 {

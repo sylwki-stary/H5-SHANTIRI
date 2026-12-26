@@ -51,11 +51,13 @@ internal sealed class PlaceRow(string name, string? color, string unit, double m
 }
 
 /// <summary>To, co w części można zmienić na modelu.</summary>
-internal sealed record PartFit(KitPlace Place, KitMotion Motion, bool HidesBody, IReadOnlyList<KitDye> Dyes, IReadOnlyList<KitTexture> Textures, KitFinish Finish, IReadOnlyList<KitEffect> Effects, byte[] Removed, int Triangles)
+internal sealed record PartFit(KitPlace Place, KitMotion Motion, bool HidesBody, IReadOnlyList<KitDye> Dyes, IReadOnlyList<KitTexture> Textures, KitFinish Finish, IReadOnlyList<KitEffect> Effects, byte[] Removed, int Triangles, IReadOnlyList<KitTexture> Paint,
+    IReadOnlyList<KitDecal> Decals, KitShape Shape)
 {
-    public static PartFit Read(KitPart part) => new(part.Place, part.Motion, part.HidesBody, part.Dyes, part.Textures, part.Finish, part.Effects, part.Removed, part.Triangles);
+    public static PartFit Read(KitPart part) => new(part.Place, part.Motion, part.HidesBody, part.Dyes, part.Textures, part.Finish, part.Effects, part.Removed, part.Triangles, part.Paint, part.Decals, part.Shape);
 
-    public KitPart Put(KitPart part) => part with { Place = Place, Motion = Motion, HidesBody = HidesBody, Dyes = Dyes, Textures = Textures, Finish = Finish, Effects = Effects, Removed = Removed, Triangles = Triangles };
+    public KitPart Put(KitPart part) => part with { Place = Place, Motion = Motion, HidesBody = HidesBody, Dyes = Dyes, Textures = Textures, Finish = Finish, Effects = Effects, Removed = Removed, Triangles = Triangles,
+        Paint = Paint, Decals = Decals, Shape = Shape };
 }
 
 /// <summary>Wygląd razem z ustawieniami części, czyli to, do czego wraca „Cofnij”.</summary>

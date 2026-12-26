@@ -98,6 +98,70 @@ public sealed class UnitMovesTests : IDisposable
         Assert.Equal(1, Read(restored, Hero, "move").SpeedFactor);
     }
 
+    [Theory]
+    [InlineData(KitReach.OnlyHere)]
+    [InlineData(KitReach.Everywhere)]
+    public void Saved_unit_makes_exactly_the_sounds_of_the_preview(KitReach reach)
+    {
+        const string step = "Sounds/Step.(Sound).xdb", hit = "Sounds/Hit.(Sound).xdb";
+        AddSound(step, $"{Id}a", 100, "<VolumeBase>0.8</VolumeBase><MinDistance>7</MinDistance>");
+        AddSound(hit, $"{Id}b", 200, "<VolumeBase>1</VolumeBase>");
+        _game.AddText(Walk, $"<BasicSkelAnim><uid>{Id}3</uid><MovementSpeed>3</MovementSpeed><SpeedFactor>1</SpeedFactor><Sound href=\"/{step}#xpointer(/Sound)\"/></BasicSkelAnim>");
+        var (library, kit, workshop) = Open();
+        var (walk, attack) = (Find(workshop, "move"), Find(workshop, "attack00"));
+        Assert.Null(workshop.FindSound(attack, null));
+        Assert.Equal(new("Step", step) { Volume = 0.8f }, workshop.FindSound(walk, null));
+
+        var own = SoundTests.CreateWave(1, 1, 8000, 2, 16, [], SoundTests.Bytes(300, 300));
+        workshop.CheckRecording(own);
+        Assert.Throws<InvalidDataException>(() => workshop.CheckRecording([1, 2, 3, 4]));
+        var folder = new ModelKitStore(Path.Combine(_game.Game.Path, "Kits"));
+        kit = folder.Add(kit with { Reach = reach });
+        workshop = _designer.Open(library, kit, folder.GetFolder(kit));
+        var recording = folder.AddSound(kit, "Mój cios", own);
+
+        // Dźwięk z gry bez zmian, z inną głośnością, własny i cisza.
+        Check(new("Hit", hit), new("Hit", hit) { Volume = 0.25f }, (200, 1), (200, 0.25f));
+        Check(recording with { Volume = 0.5f }, recording, (300, 0.5f), (300, 0.8f));
+        Check(new("cisza"), null, null, null);
+
+        void Check(KitSound first, KitSound? second, (short Sample, float Volume)? walks, (short, float)? attacks)
+        {
+            var look = kit.Look.WithMove(new(walk.Key) { Sound = first }).WithMove(new(attack.Key) { Sound = second });
+            var import = workshop.Compose(kit, look);
+            Assert.True(import.CanSave);
+            Assert.Equal(reach == KitReach.Everywhere ? [Other] : [], import.Users);
+            _game.Exchange.Save(import, _game.Mod, ImportTarget.Everywhere);
+            var saved = _game.Load();
+            foreach (var owner in new[] { Hero, Twin })
+            {
+                foreach (var (animation, expected) in new[] { (walk, walks), (attack, attacks) })
+                {
+                    var (shown, read) = (workshop.ShowMove(kit, look, animation), Read(saved, owner, animation.Name));
+                    Assert.Equal(shown.Problems, read.Problems);
+                    Assert.Equal<(short, float)?>(expected, Describe(shown.Sound));
+                    Assert.Equal<(short, float)?>(expected, Describe(read.Sound));
+                    // Własne nagranie słychać z tak samo daleka jak dźwięk, który zastąpiło.
+                    if (first == recording with { Volume = 0.5f })
+                        Assert.Equal(7, read.Sound!.MinDistance);
+                }
+            }
+            Assert.Equal<(short, float)?>(reach == KitReach.Everywhere ? walks : (100, 0.8f), Describe(Read(saved, Other, "move").Sound));
+            foreach (var path in new[] { step, hit, Set })
+                Assert.Equal(ReadBytes(library, path), ReadBytes(saved, path));
+            _game.Exchange.Restore(saved, saved.GetFile(Model)!);
+            Assert.Equal<(short, float)?>((100, 0.8f), Describe(Read(_game.Load(), Hero, "move").Sound));
+        }
+
+        static (short, float)? Describe(GameSound? sound) => sound is null ? null : (sound.Content.Samples[0], sound.Volume);
+
+        void AddSound(string path, string id, short sample, string fields)
+        {
+            _game.AddText(path, $"<Sound><Loop>false</Loop><Is3D>true</Is3D>{fields}<uid>{id}</uid></Sound>");
+            _game.Game.AddLoose($"bin/Sounds/{id}", SoundTests.CreateWave(1, 1, 8000, 2, 16, [], SoundTests.Bytes(sample, sample)));
+        }
+    }
+
     [Fact]
     public void Effect_keeps_playing_through_every_animation()
     {

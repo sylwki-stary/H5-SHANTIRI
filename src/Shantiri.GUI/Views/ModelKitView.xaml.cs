@@ -157,7 +157,7 @@ public partial class ModelKitView : UserControl, IResourceView, IStateView
 
     // Podgląd
 
-    private void Pick(ModelContent model, int part, int triangle) => Model.Pick(model, part, triangle);
+    private void Pick(ModelContent model, ModelHit hit) => Model.Pick(model, hit);
 
     private void DragPart(PlaceDrag drag) => Model.Drag(drag);
 
@@ -174,6 +174,21 @@ public partial class ModelKitView : UserControl, IResourceView, IStateView
     private void DyePart(object sender, RoutedEventArgs e) => Model.Dye(((SampleRow)((FrameworkElement)sender).DataContext).Color);
 
     private void ResetDyes(object sender, RoutedEventArgs e) => Model.ResetDyes();
+
+    private void ClearPaint(object sender, RoutedEventArgs e) => Model.ClearPaint();
+
+    private void ChoosePicture(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Title = "Wskaż obrazek do naklejenia", Filter = "Obraz|*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff" };
+        if (dialog.ShowDialog(_window) == true)
+            Model.AddPicture(dialog.FileName);
+    }
+
+    private void RemoveDecal(object sender, RoutedEventArgs e) => Model.RemoveDecal();
+
+    private void RaiseDecal(object sender, RoutedEventArgs e) => Model.RaiseDecal();
+
+    private void ResetPartShape(object sender, RoutedEventArgs e) => Model.ResetPartShape();
 
     private void RemoveMarked(object sender, RoutedEventArgs e) => Model.RemoveMarked();
 
@@ -215,6 +230,19 @@ public partial class ModelKitView : UserControl, IResourceView, IStateView
     private void ResetMove(object sender, RoutedEventArgs e) => Model.ResetMove();
 
     private void ResetMoves(object sender, RoutedEventArgs e) => Model.ResetMoves();
+
+    private void ChooseRecording(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Title = "Wskaż nagranie", Filter = "Nagranie|*.wav;*.ogg" };
+        if (dialog.ShowDialog(_window) == true)
+            Model.ReadRecording(dialog.FileName);
+    }
+
+    private void Silence(object sender, RoutedEventArgs e) => Model.Silence();
+
+    private void ResetSound(object sender, RoutedEventArgs e) => Model.ResetSound();
+
+    private void ResetSounds(object sender, RoutedEventArgs e) => Model.ResetSounds();
 
     private void ResetProportions(object sender, RoutedEventArgs e) => Model.ResetProportions();
 
