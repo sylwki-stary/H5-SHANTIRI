@@ -59,7 +59,7 @@ public sealed class GameCheckTests : IDisposable
             (GameCheckKind.Failure, "Modelu nie widać w podglądzie."),
             (GameCheckKind.Unread, "To nie jest plik DDS."),
             (GameCheckKind.MissingInGame, "Gra nie ma wskazanego pliku: none.xdb"),
-            (GameCheckKind.MissingInGame, "Brakuje materiału, więc część jest szara: none.xdb."),
+            (GameCheckKind.MissingInGame, "Brakuje materiału: none.xdb."),
             (GameCheckKind.Note, "Model nie ma szkieletu, więc animacja go nie porusza."),
         ], result.Findings.Select(finding => (finding.Kind, finding.Text)).Distinct());
         Assert.Contains(new(".xyz", 1, 0), result.Types);

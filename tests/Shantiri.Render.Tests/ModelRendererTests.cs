@@ -95,6 +95,15 @@ public sealed class ModelRendererTests
     }
 
     [Fact]
+    public void Missing_texture_has_one_white_square_in_four()
+    {
+        var picture = MissingPicture.Create();
+
+        Assert.Equal([255, 0, 0, 0, 255], new[] { (3, 3), (4, 0), (0, 4), (4, 4), (8, 8) }.Select(at => (int)picture.Pixels[(at.Item2 * 128 + at.Item1) * 4]));
+        Assert.All(Enumerable.Range(0, 128 * 128), i => Assert.Equal(255, picture.Pixels[i * 4 + 3]));
+    }
+
+    [Fact]
     public void Clouds_keep_their_place_while_fading()
     {
         ModelMaterial[] materials = [new() { Alpha = MaterialAlpha.Overlay, Kind = MaterialKind.Clouds, Priority = 1 }, new() { Alpha = MaterialAlpha.Overlay }];
@@ -560,6 +569,26 @@ public sealed class ModelRendererTests
             return (Read(64, 64), Read(70, 50));
 
             (int, int, int) Read(int x, int y) => (image.Pixels[(y * 128 + x) * 4], image.Pixels[(y * 128 + x) * 4 + 1], image.Pixels[(y * 128 + x) * 4 + 2]);
+        }
+    }
+
+    [Fact]
+    public void Picture_shows_squares_in_place_of_a_missing_texture()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Direct3D 9 jest tylko w Windows.");
+        // Cała ściana pokazuje kawałek obrazu wokół jednego punktu: raz środek białego kwadratu, raz środek czarnego.
+        using var renderer = new ModelRenderer();
+
+        Assert.Equal([(255, 255, 255), (0, 0, 0)], new[] { 2f, 6f }.Select(Draw));
+
+        (int, int, int) Draw(float at)
+        {
+            MeshVertex[] corners = [.. new Vector2[] { new(-1, -1), new(1, -1), new(1, 1), new(-1, 1) }
+                .Select(corner => new MeshVertex(new(corner.X, 0, corner.Y), -Vector3.UnitY, new((at + corner.X * 0.1f) / 128, (2 + corner.Y * 0.1f) / 128), default, uint.MaxValue))];
+            var wall = new ModelContent("wall", [new(new(corners, [0, 1, 2, 0, 2, 3], []), new() { IsTextureMissing = true, IsSelfLit = true })], new(-1, 0, -1), new(1, 0, 1), []);
+            var pixels = renderer.Draw(wall, new(SceneLight.Default, Camera, 64, 64, new(0.2f))).Pixels;
+            var middle = (32 * 64 + 32) * 4;
+            return (pixels[middle], pixels[middle + 1], pixels[middle + 2]);
         }
     }
 

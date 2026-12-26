@@ -86,12 +86,19 @@ internal sealed class ModelReader(ResourceLibrary library, bool isOnMap = false)
                 }
                 var used = quantities.Count > 0 ? number : Math.Min(number, (materials?.Count ?? 0) - 1);
                 if (!ready.TryGetValue(used, out var material))
-                    ready.Add(used, material = used >= 0 && used < materials?.Count ? ReadMaterial(materials[used], used) : DefaultMaterial);
+                    ready.Add(used, material = used >= 0 && used < materials?.Count ? ReadMaterial(materials[used], used)
+                        : quantities.Count > 0 && materials is not null ? MissingMaterial : PlainMaterial);
+                if (quantities.Count == 0 && material == MissingMaterial)
+                {
+                    // Puste miejsce albo brakujący plik. H5-Render: docs/pseudocode/render.md §7, VA 00B78C90 (osobna pętla bez liczników)
+                    Report("Model nie ma listy MaterialQuantities, więc części bez materiału gra nie rysuje. Tutaj są szare");
+                    material = PlainMaterial;
+                }
                 if (materials is not null && quantities.Count == 0 && materials.Count == 0)
                     // Podgląd pokazuje taką część, żeby było co oglądać.
                     Report("Model nie podaje żadnego materiału i nie ma listy MaterialQuantities, więc gra nie rysuje jego części. Tutaj są szare");
                 else if (materials is { Count: > 0 } && used >= materials.Count)
-                    Report("Model ma mniej materiałów niż części, więc ostatnie części są szare");
+                    Report("Model ma mniej materiałów niż części, więc ostatnie części są ciemnoczerwone, tak jak w grze");
                 if (meshes[i].Parts[part] is { Indices.Length: > 0 } mesh)
                     parts.Add(new(isRigid ? mesh with { Skin = [] } : mesh, isInWind ? PutInWind(material) : material) { MeshName = i < names.Count ? names[i].Text : "" });
             }
@@ -137,8 +144,12 @@ internal sealed class ModelReader(ResourceLibrary library, bool isOnMap = false)
         return null;
     }
 
+    /// <summary>Materiał, który gra podstawia w miejsce brakującego: ciemnoczerwony.</summary>
     // H5-Render: docs/engine/08c-geometry-helpers.md, VA 00B720C0
-    public static ModelMaterial DefaultMaterial => new() { Color = new(0.8f) };
+    public static ModelMaterial MissingMaterial { get; } = new() { Color = new(0.8f, 0, 0) };
+
+    /// <summary>Szary materiał programu: dla samej siatki, bez modelu, i dla części, której gra nie rysuje.</summary>
+    public static ModelMaterial PlainMaterial { get; } = new() { Color = new(0.8f) };
 
     /// <summary>Czyta każdy materiał raz, bo na mapie używa go wiele modeli.</summary>
     public ModelMaterial ReadMaterial(ResourceField field, int index = 0)
@@ -157,8 +168,8 @@ internal sealed class ModelReader(ResourceLibrary library, bool isOnMap = false)
         var name = field.Link is { Path: var path } ? path[(path.LastIndexOf('/') + 1)..] : $"materiał {index + 1}";
         if (!IsSet(field))
         {
-            Report("Model nie podaje materiału, więc część jest szara", name);
-            return DefaultMaterial;
+            Report("Model nie podaje materiału", name);
+            return MissingMaterial;
         }
         ResourceObject? source;
         try
@@ -171,8 +182,8 @@ internal sealed class ModelReader(ResourceLibrary library, bool isOnMap = false)
         }
         if (source is null)
         {
-            Report("Brakuje materiału, więc część jest szara", name);
-            return DefaultMaterial;
+            Report("Brakuje materiału", name);
+            return MissingMaterial;
         }
 
         // Nieznany tekst gra czyta jak M_GENERIC. H5-Render: docs/pseudocode/materials.md, VA 00C76410
@@ -210,9 +221,12 @@ internal sealed class ModelReader(ResourceLibrary library, bool isOnMap = false)
         if (kind == MaterialKind.ReflectingWater && source.Number("DielMirror") <= 0)
             Report("DielMirror wynosi 0, więc w grze z włączonym odbiciem wody tej tafli nie widać. Tutaj jest bez odbicia", name);
 
+        var texture = ReadTexture(source, "Texture", name);
         return new()
         {
-            Texture = ReadTexture(source, "Texture", name),
+            Texture = texture,
+            // Uszkodzony plik zostaje bez obrazu zastępczego, bo nie wiadomo, co pokazałaby z niego gra.
+            IsTextureMissing = texture is null && source.Find("Texture") is { } picture && IsSet(picture) && (picture.Link is { IsMissing: true } || IsImageMissing(picture)),
             Bump = hasBump ? ReadTexture(source, "Bump", name) : null,
             Gloss = isGeneric ? ReadTexture(source, "Gloss", name) : null,
             Detail = isGeneric ? ReadTexture(source, "DetailTexture", name) : null,

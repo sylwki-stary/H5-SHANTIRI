@@ -105,7 +105,7 @@ internal sealed class ExchangeSource
                 var material = materials.FindIndex(known => known.Number == used && !parts.Exists(part => part.Mesh == mesh && part.Material == materials.IndexOf(known)));
                 if (material < 0)
                 {
-                    var look = used < 0 ? ModelReader.DefaultMaterial : reader.ReadMaterial(MaterialFields[used], used);
+                    var look = used < 0 ? ModelReader.PlainMaterial : reader.ReadMaterial(MaterialFields[used], used);
                     material = materials.Count;
                     materials.Add(new(materialNames.Add(FindMaterialName(used)), used, look, used < 0 ? null : FindTexture(MaterialFields[used])));
                 }
