@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using Shantiri.Assets.Content;
 using Shantiri.Assets.Exchange;
 using Shantiri.Assets.Files;
@@ -89,6 +90,41 @@ public sealed class ModelDesigner(IAnimator animator, Func<byte[], TextureImage>
 
     private static ResourceFile? FindSkeleton(ResourceLibrary library, ResourceFile model) =>
         SceneReader.TryRead(() => library.ReadObject(library.ReadObject(model).Find("Skeleton"))?.ContentFile);
+
+    public LibraryAsset ReadAsset(string path) => AssetReader.Read(ModelWorkshop.ReadScene(path), Path.GetFileNameWithoutExtension(path), decode);
+
+    /// <summary>Szkielety modeli z gry. Należą do jednego spisu, więc po wczytaniu gry od nowa powstają nowe.</summary>
+    private readonly ConditionalWeakTable<ResourceLibrary, Lazy<(ResourceFile Model, SkeletonContent Bones)[]>> _skeletons = [];
+
+    /// <summary>Tyle nazw jednostek wystarcza, żeby wiedzieć, o którą grupę chodzi.</summary>
+    private const int MostUnits = 12;
+
+    public LibraryUnits FindUnits(IResourceLibrary library, IReadOnlyList<LibraryBone> bones, CancellationToken cancellation = default)
+    {
+        if (AssetReader.ToSkeleton(bones) is not { } own)
+            return new([], "");
+        var game = (ResourceLibrary)library;
+        var known = _skeletons.GetValue(game, _ => new(() => ReadSkeletons(ModelExchange.FindOriginal(game)))).Value;
+        cancellation.ThrowIfCancellationRequested();
+        // Wiele modeli ma wspólny szkielet.
+        var shares = known.Select(unit => unit.Bones).Distinct().AsParallel().Select(skeleton => (skeleton, Share: FindShare(own, skeleton))).ToDictionary(unit => unit.skeleton, unit => unit.Share);
+        var found = known.Where(unit => shares[unit.Bones] >= SmallestShare).OrderByDescending(unit => shares[unit.Bones]).ThenBy(unit => unit.Model.Path, StringComparer.OrdinalIgnoreCase).ToArray();
+        var palette = found.Select(unit => KitPalette.Find(unit.Model.Path)).FirstOrDefault(KitPalette.Common);
+        return new([.. found.Select(unit => unit.Model.ShortName).Distinct(StringComparer.OrdinalIgnoreCase).Take(MostUnits)], palette == KitPalette.Common ? "" : palette.Name);
+    }
+
+    /// <summary>Jaka część kości jednostki ma w tym szkielecie odpowiednik o tej samej nazwie i podobnej długości.</summary>
+    private static float FindShare(SkeletonContent from, SkeletonContent unit) => unit.Bones.Count == 0 ? 0 : (float)new BoneMatch(from, unit).Shared / unit.Bones.Count;
+
+    /// <summary>Czy siatka na tym szkielecie może ruszać się z tą jednostką.</summary>
+    internal static bool IsFitting(SkeletonContent from, SkeletonContent unit) => FindShare(from, unit) >= SmallestShare;
+
+    private static (ResourceFile, SkeletonContent)[] ReadSkeletons(ResourceLibrary clean)
+    {
+        var known = new ConcurrentDictionary<string, Lazy<SkeletonContent?>>(StringComparer.OrdinalIgnoreCase);
+        return [.. clean.Files.Where(file => file.ObjectType == "Model" && !IsSimplified(file)).AsParallel().AsOrdered().Select(file => (File: file, Bones: FindSkeleton(clean, file) is { } bones
+            ? known.GetOrAdd(bones.Path, _ => new(() => SceneReader.TryRead(() => clean.Read(bones, GrannyReader.ReadSkeleton)))).Value : null)).Where(unit => unit.Bones is not null).Select(unit => (unit.File, unit.Bones!))];
+    }
 
     public IModelWorkshop Open(IResourceLibrary library, ModelKit kit, string folder) => new ModelWorkshop((ResourceLibrary)library, kit, folder, animator, decode);
 }

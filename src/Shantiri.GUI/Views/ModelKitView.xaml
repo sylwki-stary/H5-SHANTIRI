@@ -199,6 +199,49 @@
       </DockPanel>
     </Border>
 
+    <!-- Elementy z biblioteki -->
+    <Border Style="{DynamicResource Card}" Margin="24,20" MaxWidth="1040" HorizontalAlignment="Left" Visibility="{Binding IsLibrary, Converter={StaticResource ShowWhen}}">
+      <DockPanel Width="980" DataContext="{Binding Library}">
+        <StackPanel DockPanel.Dock="Top">
+          <TextBlock Text="{Binding Title}" Style="{DynamicResource SectionHeading}" />
+          <TextBlock Style="{DynamicResource Secondary}" Margin="0,0,0,12"
+                     Text="Wybierz elementy, a program dopasuje je do szkieletu tej jednostki. Cały model z takim samym szkieletem podzieli na głowę, tułów, ręce, nogi i broń. Zestaw dostaje własne kopie, więc plik w bibliotece się nie zmieni." />
+          <DockPanel Margin="0,0,0,8">
+            <TextBlock DockPanel.Dock="Right" Text="{Binding CountText}" Style="{DynamicResource Secondary}" VerticalAlignment="Center" Margin="12,0,0,0" />
+            <TextBox x:Name="LibrarySearch" Text="{Binding Text, UpdateSourceTrigger=PropertyChanged, Delay=200}" Width="260" Tag="Szukaj po nazwie i etykietach" Margin="0,0,8,0" AutomationProperties.Name="Szukaj w bibliotece" />
+            <ComboBox ItemsSource="{Binding Kinds}" SelectedItem="{Binding Kind}" Width="160" Margin="0,0,16,0" AutomationProperties.Name="Rodzaj elementu" />
+            <CheckBox x:Name="OnlyFitting" Content="Tylko pasujące" IsChecked="{Binding OnlyFitting}" VerticalAlignment="Center" Margin="0,0,16,0" ToolTip="Elementy ze szkieletem tej jednostki, przypisane do niej i uniwersalne" />
+            <CheckBox Content="Ulubione" IsChecked="{Binding OnlyFavorites}" VerticalAlignment="Center" HorizontalAlignment="Left" />
+          </DockPanel>
+        </StackPanel>
+        <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+          <TextBlock Text="{Binding Shelf.WorkText}" Style="{StaticResource OptionalText}" Margin="0,0,0,8" />
+          <TextBlock Text="{Binding Shelf.Result}" Style="{StaticResource OptionalText}" Margin="0,0,0,8" />
+          <TextBlock Text="{Binding Warning}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="0,0,0,8" />
+          <WrapPanel>
+            <Button x:Name="AddLibraryButton" Content="{Binding AddText}" Style="{DynamicResource PrimaryButton}" Click="AddFromLibrary" IsEnabled="{Binding CanAdd}" Margin="0,0,8,0" />
+            <Button x:Name="CloseLibraryButton" Content="Wróć" Click="CloseLibrary" Margin="0,0,8,0" />
+            <Button Content="Otwórz zakładkę Biblioteka" Click="OpenLibrary" ToolTip="Tam dodasz pliki i zmienisz ich etykiety" />
+          </WrapPanel>
+        </StackPanel>
+        <Grid>
+          <TextBlock Text="{Binding EmptyText}" Style="{StaticResource OptionalText}" Margin="0,4,0,0" />
+          <ListBox x:Name="LibraryItems" ItemsSource="{Binding Rows}" SelectionMode="Multiple" ItemTemplate="{StaticResource LibraryTile}" AutomationProperties.Name="Elementy biblioteki">
+            <ListBox.ItemsPanel>
+              <ItemsPanelTemplate>
+                <views:TilePanel TileWidth="148" TileHeight="168" />
+              </ItemsPanelTemplate>
+            </ListBox.ItemsPanel>
+            <ListBox.ItemContainerStyle>
+              <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                <Setter Property="Padding" Value="8" />
+              </Style>
+            </ListBox.ItemContainerStyle>
+          </ListBox>
+        </Grid>
+      </DockPanel>
+    </Border>
+
     <Grid Visibility="{Binding IsKit, Converter={StaticResource ShowWhen}}">
       <Grid.ColumnDefinitions>
         <ColumnDefinition x:Name="SlotColumn" Width="268" MinWidth="200" />
@@ -270,6 +313,8 @@
                     ToolTip="Wskaż jeden albo kilka plików .glb. Program rozpozna miejsce każdej części i zapisze ją w swoim folderze. Pliki możesz też przeciągnąć na okno." />
             <Button DockPanel.Dock="Right" x:Name="BorrowButton" Content="Weź z innego modelu…" Click="ShowBorrow" IsEnabled="{Binding CanAddFiles}" Margin="8,0,0,0"
                     ToolTip="Pokazuje modele z pasującym szkieletem, na przykład ulepszenia tej jednostki, i ich części." />
+            <Button DockPanel.Dock="Right" x:Name="LibraryButton" Content="Z biblioteki…" Click="ShowLibrary" IsEnabled="{Binding CanAddFiles}" Margin="8,0,0,0"
+                    ToolTip="Pokazuje elementy z biblioteki, które pasują do tej jednostki. Możesz wybrać kilka naraz." />
             <TextBlock Text="{Binding TilesTitle}" Style="{DynamicResource Strong}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
           </DockPanel>
           <ListBox x:Name="TileItems" ItemsSource="{Binding Tiles}" SelectedItem="{Binding SelectedTile}" ItemTemplate="{StaticResource Tile}" MaxHeight="262" ScrollViewer.CanContentScroll="False"

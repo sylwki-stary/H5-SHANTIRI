@@ -211,6 +211,9 @@ public sealed record SceneLight(string Name, Vector3 Light, Vector3 Ambient, Vec
     /// <summary>Światło, które działa bez plików gry. Wartości są takie, jak w 0_Default_AmbientLight.xdb z gry.</summary>
     public static SceneLight Default { get; } = new("Domyślne", new(0.372549f, 0.333333f, 0.313726f), new(0.109804f, 0.117647f, 0.14902f),
         new(0.156863f, 0.156863f, 0.207843f), new(0.145098f, 0.180392f, 0.270588f), Vector3.One, 35, 40);
+
+    /// <summary>Światło, które pokazuje kolory takie jak w pliku. Nie ma go w grze.</summary>
+    public static SceneLight Plain { get; } = Default with { Name = "Bez koloru", Light = new(0.33f), Ambient = new(0.26f), Shade = new(0.17f), IncidentShadow = new(0.26f) };
 }
 
 /// <summary>Odblaski na linii od słońca przez środek ekranu. Gasną, gdy coś zasłoni słońce.</summary>

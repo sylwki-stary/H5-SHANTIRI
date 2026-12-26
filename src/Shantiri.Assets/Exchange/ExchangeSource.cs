@@ -34,6 +34,14 @@ internal sealed class ExchangeSource
         Clips = Skeleton is null ? [] : ReadClips(clips);
     }
 
+    /// <summary>Ten sam model z inną siatką, na przykład z pliku. Szkielet i cała reszta zostają z gry.</summary>
+    public ExchangeSource(ExchangeSource source, IReadOnlyList<SourcePart> parts, IReadOnlyList<SourceMaterial> materials)
+    {
+        (Library, File, Model, Geometry, GeometryObject, GeometryFile, Content) = (source.Library, source.File, source.Model, source.Geometry, source.GeometryObject, source.GeometryFile, source.Content);
+        (SkeletonField, SkeletonFile, Skeleton, MaterialFields) = (source.SkeletonField, source.SkeletonFile, source.Skeleton, source.MaterialFields);
+        (Parts, Materials, Clips) = (parts, materials, []);
+    }
+
     /// <summary>Spis, z którego pochodzi model. Po eksporcie ma tylko pliki tego modelu.</summary>
     public ResourceLibrary Library { get; }
 

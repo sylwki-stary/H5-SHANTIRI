@@ -143,6 +143,7 @@ internal static class StartupSmoke
                 await CheckDesigner(window, errors);
                 await CheckMapObject(window, session, errors);
                 await CheckModelKit(window, session, Path.Combine(work, "Czesc.glb"), errors);
+                await CheckLibrary(window, session, Path.Combine(work, "Czesc.glb"), errors);
                 window.Shell.Show(ViewIds.Assets, TestTexture);
                 await Task.Delay(200);
                 var tiles = Find<ToggleButton>(window).First(button => button.Name == "TilesToggle");
@@ -590,6 +591,12 @@ internal static class StartupSmoke
             errors.WriteLine("Projektant modeli nie pokazał części innych jednostek.");
         await Task.Delay(200);
         Click("CloseBorrowButton");
+        await WaitFor(() => IsEnabled("LibraryButton"));
+        Click("LibraryButton");
+        if (!await WaitFor(() => Find<Button>(view).First(button => button.Name == "CloseLibraryButton").IsVisible))
+            errors.WriteLine("Projektant modeli nie pokazał biblioteki.");
+        await Task.Delay(200);
+        Click("CloseLibraryButton");
         await WaitFor(() => IsEnabled("SaveButton"));
         Click("SaveButton");
         await WaitForMods(1);
@@ -627,6 +634,39 @@ internal static class StartupSmoke
                 errors.WriteLine(count > 0 ? "Projektant modeli nie zapisał moda." : "Projektant modeli nie przywrócił oryginału.");
             await session.LibraryLoading;
         }
+    }
+
+    /// <summary>Plik trafia do biblioteki, dostaje miniaturę i podgląd, a stamtąd kopia idzie do zestawu.</summary>
+    private static async Task CheckLibrary(MainWindow window, CoreSession session, string path, StringWriter errors)
+    {
+        window.Shell.Navigate(ViewIds.Library);
+        await Task.Delay(100);
+        var view = Find<LibraryView>(window).First();
+        view.Add([path]);
+        if (!await WaitFor(() => Find<ListBox>(view).First(list => list.Name == "ItemList").SelectedItems.Count == 1 && session.PartLibrary.Items is [{ Facts: { } facts } item]
+            && File.Exists(session.PartLibrary.GetPicture(item.Id, item.Stamp))))
+        {
+            errors.WriteLine("Biblioteka nie dodała pliku albo nie zrobiła miniatury.");
+            return;
+        }
+        if (!await WaitFor(() => Find<ModelViewport>(view).First().HasImage))
+            errors.WriteLine("Biblioteka nie pokazała modelu.");
+        Find<CheckBox>(view).First(box => box.Name == "Favorite").IsChecked = true;
+        if (session.PartLibrary.Items is not [{ IsFavorite: true }])
+            errors.WriteLine("Biblioteka nie zapisała etykiety.");
+        var count = CountParts();
+        var use = Find<Button>(view).First(button => button.Name == "UseButton");
+        if (!await WaitFor(() => use.IsEnabled))
+        {
+            errors.WriteLine("Biblioteka nie widzi zestawów.");
+            return;
+        }
+        use.RaiseEvent(new(ButtonBase.ClickEvent));
+        if (!await WaitFor(() => CountParts() > count))
+            errors.WriteLine("Element z biblioteki nie trafił do zestawu.");
+        await WaitFor(() => Find<Button>(window).FirstOrDefault(button => button.Name == "LibraryButton") is { IsEnabled: true });
+
+        int CountParts() => session.Kits.Load(out _).Sum(kit => kit.Parts.Count);
     }
 
     private static async Task<bool> WaitFor(Func<bool> isDone)

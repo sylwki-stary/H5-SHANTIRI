@@ -28,6 +28,15 @@ public interface IModelDesigner
     /// </summary>
     IReadOnlyList<ModelRelative> FindRelatives(IResourceLibrary library, ModelKit kit, CancellationToken cancellation = default);
 
+    /// <summary>Czyta plik .glb do biblioteki. Gra nie jest do tego potrzebna.</summary>
+    LibraryAsset ReadAsset(string path);
+
+    /// <summary>
+    /// Jednostki z gry, których szkielet pasuje do szkieletu z pliku, od najbardziej podobnej. Za pierwszym razem czyta szkielety wszystkich modeli,
+    /// więc trwa dłużej. Spis musi znać powiązania.
+    /// </summary>
+    LibraryUnits FindUnits(IResourceLibrary library, IReadOnlyList<LibraryBone> bones, CancellationToken cancellation = default);
+
     /// <summary>Otwiera zestaw do pracy.</summary>
     /// <param name="folder">Folder z plikami części.</param>
     IModelWorkshop Open(IResourceLibrary library, ModelKit kit, string folder);
@@ -172,6 +181,16 @@ public interface IModelWorkshop
 
     /// <summary>Miejsce, do którego krawędzi pasuje część z tego pliku, albo null, gdy wygląda na dodatek.</summary>
     string? GuessSlot(ModelKit kit, string path);
+
+    /// <summary>Czy szkielet z pliku pasuje do tej jednostki, więc jego siatka może się z nią ruszać.</summary>
+    bool IsFitting(IReadOnlyList<LibraryBone> bones);
+
+    /// <summary>
+    /// Robi części z pliku z biblioteki. Cały model z pasującym szkieletem dzieli na miejsca zestawu, a pojedyncza część trafia na swoje. Rzecz bez
+    /// pasujących kości dostaje wielkość i miejsce według rodzaju, a broń i tarcza zastępują te, które jednostka trzyma. Niczego nie zapisuje.
+    /// </summary>
+    /// <param name="kind">Znacznik z <see cref="LibraryKind"/>.</param>
+    IReadOnlyList<LibraryPiece> TakeFile(ModelKit kit, string path, string name, string kind);
 
     /// <summary>Części, na które dzieli się model innej jednostki przy tym samym cięciu, już przeliczone na ten szkielet. Niczego nie zapisuje.</summary>
     /// <param name="model">Ścieżka modelu w grze.</param>

@@ -217,7 +217,11 @@ internal sealed class ModelWorkshop : IModelWorkshop
     public string? GuessSlot(ModelKit kit, string path)
     {
         CheckShape(kit);
-        var meshes = PartReader.ReadMeshes(_source, ReadScene(path), out _);
+        return GuessSlot(kit, PartReader.ReadMeshes(_source, ReadScene(path), out _));
+    }
+
+    private string? GuessSlot(ModelKit kit, IReadOnlyList<ImportedPart> meshes)
+    {
         if (kit.Slots.FirstOrDefault(slot => meshes.Any(mesh => MaterialImporter.IsNameOf(mesh.Node, ModelEdits.Clean(slot.Name)))) is { } named)
             return named.Id;
         if (FindWhole(kit, [.. meshes.SelectMany(mesh => mesh.Vertices).SelectMany(vertex => vertex.Skin).Select(influence => influence.Joint)]) is { } whole)
@@ -314,6 +318,70 @@ internal sealed class ModelWorkshop : IModelWorkshop
         return Check(kit, GltfReader.Read(PartReader.Write(part, _scene.Value, model.ShortName)), model.ShortName, null, isPulled: false);
     }
 
+    // Biblioteka
+
+    /// <summary>Część pliku, która rusza się z taką częścią kości całej jednostki, to cały model.</summary>
+    private const float WholeShare = 0.6f;
+
+    public bool IsFitting(IReadOnlyList<LibraryBone> bones) => _source.Skeleton is { } own && AssetReader.ToSkeleton(bones) is { } from && ModelDesigner.IsFitting(from, own);
+
+    public IReadOnlyList<LibraryPiece> TakeFile(ModelKit kit, string path, string name, string kind)
+    {
+        CheckShape(kit);
+        var scene = ReadScene(path);
+        if (IsFitting(AssetReader.FindBones(scene)))
+        {
+            var meshes = PartReader.ReadMeshes(_source, scene, out _);
+            if (IsWhole(meshes))
+                return SplitFile(kit, scene, meshes, name);
+            var place = GuessSlot(kit, meshes);
+            var own = new PartReader(_source, _decode);
+            var ready = own.Read(scene, name, FindEdge(kit, place), isPulled: true, out var open);
+            return [CreatePiece(kit, ready, name, place, open, own.Notes)];
+        }
+        var reader = new PartReader(_source, _decode);
+        var part = reader.Read(AssetReader.Pose(scene), name, null, isPulled: false, out _);
+        var fitter = new LooseFitter(_source, _mesh, _tools.Value.Placer, _tools.Value.Rig, _moves.Value.Standing, Height);
+        part = fitter.Fit(part, name, kind, kit, out var slot);
+        return [CreatePiece(kit, part, name, slot, 0, [.. reader.Notes.Where(note => note.IsProblem)])];
+    }
+
+    private LibraryPiece CreatePiece(ModelKit kit, ReadyPart part, string name, string? slot, int open, IReadOnlyList<ImportNote> notes)
+    {
+        // Części modelu łączą się według materiału, więc razem mogą mieć więcej wierzchołków, niż gra przyjmuje w jednej.
+        var pieces = part.Meshes.Index().SelectMany(mesh => AssetReader.Divide(mesh.Item).Select(piece => (Mesh: piece, Look: part.Looks[mesh.Index]))).ToArray();
+        part = part with { Meshes = [.. pieces.Select(piece => piece.Mesh)], Looks = [.. pieces.Select(piece => piece.Look)] };
+        return new(name, slot, slot is null ? _tools.Value.Rig.GuessGroup(part) : null, part.Meshes.Sum(mesh => mesh.Indices.Length / 3), FindEdge(kit, slot)?.Count ?? 0, open, notes, PartReader.Write(part, _scene.Value, name));
+    }
+
+    private CutEdge? FindEdge(ModelKit kit, string? slot) => FindEdge(kit, kit.Slots.FirstOrDefault(known => known.Id == slot));
+
+    /// <summary>Czy te siatki ruszają się z większością kości, z którymi rusza się oryginał.</summary>
+    private bool IsWhole(IReadOnlyList<ImportedPart> meshes)
+    {
+        var own = _source.Parts.SelectMany(part => part.Content.Skin).SelectMany(ModelExporter.ReadInfluences).Select(influence => influence.Joint).ToHashSet();
+        var used = meshes.SelectMany(mesh => mesh.Vertices).SelectMany(vertex => vertex.Skin).Select(influence => influence.Joint).ToHashSet();
+        return own.Count > 0 && own.Count(used.Contains) >= WholeShare * own.Count;
+    }
+
+    /// <summary>Dzieli model z pliku na miejsca zestawu, tak samo jak model innej jednostki.</summary>
+    private LibraryPiece[] SplitFile(ModelKit kit, GltfScene scene, IReadOnlyList<ImportedPart> meshes, string name)
+    {
+        var reader = new PartReader(_source, _decode);
+        var images = new SceneImages(scene, _decode);
+        int[] numbers = [.. meshes.Select(mesh => mesh.Material).Distinct()];
+        SourceMaterial[] materials = [.. numbers.Select((number, i) => new SourceMaterial(number < 0 ? $"bialy_{i + 1}" : scene.Materials[number].Name, i, AssetReader.CreateLook(scene, images, number), null))];
+        SourcePart[] parts = [.. meshes.Index().SelectMany(mesh => AssetReader.Divide(reader.FillSkin(mesh.Item, isAddition: true)).Select((piece, i) => new SourcePart(mesh.Index, i, 0, mesh.Item.Node,
+            Array.IndexOf(numbers, mesh.Item.Material), PartBuilder.Build(piece, [], [.. Enumerable.Repeat(-1, piece.Indices.Length)], isSkinned: true, out _).ToMeshPart(Vector3.Zero))))];
+        var model = new RelativeModel(new(_source, parts, materials), _source, isCopy: false);
+        return [.. model.Split(kit, _source, _mesh).AsParallel().AsOrdered().Select(piece =>
+        {
+            var part = $"{piece.Name}, {name}";
+            var ready = model.Build(triangle => piece.Triangles[triangle], name, FindEdge(kit, piece.Slot), out var open);
+            return CreatePiece(kit, ready, part, piece.Slot?.Id, open, images.Notes);
+        })];
+    }
+
     /// <summary>Tekstura z gry, z której korzysta część, trafia do jej pliku, bo ten model jej nie ma.</summary>
     private static ReadyPart Embed(ReadyPart part)
     {
@@ -352,7 +420,7 @@ internal sealed class ModelWorkshop : IModelWorkshop
         var relative = OpenRelative(origin.Model, origin.Copy);
         if (relative.Mesh.Shape != origin.Shape)
             throw new InvalidDataException($"Model {origin.Model} jest w grze inny niż wtedy, gdy wzięto z niego część „{part.Name}”. Weź ją jeszcze raz.");
-        var ready = relative.Build(origin.Has, part.Name, FindEdge(kit, kit.Slots.FirstOrDefault(slot => slot.Id == part.Slot)), out _);
+        var ready = relative.Build(origin.Has, part.Name, FindEdge(kit, part.Slot), out _);
         lock (_lock)
             _borrowed[key] = (kit.Cut, ready);
         return ready;
@@ -1194,7 +1262,7 @@ internal sealed class ModelWorkshop : IModelWorkshop
     }
 
     // Edytor może jeszcze trzymać otwarty plik.
-    private static GltfScene ReadScene(string path)
+    internal static GltfScene ReadScene(string path)
     {
         using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         var content = new byte[file.Length];

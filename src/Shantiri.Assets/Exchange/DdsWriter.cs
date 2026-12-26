@@ -41,9 +41,7 @@ internal static class DdsWriter
     public static byte[] Write(TextureImage image, DdsFormat format)
     {
         // DXT1 ma tylko pełną przezroczystość albo żadną.
-        var levels = new List<TextureImage> { image };
-        while (levels[^1] is { } last && (last.Width > 1 || last.Height > 1))
-            levels.Add(Halve(last));
+        var levels = CreateLevels(image);
         using var file = new MemoryStream();
         file.Write(CreateHeader(image, format, levels.Count));
         var data = new byte[levels.Count][];
@@ -51,6 +49,15 @@ internal static class DdsWriter
         foreach (var level in data)
             file.Write(level);
         return file.ToArray();
+    }
+
+    /// <summary>Obraz i coraz mniejsze kopie, aż do jednego piksela.</summary>
+    public static List<TextureImage> CreateLevels(TextureImage image)
+    {
+        var levels = new List<TextureImage> { image };
+        while (levels[^1] is { } last && (last.Width > 1 || last.Height > 1))
+            levels.Add(Halve(last));
+        return levels;
     }
 
     /// <summary>Ten sam plik z innym obrazem tej samej wielkości. Nagłówek, format i liczba poziomów zostają, więc opis tekstury nadal pasuje.</summary>

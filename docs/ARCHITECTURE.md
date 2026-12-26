@@ -214,6 +214,16 @@ Mniejsze tematy są folderami w module, na przykład `Render/Lighting`, a nie os
 - **Jeden zapis.** Mapa i ikona należą w modzie do tego samego modelu, co siatka. Dlatego „Przywróć oryginał” cofa wszystko naraz, a zapis bez którejś z tych rzeczy zdejmuje ją z moda.
 - **Zapis.** Wygląd zastępuje w modzie model jednostki pod jego ścieżką z gry. „Przywróć oryginał” usuwa go z moda.
 
+### Biblioteka
+
+- **Katalog.** `PartLibrary` trzyma w `Data/Library` pliki `.glb`, a obok każdego plik `.json` z etykietami, więc element można skopiować razem z nimi. Plik wrzucony do folderu ręcznie też staje się elementem. Takiego samego pliku program nie dodaje dwa razy.
+- **Etykiety.** `LibraryItem` ma rodzaj (`LibraryKind`), jednostki, do których pasuje, albo znak, że jest uniwersalny, frakcję i własne etykiety. Folderów w programie nie ma, bo jedna rzecz może pasować do kilku jednostek naraz.
+- **Rozpoznanie.** `AssetReader` czyta plik i proponuje rodzaj: najpierw z nazw, a potem z kości, które ruszają siatką. `ModelDesigner.FindUnits` porównuje szkielet z pliku ze szkieletami jednostek z gry, tą samą miarą co części innych jednostek (`BoneMatch`, od 60%). Rzecz bez kości jest uniwersalna. Propozycję można poprawić, a poprawki program już nie zmienia.
+- **Wspólna półka.** `LibraryShelf` czyta elementy i rysuje miniatury w tle, a korzystają z niej widok Biblioteka i panel „Z biblioteki” w projektancie modeli. Miniatury są zapisane w folderze `.miniatury`. Element w świetle biblioteki (`SceneLight.Plain`) wygląda inaczej niż w grze, bo tu ma go być po prostu dobrze widać.
+- **Dodanie do zestawu.** `IModelWorkshop.TakeFile` robi z elementu części tego zestawu. Cały model z pasującym szkieletem dzieli tym samym cięciem, co zestaw. Pojedynczą rzecz z kośćmi przelicza na kości jednostki. Rzecz bez kości ustawia `LooseFitter`: broń i tarczę według kształtu i dłoni w pozie stojącej, a resztę przy kości, na którą wskazuje rodzaj. To pomoc w programie, a nie zachowanie gry, i zawsze można ją poprawić w zakładce „Położenie”.
+- **Kopia.** Zestaw dostaje własny plik `.glb`, więc zmiana albo usunięcie elementu w bibliotece niczego w nim nie psuje. Pliki gry powstają dopiero przy zapisie moda.
+- **Gęste siatki.** Jedna siatka w grze mieści 65 535 wierzchołków, więc gęstszą program dzieli na kilka z tym samym materiałem.
+
 ### Projektant efektów
 
 Składany obiekt opisuje niezmienny `ObjectDesign`. Każda zmiana tworzy nowy opis, dlatego cofanie to powrót do poprzedniego. Efekty rozkłada na klocki `Assets`, a podgląd dostaje klocki zamiast efektu z gry. Zmiana klocka nie przerywa animacji.

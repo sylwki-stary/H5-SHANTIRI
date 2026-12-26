@@ -25,6 +25,7 @@ public sealed class CoreSession : INotifyPropertyChanged
         _reader = reader;
         (Renderer, Animator, Sounds, Exchange, ModelDesigner) = (renderer, animator, sounds, exchange, modelDesigner);
         Kits = new(store.KitsFolder);
+        PartLibrary = new(store.LibraryFolder);
         _settings = store.Load(out var error);
         if (error is not null)
             ReportSettings($"Nie odczytano ustawień, użyto domyślnych. {error}");
@@ -57,6 +58,9 @@ public sealed class CoreSession : INotifyPropertyChanged
 
     /// <summary>Zestawy części na dysku.</summary>
     public ModelKitStore Kits { get; }
+
+    /// <summary>Biblioteka części wspólna dla wszystkich zestawów. Zawartość czyta dopiero widok, który ją pokazuje.</summary>
+    public PartLibrary PartLibrary { get; }
 
     /// <summary>Nazwa moda, do którego trafiają zmiany. Zostaje do zamknięcia programu, żeby kolejne obiekty trafiały do tego samego.</summary>
     public string ModName { get; set; } = "SHANTIRI";

@@ -53,7 +53,10 @@ internal sealed partial class UnitMoves(ResourceLibrary game, ResourceLibrary cl
     private static bool IsUsable(ModelAnimation animation) => animation is { IsEffect: false, Effect: null, Field: { Link.File: not null } or { Object.Id: not null } };
 
     /// <summary>Liczy miejsca efektów. Punktem odniesienia jest pierwsza klatka postawy, w której jednostka czeka.</summary>
-    public EffectPlacer Placer => field ??= new(skeleton ?? throw new InvalidDataException("Model nie ma szkieletu, więc nie ma do czego przypiąć efektu."), FindStanding());
+    public EffectPlacer Placer => field ??= new(skeleton ?? throw new InvalidDataException("Model nie ma szkieletu, więc nie ma do czego przypiąć efektu."), Standing);
+
+    /// <summary>Ruch kości z pozy, w której zapisano siatkę, do pierwszej klatki postawy. Pusty, gdy nie ma postawy.</summary>
+    public Matrix4x4[] Standing => field ??= skeleton is null ? [] : FindStanding();
 
     private Matrix4x4[] FindStanding()
     {

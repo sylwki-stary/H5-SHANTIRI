@@ -23,6 +23,22 @@
       </ContentControl.Tag>
     </ContentControl>
   </DataTemplate>
+  <!-- Element biblioteki. -->
+  <DataTemplate x:Key="LibraryTile">
+    <StackPanel ToolTip="{Binding Hint}">
+      <Grid Height="112">
+        <Border Background="{DynamicResource FrameBackground}">
+          <Image Source="{Binding Image}" Stretch="Uniform" />
+        </Border>
+        <ContentControl x:Name="Star" Style="{DynamicResource Icon}" Tag="{DynamicResource IconStar}" Foreground="{DynamicResource Accent}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="6"
+                        Visibility="{Binding IsFavorite, Converter={StaticResource ShowWhen}}" />
+        <TextBlock Text="Nie da się pokazać" Style="{DynamicResource Caption}" Foreground="{DynamicResource WarningText}" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="4"
+                   Visibility="{Binding HasProblem, Converter={StaticResource ShowWhen}}" />
+      </Grid>
+      <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" TextAlignment="Center" Margin="0,6,0,0" />
+      <TextBlock Text="{Binding Info}" Style="{DynamicResource Caption}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" TextAlignment="Center" />
+    </StackPanel>
+  </DataTemplate>
   <!-- Ta sama ikona w kafelku. -->
   <DataTemplate x:Key="LargeIcon">
     <Viewbox Width="48" Height="48">

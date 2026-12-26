@@ -1486,4 +1486,155 @@ public sealed class KitTests : IDisposable
             }
         return [.. edges.Where(edge => edge.Value == 1).SelectMany(edge => new[] { edge.Key.Item1, edge.Key.Item2 })];
     }
+
+    // Biblioteka
+
+    [Fact]
+    public void Whole_model_from_a_file_is_divided_like_the_unit_and_keeps_its_textures()
+    {
+        _game.Exchange.Export(_library, _library.GetFile(Captain)!, File);
+
+        var asset = _designer.ReadAsset(File);
+        Assert.Equal((LibraryKind.Model, 6, ""), (asset.Facts.Kind, asset.Facts.Bones.Count, asset.Problem));
+        Assert.Equal(["Head", "L_Ankle", "L_Leg", "Root", "Spine", "Sword"], asset.Facts.Bones.Select(bone => bone.Name).Order());
+        Assert.True(_workshop.IsFitting(asset.Facts.Bones));
+        Assert.Equal(["Captain", "Guard"], _designer.FindUnits(_library, asset.Facts.Bones, TestContext.Current.CancellationToken).Names);
+
+        var pieces = _workshop.TakeFile(_kit, File, "Kapitan", asset.Facts.Kind);
+        Assert.Equal(["Głowa, Kapitan", "Tułów, Kapitan", "Nogi, Kapitan", "Broń, Kapitan"], pieces.Select(piece => piece.Name));
+        Assert.Equal(_kit.Slots.Select(slot => slot.Id), pieces.Select(piece => piece.Slot));
+        Assert.All(pieces, piece => Assert.Equal((0, false), (piece.OpenPoints, piece.Notes.Any(note => note.IsProblem))));
+        var look = AddPieces(pieces);
+        var after = Read(_workshop.Compose(_kit, look).Library, Model);
+        Assert.Equal(asset.Facts.Triangles, after.Parts.Sum(part => part.Mesh.Indices.Length) / 3);
+        // Kapitan jest dwa razy większy, a jego głowa kończy się na 12, czyli tutaj na 6.
+        Assert.Equal(6, GetBox(after.Parts.SelectMany(part => part.Mesh.Vertices).Select(vertex => vertex.Position)).Max.Z, 0.02f);
+        Assert.All(after.Parts, part => Assert.NotNull(part.Material.Texture));
+    }
+
+    [Fact]
+    public void Part_with_the_bones_of_the_unit_goes_to_its_place()
+    {
+        Save(CreateBox("Miecz", 0, new(3, 0, 2), new(0.5f, 0.5f, 3), _ => [new(4, 1)]));
+
+        Assert.Equal(LibraryKind.Weapon, _designer.ReadAsset(File).Facts.Kind);
+        var piece = Assert.Single(_workshop.TakeFile(_kit, File, "Miecz", LibraryKind.Weapon));
+        Assert.Equal((FindSlot("Broń"), 12), (piece.Slot, piece.Triangles));
+        AddPieces([piece]);
+        Assert.Equal((new(2.75f, -0.25f, 0.5f), new(3.25f, 0.25f, 3.5f)), Round(GetBox(Assert.Single(_workshop.ShowPart(_kit, piece.Slot, _kit.Parts[^1].Id).Model.Parts).Mesh.Vertices.Select(vertex => vertex.Position))));
+    }
+
+    [Theory]
+    [InlineData(1, 0, 0)]
+    [InlineData(0, 0, 1)]
+    [InlineData(100, 0, 0)]
+    public void Weapon_without_bones_takes_the_place_the_size_and_the_direction_of_the_old_one(float x, float y, float z)
+    {
+        var kit = _store.Add(_designer.CreateKit(_library, _library.GetFile(Captain)!, "Kapitan"));
+        var workshop = _designer.Open(_library, kit, _store.GetFolder(kit));
+        // Broń kapitana ma 4 na wysokość, a ta leży, bywa sto razy większa i stoi daleko od środka.
+        var (way, scale) = (Vector3.Normalize(new(x, y, z)), new Vector3(x, y, z).Length());
+        WriteLoose(CreateBox("Spear", 0, way * scale * 30, (new Vector3(0.3f) + way * 4.7f) * scale, _ => []));
+
+        var asset = _designer.ReadAsset(File);
+        Assert.Equal((LibraryKind.Weapon, 0), (asset.Facts.Kind, asset.Facts.Bones.Count));
+        var piece = Assert.Single(workshop.TakeFile(kit, File, "Spear", LibraryKind.Weapon));
+        Assert.Equal(kit.Slots.Single(slot => slot.Name == "Broń").Id, piece.Slot);
+        kit = _store.AddPart(kit, piece.Name, piece.Slot, piece.Triangles, piece.Content, out var part);
+        var mesh = Assert.Single(workshop.ShowPart(kit, piece.Slot, part.Id).Model.Parts).Mesh;
+        var (min, max) = GetBox(mesh.Vertices.Select(vertex => vertex.Position));
+        var size = max - min;
+        Assert.Equal(scale > 1 ? 4 : 5, size.Z, 0.05f);
+        Assert.True(size.X < 0.5f && size.Y < 0.5f, $"Broń ma {size}.");
+        Assert.Equal(new(6, 0), Vector2.Round(new Vector2(min.X + max.X, min.Y + max.Y) * 5) / 10);
+        Assert.InRange((min.Z + max.Z) / 2, 3, 7);
+        Assert.All(mesh.Skin, skin => Assert.Equal("Sword", workshop.Bones[Assert.Single(ModelExporter.ReadInfluences(skin)).Joint]));
+    }
+
+    [Fact]
+    public void Hat_without_bones_sits_on_the_head_and_keeps_a_sensible_size()
+    {
+        WriteLoose(CreateBox("Hat", 0, new(40, 0, 0), new(1.2f, 1.2f, 0.4f), _ => []));
+
+        var piece = Assert.Single(_workshop.TakeFile(_kit, File, "Kapelusz", LibraryKind.Headwear));
+        Assert.Null(piece.Slot);
+        AddPieces([piece]);
+        var mesh = Assert.Single(_workshop.ShowPart(_kit, null, _kit.Parts[^1].Id).Model.Parts).Mesh;
+        var (min, max) = Round(GetBox(mesh.Vertices.Select(vertex => vertex.Position)));
+        Assert.Equal(new(-0.6f, 0.6f, 0.4f), Vector3.Round(new Vector3(min.X, max.X, max.Z - min.Z) * 10) / 10);
+        Assert.InRange(max.Z, HeadStart + 1, 5.5f);
+        Assert.All(mesh.Skin, skin => Assert.Equal("Head", _workshop.Bones[Assert.Single(ModelExporter.ReadInfluences(skin)).Joint]));
+    }
+
+    [Fact]
+    public void Unit_with_other_bones_fits_nobody_and_becomes_a_stiff_addition()
+    {
+        _game.Exchange.Export(_library, _library.GetFile(ExchangeFixture.Model)!, File);
+        var facts = _designer.ReadAsset(File).Facts;
+
+        Assert.False(_workshop.IsFitting(facts.Bones));
+        Assert.DoesNotContain("Guard", _designer.FindUnits(_library, facts.Bones, TestContext.Current.CancellationToken).Names);
+        var piece = Assert.Single(_workshop.TakeFile(_kit, File, "Bohater", LibraryKind.Model));
+        Assert.Equal((null, facts.Triangles), (piece.Slot, piece.Triangles));
+    }
+
+    [Fact]
+    public void Dense_mesh_becomes_several_parts_the_game_accepts()
+    {
+        var dense = CreateColumn(0, [.. Enumerable.Range(0, 400).Select(ring => (3.5f + ring * 0.005f, 1.2f))], _ => [], sides: 200);
+        WriteLoose(dense with { Node = "Helmet", Mesh = "Helmet" });
+        Assert.True(dense.Vertices.Length > ushort.MaxValue);
+
+        var asset = _designer.ReadAsset(File);
+        Assert.Equal(dense.Indices.Length / 3, asset.Facts.Triangles);
+        Assert.All(asset.Model.Parts, part => Assert.InRange(part.Mesh.Vertices.Length, 1, ushort.MaxValue));
+        var piece = Assert.Single(_workshop.TakeFile(_kit, File, "Hełm", LibraryKind.Headwear));
+        Assert.DoesNotContain(piece.Notes, note => note.IsProblem);
+        var look = AddPieces([piece]);
+        Assert.Equal(_kit.Cut.Length + dense.Indices.Length / 3, Read(_workshop.Compose(_kit, look).Library, Model).Parts.Sum(part => part.Mesh.Indices.Length) / 3);
+    }
+
+    [Fact]
+    public void File_shows_the_pose_of_its_nodes_and_ignores_the_pattern()
+    {
+        // Kość odsunięta po połączeniu z siatką przesuwa ją tak samo jak w każdej przeglądarce plików glTF.
+        Save(CreateBox("Miecz", 0, new(3, 0, 2), Vector3.One, _ => [new(4, 1)]), scene => scene with
+        {
+            Nodes = [.. scene.Nodes.Select(node => node.Name == "Sword" ? node with { Local = node.Local with { Position = node.Local.Position + new Vector3(10, 0, 0) } } : node)],
+        });
+
+        var asset = _designer.ReadAsset(File);
+        Assert.Equal(12, asset.Facts.Triangles);
+        Assert.Equal((new(12.5f, -0.5f, 1.5f), new(13.5f, 0.5f, 2.5f)), Round((asset.Model.Min, asset.Model.Max)));
+        Assert.Equal(3, asset.Facts.Bones.Single(bone => bone.Name == "Sword").X, 0.01f);
+    }
+
+    [Theory]
+    [InlineData(LibraryKind.Weapon)]
+    [InlineData(LibraryKind.Headwear)]
+    [InlineData(LibraryKind.Model)]
+    public void Model_without_a_skeleton_takes_things_from_the_library_too(string kind)
+    {
+        var kit = _store.Add(_designer.CreateKit(_library, _library.GetFile(Bench)!, "Ławka"));
+        WriteLoose(CreateBox("Rzecz", 0, Vector3.Zero, new(1, 1, 3), _ => []));
+
+        var piece = Assert.Single(_designer.Open(_library, kit, _store.GetFolder(kit)).TakeFile(kit, File, "Rzecz", kind));
+        Assert.Equal((null, 12), (piece.Slot, piece.Triangles));
+        Assert.DoesNotContain(piece.Notes, note => note.IsProblem);
+    }
+
+    /// <summary>Dodaje części do zestawu i zakłada je wszystkie.</summary>
+    private KitLook AddPieces(IReadOnlyList<LibraryPiece> pieces)
+    {
+        foreach (var piece in pieces)
+        {
+            _kit = _store.AddPart(_kit, piece.Name, piece.Slot, piece.Triangles, piece.Content, out var part, piece.Group);
+            _kit = _kit with { Look = part.IsAddition ? _kit.Look.Toggle(part.Id) : _kit.Look.Choose(part.Slot!, part.Id) };
+        }
+        return _kit.Look;
+    }
+
+    /// <summary>Plik z samą siatką, bez kości i bez obrazka, jak z serwisu z modelami.</summary>
+    private void WriteLoose(ImportedPart part) => System.IO.File.WriteAllBytes(File, GltfWriter.Write(new([new(part.Node, -1, GltfTransform.Identity, 0)],
+        [new(part.Mesh, [PartReader.ToPrimitive(part, 0)])], [new("Metal", new(0.5f, 0.5f, 0.5f, 1), -1)], [], [], [], [])));
 }
