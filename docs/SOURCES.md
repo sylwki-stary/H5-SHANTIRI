@@ -7,9 +7,9 @@
 
 ## Przypięta wersja badań
 
-`b78c84d0438a76f3626951517af01b17b8ec1ad7` (25 grudnia 2026)
+`ea0d50e84131cc9c2f76bedffd1ef4bf02d09ec9` (26 grudnia 2026)
 
-[Otwórz badania w tej wersji](https://github.com/sylwki-stary/H5-Render/tree/b78c84d0438a76f3626951517af01b17b8ec1ad7)
+[Otwórz badania w tej wersji](https://github.com/sylwki-stary/H5-Render/tree/ea0d50e84131cc9c2f76bedffd1ef4bf02d09ec9)
 
 Zmieniaj ją w osobnym PR. Sprawdź w nim, czy różnice w badaniach dotyczą kodu, który już istnieje.
 
