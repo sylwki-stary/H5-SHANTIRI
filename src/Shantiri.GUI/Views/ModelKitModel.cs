@@ -69,6 +69,10 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
         (FinishRows, _proportions) = (CreateFinishRows(), CreateProportions());
         (EffectRows, SpotRows, MoveEffectRows, TurnEffectRows) = CreateEffectRows();
         SpeedRow = CreateSpeedRow();
+        VolumeRow = CreateVolumeRow();
+        MapRow = CreateMapRow();
+        BrushRows = CreateBrushRows();
+        DecalRows = CreateDecalRows();
         PullRow = new("Dociśnij kształt", null, "%", 0, 100, 1, (0, 100), () => Placed.Pull * 100, value => Place(place => place with { Pull = (float)value / 100 }));
         Player.PropertyChanged += (_, e) =>
         {
@@ -195,7 +199,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
 
     /// <summary>Kamera zostaje, dopóki to ten sam zestaw.</summary>
     public string? Subject => _kit?.Folder;
-    public ModelContent? Model => _view?.Model;
+    public ModelContent? Model => ShownMap ?? _view?.Model;
     /// <summary>Rozsunięte części stoją, bo kości ruszałyby nimi tak, jakby leżały na swoim miejscu, i rozciągały je.</summary>
     // Ramka pokazuje pozę z ikony, dopóki ktoś nie włączy animacji, żeby wybrać inną chwilę.
     public ModelPose? Pose => Spread > 0 ? null : IsIconing && !Player.IsPlaying ? _iconPose : Player.Pose;
@@ -226,11 +230,13 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
 
     public bool IsPainting => IsReady && IsCut && Slot is { IsWhole: false } && !_kit!.IsCutLocked;
     /// <summary>Przeciąganie lewym przyciskiem maluje, zamiast obracać widok.</summary>
-    public bool IsBrushing => IsPainting || IsMarking && Reach == PieceReach.Brush && !IsIconing;
+    public bool IsBrushing => !IsMapShown && (IsPainting || (IsMarking && Reach == PieceReach.Brush || IsDrawing) && !IsIconing);
     public string MouseHint => this switch
     {
         { IsIconing: true } => "Na ikonę trafi to, co jest w ramce. Lewy przycisk obraca, prawy przesuwa, kółko zbliża.",
+        { IsMapShown: true } => "To jest model dla mapy przygody. Żeby dalej zmieniać części, wyłącz jego podgląd.",
         { IsMarking: true } => MarkHint,
+        { PaintHint: { Length: > 0 } hint } => hint,
         { IsPickingEffect: true } => "Kliknij na tej części miejsce, w którym ma być efekt. Przeciąganie nadal obraca widok.",
         { IsPickingEffectBone: true } => "Kliknij kość albo miejsce na modelu, do którego przypiąć efekt. Przeciąganie nadal obraca widok.",
         { IsPickingBone: true } => "Kliknij kość albo miejsce na ciele, z którym ma się ruszać część. Przeciąganie nadal obraca widok.",
@@ -397,7 +403,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
         }
     } = true;
 
-    public bool HasFreeHandles => Tool != PlaceTool.Size;
+    public bool HasFreeHandles => Tool is PlaceTool.Move or PlaceTool.Turn;
     public bool IsMoving { get => Tool == PlaceTool.Move; set => Choose(value, PlaceTool.Move); }
     public bool IsTurning { get => Tool == PlaceTool.Turn; set => Choose(value, PlaceTool.Turn); }
     public bool IsSizing { get => Tool == PlaceTool.Size; set => Choose(value, PlaceTool.Size); }
@@ -414,19 +420,20 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
     public PlaceRow PullRow { get; }
 
     /// <summary>Osobna siatka, na przykład broń, nie leży na ciele.</summary>
-    public bool CanPull => CanPlace && !IsWholePart;
+    public bool CanPull => CanPlace && !IsBending && !IsWholePart;
     private bool IsWholePart => ShownPart is { Slot: not null } && Slot is { IsWhole: true };
 
     /// <summary>Część na linii cięcia trzyma się reszty ciała, więc nie ma jej dokąd dosuwać.</summary>
     public bool CanSnug => CanPlace && ShownPart!.IsAddition;
     public bool CanResetPlace => CanPlace && !ShownPart!.Place.IsOriginal;
+    public bool ShowsPlaceTools => !IsBending;
     public string EdgeHint => CanPlace && !ShownPart!.IsAddition && !IsWholePart ? "Brzeg przy linii cięcia zostaje na miejscu, żeby nie zrobiła się szpara." : "";
 
     public PlaceTarget? PlaceTarget
     {
         get
         {
-            if (!IsPlacing && !IsTuning || IsIconing || Spread > 0 || _view is not { } view)
+            if ((!IsPlacing || IsBending) && !IsTuning || IsIconing || IsMapShown || Spread > 0 || _view is not { } view)
                 return null;
             int[] parts = [.. view.Pieces.Index().Where(piece => piece.Item.Part == ShownPart!.Id).Select(piece => piece.Index)];
             if (IsTuning)
@@ -462,6 +469,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
                 CreateSize("Głębokość", "AxisY", () => Placed.SizeY, (place, value) => place with { SizeY = value }),
                 CreateSize("Wysokość", "AxisZ", () => Placed.SizeZ, (place, value) => place with { SizeZ = value }),
             ],
+            [PlaceTool.Shape] = CreateShapeRows(),
         };
 
         PlaceRow CreateMove(string name, string color, Func<float> read, Func<KitPlace, float, KitPlace> write) => new(name, color, "%", -25, 25, 0.2, (-200, 200),
@@ -536,6 +544,9 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
             row.Refresh();
         PullRow.Refresh();
         PropertyChanged?.Invoke(this, new(nameof(CanResetPlace)));
+        PropertyChanged?.Invoke(this, new(nameof(CanResetShape)));
+        foreach (var row in DecalRows)
+            row.Refresh();
         ShowDye();
         ShowFinish();
         ShowEffect();
@@ -546,6 +557,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
     {
         _placing.Stop();
         (_dragStart, _effectStart) = (null, null);
+        PutMapLimit();
         if (_placeStart is not { } start || _kit is null)
             return;
         _placeStart = null;
@@ -1104,6 +1116,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
             _views.Clear();
             ClearImport();
             VariantName = "";
+            PaintMode = PaintMode.Dyes; // Pierwsze kliknięcie nowego modelu nie może po nim malować.
         }
         (_kit, _workshop, _mods, Problem, IsStart) = (kit, null, [], "", kit is null || wasStart);
         _pictures.Clear();
@@ -1236,8 +1249,8 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
                         Fail(e.Message);
                     continue;
                 }
-                if (workshop != _workshop)
-                    continue;
+                if (workshop != _workshop || _drawing is not null)
+                    continue; // Pociągnięcie pędzla pokazuje model samo, a po nim i tak złoży się nowy.
                 (_hadMoves, _effectSpot) = (hasMoves, (tuned?.Id, spot));
                 Put(view, Player.Selected?.Animation == animation ? content : null);
             }
@@ -1265,15 +1278,17 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
         if (isFirst)
             Player.Show(_library, view.Model, _animations, Player.Selected is { Animation: not null } played ? played : FindIdle(), isSame: true);
         else
-            Player.Swap(view.Model, content);
+            Player.Swap(Model!, content);
+        ShowMap();
         ShowComparison();
     }
 
     private AnimationChoice? FindIdle() => _animations.FirstOrDefault(animation => animation.Name.StartsWith("idle", StringComparison.OrdinalIgnoreCase)) is { } idle ? new(idle) : null;
 
     /// <summary>Kliknięto model albo przeszedł po nim pędzel.</summary>
-    public void Pick(ModelContent model, int part, int triangle)
+    public void Pick(ModelContent model, ModelHit hit)
     {
+        var (part, triangle) = (hit.Part, hit.Triangle);
         if (_views.LastOrDefault(view => view.Model == model) is not { } view || _kit is null || _workshop is null)
             return;
         var piece = view.Pieces[part];
@@ -1308,11 +1323,11 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
         {
             if (IsMarking)
                 Mark(view, part, triangle);
-            else
+            else if (!PaintAt(view, hit))
                 PointFragment(view, part, triangle);
             return;
         }
-        if (_isAdding || _strokeAdds is not null)
+        if (_isAdding || _strokeAdds is not null || _drawing is not null)
             return; // Pociągnięcie pędzla nie przechodzi na sąsiednią część.
         EndPlacing();
         if (piece.Slot is null && _kit.FindPart(piece.Part) is { } addition)
@@ -1320,11 +1335,12 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
         else
             (_slot, _tile) = (piece.Slot, null);
         ShowRows();
-        if (!IsMarking)
+        if (!IsMarking && PaintMode == PaintMode.Dyes)
             PointFragment(view, part, triangle);
         Refresh();
         if (IsMarking)
             Mark(view, part, triangle);
+        _isChoosingPart = IsDrawing; // To kliknięcie tylko wybiera część, więc nic na niej nie maluje.
     }
 
     private void Paint(int triangle)
@@ -1343,6 +1359,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
     {
         EndPlacing();
         EndMarking();
+        EndDrawing();
         if (_strokeStart is not { } start || _kit is null)
             return;
         _strokeStart = null;
@@ -1429,7 +1446,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
     {
         string[] names = [.. look.Choices.Values.Concat(look.Additions).Select(id => kit.FindPart(id)?.Name).OfType<string>()];
         var empty = look.Choices.Count(choice => choice.Value == KitLook.None);
-        names = [.. names, .. empty == 0 ? [] : (string[])[ResourceText.Count(empty, "miejsce puste", "miejsca puste", "miejsc pustych")], .. look.Proportions.IsOriginal ? [] : (string[])["inne proporcje"], .. look.Icon is null ? [] : (string[])["nowa ikona"], .. look.Moves.Count == 0 ? [] : (string[])["zmieniony ruch"]];
+        names = [.. names, .. empty == 0 ? [] : (string[])[ResourceText.Count(empty, "miejsce puste", "miejsca puste", "miejsc pustych")], .. look.Proportions.IsOriginal ? [] : (string[])["inne proporcje"], .. look.Icon is null ? [] : (string[])["nowa ikona"], .. look.Moves.Any(IsRetimed) ? (string[])["zmieniony ruch"] : [], .. look.Moves.Any(move => move.Sound is not null) ? (string[])["inne dźwięki"] : []];
         return names.Length == 0 ? $"wygląd {DescribeBase(kit)}" : string.Join(", ", names);
     }
 
@@ -1922,7 +1939,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
                     else
                     {
                         kit = _session.Kits.AddPart(kit, tile.Part.Name, check.Slot, check.Triangles, check.Content, out part, check.Slot is null ? tile.Part.Group ?? check.Group : null);
-                        part = part with { Dyes = tile.Part.Dyes, Finish = tile.Part.Finish, Effects = [.. tile.Part.Effects.Where(effect => effect.Triangle is null && (effect.Bone is null || Bones.Any(bone => bone.Id == effect.Bone)))], HidesBody = tile.Part.HidesBody && part.IsAddition };
+                        part = part with { Dyes = tile.Part.HasLayers ? [] : tile.Part.Dyes, Finish = tile.Part.Finish, Effects = [.. tile.Part.Effects.Where(effect => effect.Triangle is null && (effect.Bone is null || Bones.Any(bone => bone.Id == effect.Bone)))], HidesBody = tile.Part.HidesBody && part.IsAddition };
                         kit = kit.WithPart(part);
                     }
                     if ((check?.OpenPoints ?? tile.OpenPoints) is > 0 and var open)
@@ -1968,12 +1985,16 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
         FindMaterial();
         FindEffects();
         FindSharers();
+        FindPartShape();
+        FindDecals();
+        FindSounds();
         PropertyChanged?.Invoke(this, new(null));
+        ShowMap();
         ShowComparison();
         foreach (var row in ToolRows)
             row.Refresh();
         PullRow.Refresh();
-        foreach (var row in FinishRows.Concat(ProportionRows).Concat(EffectRows).Concat(SpotRows).Concat(ToolTuneRows).Append(SpeedRow))
+        foreach (var row in FinishRows.Concat(ProportionRows).Concat(EffectRows).Concat(SpotRows).Concat(ToolTuneRows).Concat(BrushRows).Concat(DecalRows).Concat([SpeedRow, VolumeRow, MapRow]))
             row.Refresh();
     }
 }

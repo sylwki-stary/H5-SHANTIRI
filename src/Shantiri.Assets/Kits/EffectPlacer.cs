@@ -41,7 +41,7 @@ internal sealed class EffectPlacer
             return [];
         if (effect.Triangle is { } triangle)
             return points.FirstOrDefault(point => point.Number == triangle) is { Weight: > 0 } chosen ? [Place(chosen.Bone, chosen.Center, effect)] : [];
-        var line = FindLine(points);
+        var line = FindLine(points, _skeleton);
         var count = Math.Clamp(effect.Spots, 1, KitEffect.MostSpots);
         var (from, length) = (Math.Clamp(Math.Min(effect.From, effect.To), 0, 1), Math.Abs(Math.Clamp(effect.To, 0, 1) - Math.Clamp(effect.From, 0, 1)));
         return [.. Enumerable.Range(0, count).Select(spot =>
@@ -75,7 +75,7 @@ internal sealed class EffectPlacer
         var points = Read(part);
         if (points.Count == 0)
             return effect;
-        var line = FindLine(points);
+        var line = FindLine(points, _skeleton);
         var isLong = line.Length > LongPart * line.Width;
         // Ogień na całym drzewcu paliłby jednostce ręce i twarz.
         var from = !isLong ? 0 : line.IsPole ? 1 - Head : Handle;
@@ -105,6 +105,16 @@ internal sealed class EffectPlacer
         return float.IsFinite(z.X + z.Y + z.Z) ? Quaternion.CreateFromRotationMatrix(new(x.X, x.Y, x.Z, 0, y.X, y.Y, y.Z, 0, z.X, z.Y, z.Z, 0, 0, 0, 0, 1)) : Quaternion.Identity;
     }
 
+    /// <summary>Najdłuższy kierunek części, zwrócony od końca, za który trzyma się ją przy kości.</summary>
+    /// <param name="isLong">Część jest wyraźnie dłuższa niż szersza, na przykład miecz.</param>
+    public static Vector3 FindDirection(ReadyPart part, SkeletonContent? skeleton, out bool isLong)
+    {
+        var points = Read(part);
+        var line = points.Count == 0 ? default : FindLine(points, skeleton);
+        isLong = line.Length > LongPart * line.Width;
+        return points.Count == 0 ? Vector3.UnitZ : line.Axis;
+    }
+
     private readonly record struct Point(int Number, Vector3 Center, float Weight, int Bone);
 
     /// <summary>Środki trójkątów z ich powierzchnią. Bez powierzchni gęste detale przeciągałyby efekt na swoją stronę.</summary>
@@ -123,7 +133,7 @@ internal sealed class EffectPlacer
     }
 
     /// <summary>Oś części od końca przy kości do drugiego, a przy drzewcu trzymanym w środku od gołego końca do roboczego.</summary>
-    private (Vector3 Center, Vector3 Axis, float Start, float Length, float Width, bool IsPole) FindLine(List<Point> points)
+    private static (Vector3 Center, Vector3 Axis, float Start, float Length, float Width, bool IsPole) FindLine(List<Point> points, SkeletonContent? skeleton)
     {
         var total = points.Sum(point => point.Weight);
         var center = points.Aggregate(Vector3.Zero, (sum, point) => sum + point.Center * point.Weight) / total;
@@ -135,7 +145,7 @@ internal sealed class EffectPlacer
             var at = Vector3.Dot(point.Center, axis);
             (start, end) = (Math.Min(start, at), Math.Max(end, at));
         }
-        var hold = Vector3.Dot(ExchangeAxes.Invert(_skeleton.Bones[main].InverseBind).Translation, axis);
+        var hold = skeleton is null ? start : Vector3.Dot(ExchangeAxes.Invert(skeleton.Bones[main].InverseBind).Translation, axis);
         var isPole = Math.Min(hold - start, end - hold) > Pole * (end - start);
         // Założenie: koniec roboczy jest szerszy od gołego. Gra nie zapisuje, który to koniec.
         if (isPole ? FindEnd(start) > FindEnd(end) : Math.Abs(hold - start) > Math.Abs(hold - end))

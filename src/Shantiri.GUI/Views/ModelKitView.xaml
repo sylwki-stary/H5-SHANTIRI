@@ -427,7 +427,32 @@
               <CheckBox x:Name="HideBox" Content="Ukryj ciało pod spodem" IsChecked="{Binding HidesBody}" Margin="0,12,0,0" Visibility="{Binding HasAddition, Converter={StaticResource ShowWhen}}"
                         ToolTip="Usuwa z modelu te trójkąty ciała, które część całkiem zasłania. Ciało nie przebije jej wtedy w ruchu." />
             </StackPanel>
-            <StackPanel Visibility="{Binding HasColors, Converter={StaticResource ShowWhen}}">
+            <WrapPanel Visibility="{Binding ShowsPaint, Converter={StaticResource ShowWhen}}" Margin="0,0,0,6">
+              <RadioButton Content="Zmień kolory" IsChecked="{Binding IsDyeMode}" GroupName="PaintMode" Margin="0,0,16,4" ToolTip="Wymienia kolory, które część już ma" />
+              <RadioButton x:Name="PaintBrushMode" Content="Maluj pędzlem" IsChecked="{Binding IsBrushMode}" GroupName="PaintMode" Margin="0,0,16,4" ToolTip="Rysujesz kolorem prosto po modelu" />
+              <RadioButton x:Name="PictureMode" Content="Naklej obrazek" IsChecked="{Binding IsPictureMode}" GroupName="PaintMode" Margin="0,0,0,4" ToolTip="Na przykład herb na tarczę" />
+            </WrapPanel>
+            <TextBlock Text="{Binding PaintOffHint}" Style="{StaticResource OptionalText}" />
+            <StackPanel Visibility="{Binding IsDrawing, Converter={StaticResource ShowWhen}}" Margin="0,0,0,4">
+              <ItemsControl x:Name="BrushSliders" ItemsSource="{Binding BrushRows}" ItemTemplate="{StaticResource PlaceRow}" Focusable="False" />
+              <CheckBox x:Name="EraseBox" Content="Gumka" IsChecked="{Binding IsErasing}" Margin="0,2,0,8" ToolTip="Ściera to, co namalowano. Oryginalna tekstura zostaje." />
+            </StackPanel>
+            <StackPanel Visibility="{Binding ShowsPictures, Converter={StaticResource ShowWhen}}">
+              <Button x:Name="PictureButton" Content="Wybierz obrazek…" Click="ChoosePicture" IsEnabled="{Binding CanAddPicture}" HorizontalAlignment="Left" Margin="0,0,0,8" />
+              <TextBlock x:Name="PictureBlock" Text="{Binding PictureText}" Style="{StaticResource OptionalText}" Margin="0,0,0,8" AutomationProperties.LiveSetting="Polite" />
+              <ListBox x:Name="DecalItems" ItemsSource="{Binding Decals}" SelectedItem="{Binding SelectedDecal}" MaxHeight="130" ScrollViewer.HorizontalScrollBarVisibility="Disabled" Margin="0,0,0,8"
+                       Visibility="{Binding HasDecals, Converter={StaticResource ShowWhen}}" AutomationProperties.Name="Obrazki na tej części" />
+              <StackPanel Visibility="{Binding HasDecal, Converter={StaticResource ShowWhen}}">
+                <ItemsControl x:Name="DecalSliders" ItemsSource="{Binding DecalRows}" ItemTemplate="{StaticResource PlaceRow}" Focusable="False" />
+                <TextBlock Text="Wielkość to część wysokości modelu. Żeby przenieść obrazek, kliknij nowe miejsce na części." Style="{DynamicResource Caption}" TextWrapping="Wrap" />
+                <CheckBox x:Name="FlipBox" Content="Odbij w lustrze" IsChecked="{Binding IsDecalFlipped}" Margin="0,6,0,8" />
+                <WrapPanel>
+                  <Button Content="Połóż na wierzchu" Click="RaiseDecal" IsEnabled="{Binding CanRaiseDecal}" Margin="0,0,8,8" />
+                  <Button x:Name="RemoveDecalButton" Content="Usuń obrazek" Click="RemoveDecal" Margin="0,0,0,8" />
+                </WrapPanel>
+              </StackPanel>
+            </StackPanel>
+            <StackPanel Visibility="{Binding ShowsBoard, Converter={StaticResource ShowWhen}}">
               <StackPanel Visibility="{Binding HasFragments, Converter={StaticResource ShowWhen}}" Margin="0,0,0,8">
                 <TextBlock Text="Co malujesz? Wybierz tutaj albo kliknij to miejsce na modelu." Style="{DynamicResource Caption}" TextWrapping="Wrap" Margin="0,0,0,4" />
                 <ListBox x:Name="FragmentItems" ItemsSource="{Binding Fragments}" SelectedItem="{Binding SelectedFragment}" ItemsPanel="{StaticResource SamplePanel}"
@@ -448,7 +473,7 @@
                   </ListBox.ItemTemplate>
                 </ListBox>
               </StackPanel>
-              <ListBox x:Name="ColorItems" ItemsSource="{Binding Colors}" SelectedItem="{Binding SelectedColor}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Kolory części">
+              <ListBox x:Name="ColorItems" ItemsSource="{Binding Colors}" SelectedItem="{Binding SelectedColor}" Visibility="{Binding ShowsDyes, Converter={StaticResource ShowWhen}}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Kolory części">
                 <ListBox.ItemsPanel>
                   <ItemsPanelTemplate>
                     <WrapPanel />
@@ -488,16 +513,24 @@
                 <TextBox x:Name="ColorCodeBox" Text="{Binding ColorCode}" KeyDown="UseOnEnter" AutomationProperties.Name="Kod koloru w teksturze" />
               </DockPanel>
               <TextBlock Text="{Binding BurntHint}" Style="{StaticResource OptionalText}" TextWrapping="Wrap" Margin="0,4,0,0" />
-              <Button Content="Wróć do pierwotnych kolorów" Click="ResetDyes" IsEnabled="{Binding CanResetDyes}" HorizontalAlignment="Left" Margin="0,8,0,8" />
-              <TextBlock Text="{Binding ColorsNote}" Style="{DynamicResource Caption}" TextWrapping="Wrap" />
+              <StackPanel Visibility="{Binding ShowsDyes, Converter={StaticResource ShowWhen}}">
+                <Button Content="Wróć do pierwotnych kolorów" Click="ResetDyes" IsEnabled="{Binding CanResetDyes}" HorizontalAlignment="Left" Margin="0,8,0,8" />
+                <TextBlock Text="{Binding ColorsNote}" Style="{DynamicResource Caption}" TextWrapping="Wrap" />
+              </StackPanel>
+              <Button x:Name="ClearPaintButton" Content="Usuń całe malowanie" Click="ClearPaint" IsEnabled="{Binding CanClearPaint}" HorizontalAlignment="Left" Margin="0,8,0,8"
+                      Visibility="{Binding IsDrawing, Converter={StaticResource ShowWhen}}" />
+            </StackPanel>
+            <StackPanel Visibility="{Binding IsPaintNoted, Converter={StaticResource ShowWhen}}">
+              <TextBlock Text="Gra używa czasem jednego kawałka tekstury w kilku miejscach, na przykład na obu rękach. Zmiana pojawi się wtedy we wszystkich." Style="{DynamicResource Caption}" TextWrapping="Wrap" Margin="0,0,0,6" />
+              <TextBlock Text="{Binding PaintNote}" Style="{DynamicResource Caption}" TextWrapping="Wrap" />
             </StackPanel>
             <TextBlock Text="{Binding ColorsHint}" Style="{StaticResource OptionalText}" />
 
             <TextBlock Text="{Binding PlaceHint}" Style="{StaticResource OptionalText}" />
             <StackPanel Visibility="{Binding ShowsPlace, Converter={StaticResource ShowWhen}}">
               <WrapPanel>
-                <ToggleButton x:Name="PlaceToggle" Content="Dopasuj położenie" IsChecked="{Binding IsPlacing}" MinHeight="30" Margin="0,0,8,0"
-                              ToolTip="Przesuń, obróć, powiększ albo dociśnij część do ciała. Plik części się nie zmieni." />
+                <ToggleButton x:Name="PlaceToggle" Content="Dopasuj położenie i kształt" IsChecked="{Binding IsPlacing}" MinHeight="30" Margin="0,0,8,0"
+                              ToolTip="Przesuń, obróć, powiększ, wydłuż, wygnij albo dociśnij część do ciała. Plik części się nie zmieni." />
                 <Button Content="Przybliż" Click="ShowPlaced" Visibility="{Binding IsPlacing, Converter={StaticResource ShowWhen}}" ToolTip="Pokazuje tę część z bliska" />
               </WrapPanel>
               <TextBlock Text="{Binding PlaceNote}" Style="{StaticResource OptionalText}" Margin="0,8,0,0" />
@@ -505,12 +538,21 @@
                 <WrapPanel Margin="0,0,0,8">
                   <RadioButton Content="Przesuń" IsChecked="{Binding IsMoving}" GroupName="PlaceTool" Margin="0,0,16,4" />
                   <RadioButton x:Name="TurnTool" Content="Obróć" IsChecked="{Binding IsTurning}" GroupName="PlaceTool" Margin="0,0,16,4" />
-                  <RadioButton Content="Zmień wielkość" IsChecked="{Binding IsSizing}" GroupName="PlaceTool" Margin="0,0,0,4" />
+                  <RadioButton Content="Zmień wielkość" IsChecked="{Binding IsSizing}" GroupName="PlaceTool" Margin="0,0,16,4" />
+                  <RadioButton x:Name="BendTool" Content="Zmień kształt" IsChecked="{Binding IsBending}" GroupName="PlaceTool" Margin="0,0,0,4" />
                 </WrapPanel>
+                <StackPanel Visibility="{Binding IsBending, Converter={StaticResource ShowWhen}}" Margin="0,0,0,8">
+                  <TextBlock Text="Kierunek zmiany" Style="{DynamicResource Caption}" Margin="0,0,0,2" />
+                  <ComboBox x:Name="AxisBox" ItemsSource="{Binding ShapeAxes}" SelectedItem="{Binding SelectedAxis}" IsEnabled="{Binding CanShape}" AutomationProperties.Name="Kierunek zmiany kształtu" />
+                </StackPanel>
                 <CheckBox x:Name="StraightBox" Content="Uchwyty prosto" IsChecked="{Binding HasStraightHandles}" Margin="0,0,0,8" Visibility="{Binding HasFreeHandles, Converter={StaticResource ShowWhen}}"
                           ToolTip="Strzałki stoją pionowo i poziomo, jakkolwiek obrócona jest w tej chwili kość. Bez tego idą za osiami części i ruszają dokładnie tymi suwakami, które mają ich kolor." />
                 <ItemsControl x:Name="PlaceItems" ItemsSource="{Binding ToolRows}" ItemTemplate="{StaticResource PlaceRow}" Focusable="False" />
                 <TextBlock Text="Procenty to część wysokości modelu." Style="{DynamicResource Caption}" Visibility="{Binding IsMoving, Converter={StaticResource ShowWhen}}" />
+                <StackPanel Visibility="{Binding IsBending, Converter={StaticResource ShowWhen}}">
+                  <TextBlock Text="Koniec o grubości 0% to szpic. Ostatni suwak zostawia bez zmian początek części, na przykład rękojeść miecza." Style="{DynamicResource Caption}" TextWrapping="Wrap" />
+                  <Button x:Name="ResetPartShapeButton" Content="Wróć do pierwotnego kształtu" Click="ResetPartShape" IsEnabled="{Binding CanResetShape}" HorizontalAlignment="Left" Margin="0,8,0,0" />
+                </StackPanel>
                 <StackPanel Visibility="{Binding CanPull, Converter={StaticResource ShowWhen}}" Margin="0,12,0,0">
                   <TextBlock Text="Przyleganie do ciała" Style="{DynamicResource Strong}" Margin="0,0,0,6" />
                   <Button x:Name="SnugButton" Content="Dosuń do ciała" Click="Snug" HorizontalAlignment="Left" Margin="0,0,0,8" Visibility="{Binding CanSnug, Converter={StaticResource ShowWhen}}"
@@ -519,7 +561,8 @@
                   <TextBlock Text="Dociskanie wygina i spłaszcza to, co leży blisko ciała. Dobre dla ubrań, pasów i pancerza. Mocno dociśniętą część ciało może w ruchu przebić, więc sprawdź ją z animacją." Style="{DynamicResource Caption}" TextWrapping="Wrap" />
                 </StackPanel>
                 <TextBlock Text="{Binding EdgeHint}" Style="{StaticResource OptionalText}" Margin="0,8,0,0" />
-                <Button x:Name="ResetPlaceButton" Content="Wróć do położenia z pliku" Click="ResetPlace" IsEnabled="{Binding CanResetPlace}" HorizontalAlignment="Left" Margin="0,12,0,0" />
+                <Button x:Name="ResetPlaceButton" Content="Wróć do położenia z pliku" Click="ResetPlace" IsEnabled="{Binding CanResetPlace}" HorizontalAlignment="Left" Margin="0,12,0,0"
+                        Visibility="{Binding ShowsPlaceTools, Converter={StaticResource ShowWhen}}" />
               </StackPanel>
             </StackPanel>
 
@@ -710,6 +753,52 @@
               </StackPanel>
               <TextBlock Text="{Binding ChangedMoves}" Style="{StaticResource OptionalText}" Margin="0,6,0,0" />
             </StackPanel>
+            <StackPanel Visibility="{Binding HasMoves, Converter={StaticResource ShowWhen}}" Margin="0,0,0,12">
+              <ToggleButton x:Name="VoiceToggle" Content="Zmień dźwięki" IsChecked="{Binding IsVoicing}" HorizontalAlignment="Left" MinHeight="30"
+                            ToolTip="Inny dźwięk ciosu, kroku albo śmierci: z gry albo z własnego pliku. Każdy wariant ma własne dźwięki." />
+              <StackPanel Visibility="{Binding IsVoicing, Converter={StaticResource ShowWhen}}" Margin="0,10,0,0">
+                <ListBox x:Name="SoundItems" ItemsSource="{Binding Sounds}" SelectedItem="{Binding SelectedSound}" MaxHeight="190" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Animacje i ich dźwięki">
+                  <ListBox.ItemTemplate>
+                    <DataTemplate>
+                      <StackPanel>
+                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding Info}" Style="{DynamicResource Caption}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                      </StackPanel>
+                    </DataTemplate>
+                  </ListBox.ItemTemplate>
+                </ListBox>
+                <CheckBox Content="Odtwarzaj dźwięki w podglądzie" IsChecked="{Binding Player.PlaysSound}" Margin="0,8,0,8" />
+                <TextBlock x:Name="SoundBlock" Text="{Binding SoundName}" Style="{DynamicResource Strong}" TextWrapping="Wrap" Margin="0,0,0,8" />
+                <WrapPanel>
+                  <ToggleButton x:Name="ChooseSoundToggle" Content="Wybierz z gry" IsChecked="{Binding IsChoosingSound}" IsEnabled="{Binding HasMove}" MinHeight="30" Margin="0,0,8,8" />
+                  <Button x:Name="RecordingButton" Content="Z pliku…" Click="ChooseRecording" IsEnabled="{Binding CanReadRecording}" Margin="0,0,8,8" ToolTip="Własne nagranie WAV albo OGG. Kopia trafi do zestawu." />
+                  <Button x:Name="SilenceButton" Content="Wycisz" Click="Silence" IsEnabled="{Binding CanSilence}" Margin="0,0,0,8" />
+                </WrapPanel>
+                <Border Style="{DynamicResource Card}" Padding="10" Margin="0,0,0,10" Visibility="{Binding IsChoosingSound, Converter={StaticResource ShowWhen}}">
+                  <StackPanel>
+                    <TextBox x:Name="SoundSearch" Text="{Binding SoundBlocks.Text, UpdateSourceTrigger=PropertyChanged, Delay=200}" Tag="Szukaj" Margin="0,0,0,6" AutomationProperties.Name="Szukaj dźwięku" />
+                    <ListBox x:Name="SoundBlockItems" ItemsSource="{Binding SoundBlocks.Rows}" SelectedItem="{Binding WantedSound}" Height="190" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="Dźwięki z gry">
+                      <ListBox.ItemTemplate>
+                        <DataTemplate>
+                          <StackPanel ToolTip="{Binding Path}">
+                            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{Binding File.Folder}" Style="{DynamicResource Caption}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                          </StackPanel>
+                        </DataTemplate>
+                      </ListBox.ItemTemplate>
+                    </ListBox>
+                    <TextBlock Text="Nazwy w plikach gry są angielskie. Kliknięty dźwięk od razu gra razem z animacją." Style="{DynamicResource Caption}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                  </StackPanel>
+                </Border>
+                <ContentControl x:Name="VolumeSlider" Content="{Binding VolumeRow}" ContentTemplate="{StaticResource PlaceRow}" IsEnabled="{Binding CanSetVolume}" Focusable="False" />
+                <TextBlock Text="Dźwięk zaczyna się razem z animacją. Na mapie przygody jednostka ma zwykle osobne animacje, więc tam dźwięki zostają." Style="{DynamicResource Caption}" TextWrapping="Wrap" />
+                <WrapPanel Margin="0,8,0,0">
+                  <Button x:Name="ResetSoundButton" Content="Wróć do dźwięku z gry" Click="ResetSound" IsEnabled="{Binding CanResetSound}" Margin="0,0,8,8" ToolTip="Dotyczy tylko wybranej animacji" />
+                  <Button Content="Cofnij wszystkie" Click="ResetSounds" IsEnabled="{Binding HasChangedSounds}" Margin="0,0,0,8" />
+                </WrapPanel>
+              </StackPanel>
+            </StackPanel>
             <StackPanel Visibility="{Binding HasIcon, Converter={StaticResource ShowWhen}}" Margin="0,0,0,12">
               <ToggleButton x:Name="IconToggle" Content="Zrób ikonę" IsChecked="{Binding IsIconing}" HorizontalAlignment="Left" MinHeight="30"
                             ToolTip="Ikona jednostki powstaje z podglądu. Każdy wariant ma własną i zawsze pokazuje jego obecny wygląd." />
@@ -738,6 +827,14 @@
               <CheckBox x:Name="MapBox" Content="Także na mapie przygody" IsChecked="{Binding IsOnMap}" IsEnabled="{Binding HasMap}" />
               <TextBlock Text="{Binding MapNote}" Style="{DynamicResource Caption}" TextWrapping="Wrap" Margin="0,4,0,0" />
               <TextBlock Text="{Binding MapWarning}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="0,4,0,0" />
+              <StackPanel Visibility="{Binding HasSimple, Converter={StaticResource ShowWhen}}" Margin="0,8,0,0">
+                <CheckBox x:Name="SimpleBox" Content="Uprość gęsty model" IsChecked="{Binding IsSimple}" ToolTip="Mapa rysuje jednostkę osobno dla każdej grupy, więc mniej trójkątów to płynniejsza gra. Model w bitwie się nie zmienia." />
+                <StackPanel Visibility="{Binding IsSimple, Converter={StaticResource ShowWhen}}" Margin="0,8,0,0">
+                  <ContentControl x:Name="MapSlider" Content="{Binding MapRow}" ContentTemplate="{StaticResource PlaceRow}" Focusable="False" />
+                  <ToggleButton x:Name="MapToggle" Content="Pokaż model z mapy" IsChecked="{Binding IsMapShown}" HorizontalAlignment="Left" MinHeight="30" />
+                  <TextBlock x:Name="MapBlock" Text="{Binding MapText}" Style="{StaticResource OptionalText}" Margin="0,6,0,0" AutomationProperties.LiveSetting="Polite" />
+                </StackPanel>
+              </StackPanel>
             </StackPanel>
             <StackPanel x:Name="ReachPanel" Visibility="{Binding HasSharers, Converter={StaticResource ShowWhen}}" Margin="0,0,0,12">
               <TextBlock Text="{Binding SharersText}" TextWrapping="Wrap" Margin="0,0,0,4" />

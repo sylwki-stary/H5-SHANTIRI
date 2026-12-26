@@ -199,8 +199,8 @@ public sealed class ModelViewport : FrameworkElement
     /// <summary>Kliknięto scenę. Obiekt jest pusty, gdy w tym miejscu żadnego nie ma.</summary>
     public event Action<SceneObject?>? Picked;
 
-    /// <summary>Kliknięto pojedynczy model albo pędzel przeszedł po nim. Podaje ten model, numer części i jej trójkąta.</summary>
-    public event Action<ModelContent, int, int>? PartPicked;
+    /// <summary>Kliknięto pojedynczy model albo pędzel przeszedł po nim. Podaje ten model i miejsce na nim.</summary>
+    public event Action<ModelContent, ModelHit>? PartPicked;
 
     /// <summary>Kliknięto kość. Podaje jej numer.</summary>
     public event Action<int>? BonePicked;
@@ -585,7 +585,7 @@ public sealed class ModelViewport : FrameworkElement
                 var (camera, pose, (point, aspect)) = (FindCamera(), FindPose(model), FindPoint(next));
                 var found = await Task.Run(() => renderer.Find(model, camera, pose, point, aspect));
                 if (found is { } hit)
-                    PartPicked?.Invoke(model, hit.Part, hit.Triangle);
+                    PartPicked?.Invoke(model, hit);
             }
         }
         finally

@@ -109,6 +109,27 @@ public interface IModelWorkshop
     /// <summary>Czyta obraz z edytora i zamienia go na PNG, który przyjmie <see cref="ModelKitStore.AddTexture"/>.</summary>
     byte[] ReadTexture(byte[] file);
 
+    /// <summary>Czyta obrazek do naklejenia i zamienia go na PNG, który przyjmie <see cref="ModelKitStore.AddTexture"/>. Proporcje zostają takie, jak w pliku.</summary>
+    byte[] ReadPicture(byte[] file);
+
+    /// <summary>Kładzie obrazek środkiem we wskazanym miejscu części.</summary>
+    /// <param name="decal">Obrazek bez wielkości dostaje taką, która pasuje do części.</param>
+    /// <param name="hit">Miejsce w <paramref name="view"/>, na jednym z fragmentów tej części.</param>
+    KitDecal Stick(ModelKit kit, string part, KitDecal decal, KitView view, ModelHit hit);
+
+    /// <summary>Maluje pędzlem po modelu. Wynik jest na razie tylko w pamięci, a do zestawu trafia po <see cref="EndBrush"/>.</summary>
+    /// <param name="view">Podgląd, z którego jest <paramref name="hit"/>. Liczy się tylko na początku pociągnięcia.</param>
+    /// <param name="isNew">Zaczyna nowe pociągnięcie. Bez tego pędzel jedzie dalej od ostatniego miejsca.</param>
+    /// <returns>Ten sam podgląd z tym, co już namalowano.</returns>
+    KitView Brush(ModelKit kit, string part, KitView view, ModelHit hit, KitBrush brush, bool isNew);
+
+    /// <summary>Kończy pociągnięcie i zwraca obrazy PNG dla <see cref="KitPart.Paint"/>, po jednym na zmieniony materiał. Pusty oznacza, że gumka starła wszystko.</summary>
+    IReadOnlyList<(string Material, byte[] Content)> EndBrush();
+
+    /// <summary>Kształt z osią dopasowaną do części.</summary>
+    /// <param name="axis">Kierunek osi albo null, gdy ma go wybrać program: długa część zmienia się wzdłuż siebie, a pozostałe od dołu do góry.</param>
+    KitShape FindShape(ModelKit kit, string part, KitAxis? axis);
+
     /// <summary>Miejsca, których proporcje można zmienić.</summary>
     KitRegions Regions { get; }
 
@@ -190,6 +211,13 @@ public interface IModelWorkshop
     /// <param name="animation">Jedna z <see cref="Animations"/>.</param>
     AnimationContent ShowMove(ModelKit kit, KitLook look, ModelAnimation animation);
 
+    /// <summary>Dźwięk, który ma ta animacja w grze, albo null, gdy jest cicha.</summary>
+    /// <param name="loan">Pożyczony ruch, który przynosi własny dźwięk, albo null.</param>
+    KitSound? FindSound(ModelAnimation animation, KitLoan? loan);
+
+    /// <summary>Sprawdza, czy to nagranie da się odczytać. Zepsute zgłasza jako <see cref="InvalidDataException"/>.</summary>
+    void CheckRecording(byte[] file);
+
     /// <summary>Ruchy innego modelu, które można pożyczyć.</summary>
     /// <param name="model">Ścieżka modelu w grze.</param>
     IReadOnlyList<KitLoan> FindLoans(string model);
@@ -217,6 +245,9 @@ public interface IModelWorkshop
     /// </summary>
     /// <param name="drawIcon">Rysuje nową ikonę o podanym boku albo null, gdy zostaje ikona z gry.</param>
     ModelImport Compose(ModelKit kit, KitLook look, Func<int, TextureImage>? drawIcon = null);
+
+    /// <summary>Uproszczona kopia, którą przy zapisie dostanie mapa przygody, albo null, gdy mapa jej nie dostanie. Trwa tyle co <see cref="Compose"/>.</summary>
+    ModelContent? ShowOnMap(ModelKit kit, KitLook look);
 }
 
 
@@ -236,6 +267,9 @@ public sealed record KitPiece(string? Slot, string? Part, int[] Triangles)
 {
     /// <summary>Numery trójkątów w części, w kolejności z podglądu. W części z gry to te same numery co <see cref="Triangles"/>.</summary>
     public int[] Numbers { get; init; } = Triangles;
+
+    /// <summary>Numer materiału części, zawsze taki sam mimo zmiany kolorów i tekstur.</summary>
+    public int Material { get; init; }
 
     /// <summary>Środek obrotu własnej części, już po przesunięciu.</summary>
     public Vector3 Center { get; init; }

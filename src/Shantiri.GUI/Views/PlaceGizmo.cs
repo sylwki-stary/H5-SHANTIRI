@@ -12,6 +12,9 @@ public enum PlaceTool
     Move,
     Turn,
     Size,
+
+    /// <summary>Kształt części. Zmieniają go tylko suwaki.</summary>
+    Shape,
 }
 
 /// <summary>Część modelu, którą można ustawić uchwytami.</summary>

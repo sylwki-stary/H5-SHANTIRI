@@ -85,15 +85,20 @@ internal sealed class FileImporter(ResourceLibrary library)
             ?? throw new InvalidDataException("Najpierw wstaw tu dźwięk z gry. Twoje nagranie weźmie od niego głośność, zasięg i powtarzanie.");
         var id = ModelEdits.CreateId(target);
         _files[$"bin/Sounds/{id}"] = content;
-        var sound = new ObjectText(text, text.Root);
+        SetRecording(new(text, text.Root), id);
+        _files[target] = text.Write(keepsFolder: true);
+        return target;
+    }
+
+    /// <summary>Przestawia opis dźwięku na nowe nagranie.</summary>
+    internal static void SetRecording(ObjectText sound, string id)
+    {
         sound.SetValue("uid", id);
         sound.SetValue("NeedLocalization", "false");
         // Granice pętli dotyczyły starego nagrania.
         foreach (var field in (string[])["StartSamples", "EndingSamples"])
             if (sound.Find(field) is not null)
                 sound.SetValue(field, "0");
-        _files[target] = text.Write(keepsFolder: true);
-        return target;
     }
 
     /// <summary>Opis z gry gotowy do zmiany pod nową ścieżką.</summary>

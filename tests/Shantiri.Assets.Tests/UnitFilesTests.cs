@@ -71,6 +71,37 @@ public sealed class UnitFilesTests : IDisposable
         Assert.Equal(ReadBytes(library, Monster), ReadBytes(_game.Load(), Monster));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Dense_model_goes_to_the_map_as_a_simple_copy(bool hasOwnModel)
+    {
+        const string copy = "Shantiri/Units/Hero.(Model)/Hero_mapa.(Model).xdb";
+        AddMonster(hasOwnModel ? "<Model href=\"Hero_LOD.(Model).xdb#xpointer(/Model)\"/>" : "<AnimSet href=\"Hero.(AnimSet).xdb#xpointer(/AnimSet)\"/>");
+        var (library, kit, workshop) = Open();
+        var count = workshop.Show(kit, FindChange(kit)).Triangles;
+        kit = kit with { MapLimit = count / 2 };
+
+        var shown = workshop.ShowOnMap(kit, FindChange(kit))!;
+        _game.Exchange.Save(workshop.Compose(kit, FindChange(kit)), _game.Mod, ImportTarget.Everywhere);
+
+        var saved = _game.Load();
+        Assert.Equal(copy, saved.ReadObject(saved.GetFile(Monster)!).Find("Model")!.Link!.Path);
+        var simple = saved.ReadModel(saved.GetFile(copy)!, saved.ReadObject(saved.GetFile(copy)!))!;
+        Assert.InRange(simple.Parts.Sum(part => part.Mesh.Indices.Length / 3), 1, count / 2);
+        Assert.Equal(shown.Parts.Select(part => part.Mesh.Indices), simple.Parts.Select(part => part.Mesh.Indices));
+        Assert.Equal(["Root", "Arm"], simple.Skeleton!.Bones.Select(bone => bone.Name));
+        Assert.All(simple.Parts, part => Assert.NotNull(part.Material.Texture));
+        // Bitwa ma nadal cały model, a wycofanie usuwa kopię.
+        Assert.Equal(Read(_game.Load(), Hero).Parts.Count, simple.Parts.Count);
+        _game.Exchange.Restore(saved, saved.GetFile(Model)!);
+        Assert.Null(_game.Load().GetFile(copy));
+        Assert.Equal(ReadBytes(library, Monster), ReadBytes(_game.Load(), Monster));
+
+        Assert.Null(workshop.ShowOnMap(kit with { MapLimit = null }, FindChange(kit)));
+        Assert.Null(workshop.ShowOnMap(kit with { MapLimit = count }, FindChange(kit)));
+    }
+
     [Fact]
     public void Original_look_does_not_touch_the_map()
     {

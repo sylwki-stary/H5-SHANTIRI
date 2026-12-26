@@ -275,7 +275,7 @@ public interface IModelRenderer : IDisposable
     SceneObject? Find(SceneContent scene, SceneCamera camera, ModelPose? pose, Vector2 point, float aspect);
 
     /// <summary>Numer części pojedynczego modelu i jej trójkąta, które widać w danym miejscu obrazu, albo null. Nie używa karty graficznej.</summary>
-    (int Part, int Triangle)? Find(ModelContent model, SceneCamera camera, ModelPose? pose, Vector2 point, float aspect);
+    ModelHit? Find(ModelContent model, SceneCamera camera, ModelPose? pose, Vector2 point, float aspect);
 }
 
 public sealed class RenderException(string message) : Exception(message);

@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Security.Cryptography;
 using Shantiri.Assets.Content;
 using Shantiri.Assets.Exchange;
 using Shantiri.Core;
@@ -26,6 +27,21 @@ internal static class PartFinisher
             // Nazwa z pliku ma w sobie skrót treści, więc dwie własne tekstury nie nadpisują się w modzie.
             materials[number] = SetImage(part.Materials[number], images, Path.GetFileNameWithoutExtension(texture.File).Replace('.', '_'), file);
             SetTexture(part, looks, number, PngFile.Read(file));
+        }
+        return part with { Materials = materials, Images = images, Looks = looks };
+    }
+
+    /// <summary>Zakłada na wybrane materiały gotowe obrazy.</summary>
+    /// <param name="original">Część przed dołożeniem obrazów z gry.</param>
+    /// <param name="part">Ta sama część z obrazami.</param>
+    public static ReadyPart Replace(ReadyPart original, ReadyPart part, IEnumerable<(int Material, TextureImage Image)> changed)
+    {
+        var (materials, images, looks) = (original.Materials.ToArray(), part.Images.ToList(), original.Looks.ToArray());
+        foreach (var (number, image) in changed)
+        {
+            var file = PngFile.Write(image, isQuick: true);
+            materials[number] = SetImage(part.Materials[number], images, $"{part.Materials[number].Name}_{Convert.ToHexString(SHA256.HashData(file))[..8].ToLowerInvariant()}", file);
+            SetTexture(part, looks, number, image);
         }
         return part with { Materials = materials, Images = images, Looks = looks };
     }

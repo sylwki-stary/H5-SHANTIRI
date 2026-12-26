@@ -35,7 +35,7 @@ internal sealed partial class ModelKitModel
     }
 
     public bool HasColors => HasPartTabs && PartTab == 0 && _partColors.Count > 0;
-    public string ColorsHint => HasPartTabs && PartTab == 0 && _partColors.Count == 0 && _colored is not null && !_isFindingColors
+    public string ColorsHint => HasPartTabs && PartTab == 0 && PaintMode == PaintMode.Dyes && _partColors.Count == 0 && _colored is not null && !_isFindingColors
         ? "Ta część nie ma tekstury, więc nie ma koloru do zmiany." : "";
     public string ColorsNote => IsOriginalShown ? "Pierwsza zmiana doda na listę kopię tej części w nowym kolorze. Dotychczasowa część zostaje na liście bez zmian."
         : "Kolor jest wspólny dla wszystkich wariantów. Drugi kolor tej samej części zrobisz na kopii.";
@@ -60,7 +60,7 @@ internal sealed partial class ModelKitModel
 
     /// <summary>Cała część i to, co leży na jej teksturze osobno, na przykład kaptur i twarz.</summary>
     public IReadOnlyList<FragmentRow> Fragments { get; private set; } = [];
-    public bool HasFragments => HasColors && Fragments.Count > 0;
+    public bool HasFragments => ShowsDyes && Fragments.Count > 0;
 
     public FragmentRow? SelectedFragment
     {
@@ -104,7 +104,7 @@ internal sealed partial class ModelKitModel
 
     /// <summary>Kolory, które mają już części zestawu, żeby następna mogła dostać dokładnie taki sam.</summary>
     public IReadOnlyList<SampleRow> UsedSamples => _kit is null ? []
-        : [.. _kit.Parts.SelectMany(part => part.Dyes).Select(dye => dye.Target).Distinct().Select(color => new SampleRow($"Kolor z tego zestawu, {color}", color))];
+        : [.. _kit.Parts.SelectMany(part => part.Dyes).Select(dye => dye.Target).Concat(_brushColors).Distinct().Select(color => new SampleRow($"Kolor z tego zestawu, {color}", color))];
     public bool HasUsedSamples => UsedSamples.Count > 0;
 
     public bool CanResetDyes => ShownPart is { Dyes.Count: > 0 };
@@ -116,7 +116,7 @@ internal sealed partial class ModelKitModel
     {
         get
         {
-            var color = SelectedColor?.Target ?? "#000000";
+            var color = IsDrawing ? BrushColor : SelectedColor?.Target ?? "#000000";
             if (_mixed.Color != color)
             {
                 var (hue, saturation, value) = KitDye.ToHsv(KitDye.Parse(color));
@@ -126,10 +126,16 @@ internal sealed partial class ModelKitModel
         }
         set
         {
-            if (value == Mixed || SelectedColor is not { } row || !HasColors)
+            if (value == Mixed || !IsDrawing && (SelectedColor is null || !HasColors))
                 return;
             var color = KitDye.Format(KitDye.FromHsv(value.Hue, value.Saturation, value.Value));
             _mixed = (color, value);
+            if (IsDrawing)
+            {
+                ChooseBrushColor(color);
+                return;
+            }
+            var row = SelectedColor!;
             if (color == row.Target)
             {
                 ShowDye(); // Barwa szarego się zmienia, a on sam nie.
@@ -144,7 +150,7 @@ internal sealed partial class ModelKitModel
     /// <summary>Kolor wpisany z klawiatury, na przykład skopiowany z edytora grafiki.</summary>
     public string ColorCode
     {
-        get => SelectedColor?.Target ?? "";
+        get => IsDrawing ? BrushColor : SelectedColor?.Target ?? "";
         set
         {
             var code = $"#{value.Trim().TrimStart('#').ToLowerInvariant()}";
@@ -154,10 +160,15 @@ internal sealed partial class ModelKitModel
         }
     }
 
-    public string BurntHint => HasColors && SelectedColor is { IsChanged: true } && Mixed.Value > BurntValue ? "To bardzo jasny kolor. Gra rozjaśni go światłem i zgubi cienie." : "";
+    public string BurntHint => (IsDrawing || HasColors && SelectedColor is { IsChanged: true }) && Mixed.Value > BurntValue ? "To bardzo jasny kolor. Gra rozjaśni go światłem i zgubi cienie." : "";
 
     public void Dye(string color)
     {
+        if (IsDrawing)
+        {
+            ChooseBrushColor(color);
+            return;
+        }
         if (!HasColors || SelectedColor is not { } row || row.Target == color)
             return;
         EndPlacing();

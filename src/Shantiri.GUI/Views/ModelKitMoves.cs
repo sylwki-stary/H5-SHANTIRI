@@ -38,18 +38,21 @@ internal sealed partial class ModelKitModel
     public string MoveText => ShownMove is null ? "" : Retimed.Loan is { } loan ? $"Ruch pożyczony: {loan.Name}, {Path.GetFileName(loan.Model).Split('.')[0]}." : "Ruch tej jednostki z gry.";
     public string MoveProblem => IsRetiming ? Player.Problem : "";
     public PlaceRow SpeedRow { get; }
-    public bool CanResetMove => HasMove && !Retimed.IsOriginal;
+    public bool CanResetMove => HasMove && IsRetimed(Retimed);
+
+    /// <summary>Animacja ma inne tempo albo ruch. Dźwięk zmienia się osobno.</summary>
+    private static bool IsRetimed(KitMove move) => move.Speed != 1 || move.Loan is not null;
     public bool CanSpreadSpeed => HasMove && _animations.Any(animation => animation is { IsEffect: false, Effect: null } && _kit!.Look.FindMove(animation.Key).Speed != Retimed.Speed);
 
     public string ChangedMoves
     {
         get
         {
-            if (!HasMoves || _kit!.Look.Moves is not { Count: > 0 } moves)
+            if (!HasMoves || _kit!.Look.Moves.Where(IsRetimed).ToArray() is not { Length: > 0 } moves)
                 return "";
             var all = _animations.Count(animation => animation is { IsEffect: false, Effect: null });
             // Wspólne tempo wszystkich animacji nie wymaga ich wyliczania.
-            var changes = moves.Count > 1 && moves.Count == all && moves.All(move => move.Loan is null && move.Speed == moves[0].Speed) ? [$"wszystkie ({moves[0].Speed * 100:0}%)"]
+            var changes = moves.Length > 1 && moves.Length == all && moves.All(move => move.Loan is null && move.Speed == moves[0].Speed) ? [$"wszystkie ({moves[0].Speed * 100:0}%)"]
                 : moves.Select(move => $"{_animations.FirstOrDefault(animation => animation.Key == move.Clip)?.Name ?? "nieznana"} ({Describe(move)})").Distinct();
             return $"Zmienione animacje: {string.Join(", ", changes)}.";
 
@@ -85,13 +88,13 @@ internal sealed partial class ModelKitModel
     public void ResetMove()
     {
         if (CanResetMove)
-            SetLook(_kit!.Look.WithMove(new(Retimed.Clip)));
+            SetLook(_kit!.Look.WithMove(Retimed with { Speed = 1, Loan = null }));
     }
 
     public void ResetMoves()
     {
         if (HasChangedMoves)
-            SetLook(_kit!.Look with { Moves = [] });
+            SetLook(_kit!.Look with { Moves = [.. _kit.Look.Moves.Where(move => move.Sound is not null).Select(move => move with { Speed = 1, Loan = null })] });
     }
 
     private void ShowMove()
@@ -99,6 +102,7 @@ internal sealed partial class ModelKitModel
         SpeedRow.Refresh();
         foreach (var name in new[] { nameof(HasMove), nameof(MoveName), nameof(MoveText), nameof(MoveProblem), nameof(CanResetMove), nameof(CanSpreadSpeed), nameof(ChangedMoves), nameof(HasChangedMoves), nameof(SelectedLoan) })
             PropertyChanged?.Invoke(this, new(name));
+        ShowSounds();
     }
 
     // Pożyczony ruch
@@ -220,7 +224,7 @@ internal sealed partial class ModelKitModel
 
     /// <summary>Zmienione animacje ma w grze także inna jednostka.</summary>
     public bool HasSharers => IsReady && _sharers.Count > 0;
-    public string SharersText => !HasSharers ? "" : $"Te same animacje mają w grze: {string.Join(", ", _sharers.Take(5).Select(path => Path.GetFileName(path).Split('.')[0]).Distinct())}{(_sharers.Count > 5 ? " i inne" : "")}. Kto ma dostać nowy ruch i efekty?";
+    public string SharersText => !HasSharers ? "" : $"Te same animacje mają w grze: {string.Join(", ", _sharers.Take(5).Select(path => Path.GetFileName(path).Split('.')[0]).Distinct())}{(_sharers.Count > 5 ? " i inne" : "")}. Kto ma dostać nowy ruch, dźwięki i efekty?";
     public bool ChangesOnlyHere { get => _kit?.Reach == KitReach.OnlyHere; set => ChooseReach(value, KitReach.OnlyHere); }
     public bool ChangesEverywhere { get => _kit?.Reach == KitReach.Everywhere; set => ChooseReach(value, KitReach.Everywhere); }
     private bool AsksForReach => HasSharers && _kit!.Reach == KitReach.Ask;
@@ -264,7 +268,7 @@ internal sealed partial class ModelKitModel
         Refresh();
     }
 
-    private string DescribeReach(ModelKit kit) => !HasSharers ? "" : kit.Reach == KitReach.OnlyHere ? "\nRuch i efekty zmieniły się tylko tej jednostce. Pozostałe mają nadal te z gry." : "";
+    private string DescribeReach(ModelKit kit) => !HasSharers ? "" : kit.Reach == KitReach.OnlyHere ? "\nRuch, dźwięki i efekty zmieniły się tylko tej jednostce. Pozostałe mają nadal te z gry." : "";
 }
 
 /// <summary>Jednostka, od której można pożyczyć ruch.</summary>

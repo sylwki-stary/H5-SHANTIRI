@@ -54,7 +54,7 @@ public sealed class ModelRenderer : IModelRenderer
     public SceneObject? Find(SceneContent scene, SceneCamera camera, ModelPose? pose, Vector2 point, float aspect) =>
         ObjectFinder.Find(scene, camera, pose, point, aspect);
 
-    public (int Part, int Triangle)? Find(ModelContent model, SceneCamera camera, ModelPose? pose, Vector2 point, float aspect) =>
+    public ModelHit? Find(ModelContent model, SceneCamera camera, ModelPose? pose, Vector2 point, float aspect) =>
         ObjectFinder.Find(model, camera, pose, point, aspect);
 
     public void Dispose()

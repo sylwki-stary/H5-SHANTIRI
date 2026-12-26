@@ -17,8 +17,35 @@ public sealed record KitMove(string Clip)
     /// <summary>Ruch innej jednostki albo null, gdy zostaje własny.</summary>
     public KitLoan? Loan { get; init; }
 
+    /// <summary>Nowy dźwięk albo null, gdy zostaje ten, który ma ruch.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public KitSound? Sound { get; init; }
+
     [JsonIgnore]
-    public bool IsOriginal => Speed == 1 && Loan is null;
+    public bool IsOriginal => Speed == 1 && Loan is null && Sound is null;
+}
+
+/// <summary>Dźwięk animacji. Bez <paramref name="Path"/> i <paramref name="File"/> animacja jest cicha.</summary>
+/// <param name="Name">Nazwa dla użytkownika.</param>
+/// <param name="Path">Obiekt Sound w grze albo pusty tekst.</param>
+/// <param name="File">Własne nagranie WAV albo OGG w folderze zestawu albo pusty tekst.</param>
+public sealed record KitSound(string Name, string Path = "", string File = "")
+{
+    private const string Mark = ".dzwiek-";
+
+    /// <summary>Głośność od 0 do 1 albo null, gdy zostaje zapisana w grze.</summary>
+    public float? Volume { get; init; }
+
+    [JsonIgnore]
+    public bool IsSilent => Path.Length == 0 && File.Length == 0;
+
+    /// <summary>Nazwa pliku, która dla tej samej treści jest zawsze taka sama.</summary>
+    public static string CreateName(string name, byte[] content) =>
+        $"{ModelKitStore.Clean(name, "Nagranie")}{Mark}{Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(content))[..8].ToLowerInvariant()}{(content.AsSpan().StartsWith("OggS"u8) ? ".ogg" : ".wav")}";
+
+    /// <summary>Czy ten plik zapisał program jako dźwięk jednostki.</summary>
+    public static bool IsNameOf(string file) => file.EndsWith(".ogg", StringComparison.OrdinalIgnoreCase) || file.EndsWith(".wav", StringComparison.OrdinalIgnoreCase)
+        ? file[..^4] is var name && name.LastIndexOf(Mark, StringComparison.Ordinal) is > 0 and var at && name[(at + Mark.Length)..] is { Length: 8 } hash && hash.All(char.IsAsciiHexDigit) : false;
 }
 
 /// <param name="Name">Nazwa animacji u tamtej jednostki.</param>

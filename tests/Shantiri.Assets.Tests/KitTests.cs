@@ -237,6 +237,121 @@ public sealed class KitTests : IDisposable
     }
 
     [Fact]
+    public void New_shape_goes_to_the_game_and_the_start_of_the_part_stays()
+    {
+        AddHat();
+        var plain = GetBox(GetPart(_kit).Vertices.Select(vertex => vertex.Position));
+        var axis = _workshop.FindShape(_kit, "p1", KitAxis.Side);
+        Assert.Equal((KitAxis.Side, true, 3f), (axis.Axis, axis.IsOriginal, MathF.Round(axis.Along.Length(), 2)));
+
+        // Połowa kapelusza od strony, od której zaczyna się oś, zostaje na miejscu.
+        var longer = GetPart(SetShape(axis with { Length = 2, From = 0.5f }));
+        var (least, most) = GetBox(longer.Vertices.Select(vertex => vertex.Position));
+        Assert.Equal(axis.Along.X > 0 ? plain.Min.X : plain.Max.X, axis.Along.X > 0 ? least.X : most.X, 1e-3f);
+        Assert.Equal(4.5f, most.X - least.X, 0.05f);
+        Assert.Equal(plain.Max.Y - plain.Min.Y, most.Y - least.Y, 0.01f);
+        var tip = GetBox(GetPart(SetShape(axis with { Taper = -1 })).Vertices.Where(vertex => Math.Abs(vertex.Position.X - axis.Start.X - axis.Along.X) < 0.01f).Select(vertex => vertex.Position));
+        Assert.InRange(tip.Max.Y - tip.Min.Y, 0, 0.1f);
+
+        var bent = SetShape(axis with { Bend = 90, Width = 1.5f });
+        var view = _workshop.Show(bent, bent.Look);
+        Assert.Equal(GetTriangles(view.Model), GetTriangles(Read(_workshop.Compose(bent, bent.Look).Library, Model)));
+        Assert.All(GetPart(bent).Vertices, vertex => Assert.Equal(1, vertex.Normal.Length(), 1e-2f));
+        // Zgięcie dzieli duże trójkąty, ale każdy nadal wie, z którego powstał, i nigdzie nie ma szpary.
+        var piece = Assert.Single(view.Pieces, piece => piece.Part == "p1");
+        Assert.True(piece.Numbers.Length > 12);
+        Assert.Equal(Enumerable.Range(0, 12), piece.Numbers.Distinct().Order());
+        Assert.Empty(FindRim(GetPart(bent)));
+
+        ModelKit SetShape(KitShape shape) => _kit.WithPart(_kit.Parts[0] with { Shape = shape });
+    }
+
+    [Fact]
+    public void Edge_of_a_longer_head_stays_on_the_cut()
+    {
+        Save(CreateColumn(0, [(HeadStart, 1), (4, 2), (6, 1)], z => z > 3.5f ? [new(3, 1)] : [new(2, 1)]));
+        AddPart("Głowa", isPulled: false, out _);
+        _kit = _kit.WithPart(_kit.Parts[0] with { Shape = _workshop.FindShape(_kit, "p1", null) with { Length = 1.5f, Width = 1.3f, Bend = 20 } });
+
+        var after = Read(_workshop.Compose(_kit, _kit.Look).Library, Model);
+        Assert.Equal(GetEdge(after.Parts[0].Mesh), GetEdge(after.Parts[2].Mesh));
+        Assert.True(after.Max.Z > 6.5f);
+    }
+
+    [Fact]
+    public void Painting_goes_to_the_mod_and_can_be_rubbed_out()
+    {
+        _kit = _kit.WithPainted(FindSlot("Głowa"), out var head);
+        _kit = _kit with { Look = _kit.Look.Choose(head.Slot!, head.Id) };
+        var before = Read(_library, Model).Parts[0].Material.Texture!.Levels[0].Pixels;
+        var view = _workshop.Show(_kit, _kit.Look);
+        var hit = new ModelHit(view.Pieces.Index().First(piece => piece.Item.Part == head.Id).Index, 2, new(0.4f, 0.3f, 0.3f));
+
+        var brush = new KitBrush("#c01010", 1, 0, 1);
+        var live = _workshop.Brush(_kit, head.Id, view, hit, brush, isNew: true);
+        AssertRed(live.Model, hit);
+        Assert.Equal(view.Pieces, live.Pieces);
+        AssertRed(_workshop.Brush(_kit, head.Id, view, hit with { Triangle = 3 }, brush, isNew: false).Model, hit);
+        var (material, content) = Assert.Single(_workshop.EndBrush());
+        Assert.Empty(_workshop.EndBrush());
+
+        _kit = _kit.WithPart(head = head with { Paint = [_store.AddTexture(_kit, material, content)] });
+        var saved = Read(_workshop.Compose(_kit, _kit.Look).Library, Model);
+        AssertRed(_workshop.Show(_kit, _kit.Look).Model, hit);
+        Assert.Equal(_workshop.Show(_kit, _kit.Look).Model.Parts[hit.Part].Material.Texture!.Levels[0].Pixels, saved.Parts.Last().Material.Texture!.Levels[0].Pixels);
+        // Ciało ma tę samą teksturę z gry i zostaje przy niej.
+        Assert.Equal(before, saved.Parts[0].Material.Texture!.Levels[0].Pixels);
+
+        view = _workshop.Show(_kit, _kit.Look);
+        for (var triangle = 0; triangle < view.Pieces[hit.Part].Numbers.Length; triangle++)
+            foreach (var share in new Vector3[] { new(0.8f, 0.1f, 0.1f), new(0.1f, 0.8f, 0.1f), new(0.1f, 0.1f, 0.8f), new(1 / 3f) })
+                _workshop.Brush(_kit, head.Id, view, new(hit.Part, triangle, share), brush with { IsErasing = true }, isNew: triangle == 0 && share.X == 0.8f);
+        Assert.Empty(Assert.Single(_workshop.EndBrush()).Content);
+    }
+
+    [Fact]
+    public void Picture_lies_where_it_was_put_and_follows_the_part()
+    {
+        _kit = _kit.WithPainted(FindSlot("Głowa"), out var head);
+        _kit = _kit with { Look = _kit.Look.Choose(head.Slot!, head.Id) };
+        var view = _workshop.Show(_kit, _kit.Look);
+        var hit = new ModelHit(view.Pieces.Index().First(piece => piece.Item.Part == head.Id).Index, 2, new(0.4f, 0.3f, 0.3f));
+        var picture = _store.AddTexture(_kit, "Herb", _workshop.ReadPicture(PngFile.Write(Paint(30, 20, 200, 10, 10))));
+        Assert.Equal((30, 20), PngFile.Read(System.IO.File.ReadAllBytes(Path.Combine(_store.GetFolder(_kit), picture.File))) is var read ? (read.Width, read.Height) : default);
+        Assert.Contains("PNG", Assert.Throws<InvalidDataException>(() => _workshop.ReadPicture([1, 2, 3])).Message, StringComparison.Ordinal);
+
+        var decal = _workshop.Stick(_kit, head.Id, new("herb", "Herb", picture.File, 0, 0, 0, 0), view, hit);
+        Assert.True(decal.Size > 0);
+        _kit = _kit.WithPart(head = head with { Decals = [decal], Place = new(X: 1), Shape = _workshop.FindShape(_kit, head.Id, null) with { Width = 1.4f } });
+        var model = _workshop.Show(_kit, _kit.Look).Model;
+        AssertRed(model, hit);
+        Assert.Equal(model.Parts[hit.Part].Material.Texture!.Levels[0].Pixels, Read(_workshop.Compose(_kit, _kit.Look).Library, Model).Parts.Last().Material.Texture!.Levels[0].Pixels);
+
+        // Drugie kliknięcie tylko przenosi obrazek, a przezroczysty nie zostawia śladu.
+        var moved = _workshop.Stick(_kit, head.Id, decal, _workshop.Show(_kit, _kit.Look), hit with { Triangle = 4 });
+        Assert.Equal(decal.Size, moved.Size);
+        Assert.NotEqual(decal.Triangle, moved.Triangle);
+        _kit = _kit.WithPart(head with { Decals = [decal with { Opacity = 0 }] });
+        Assert.Equal(Find(view.Model, hit), Find(_workshop.Show(_kit, _kit.Look).Model, hit));
+    }
+
+    private static void AssertRed(ModelContent model, ModelHit hit)
+    {
+        var color = Find(model, hit);
+        Assert.True(color.X > 2 * color.Y && color.X > 2 * color.Z, $"Kolor to {color}.");
+    }
+
+    /// <summary>Kolor tekstury w tym miejscu modelu.</summary>
+    private static Vector3 Find(ModelContent model, ModelHit hit)
+    {
+        var (mesh, image) = (model.Parts[hit.Part].Mesh, model.Parts[hit.Part].Material.Texture!.Levels[0]);
+        var place = Enumerable.Range(0, 3).Aggregate(Vector2.Zero, (sum, corner) => sum + mesh.Vertices[mesh.Indices[hit.Triangle * 3 + corner]].Texture * hit.Share[corner]);
+        var (x, y) = ((int)((place.X - MathF.Floor(place.X)) * image.Width), (int)((place.Y - MathF.Floor(place.Y)) * image.Height));
+        var i = (y * image.Width + x) * 4;
+        return new(image.Pixels[i + 2], image.Pixels[i + 1], image.Pixels[i]);
+    }
+
+    [Fact]
     public void Part_moves_to_the_body_until_it_touches_it()
     {
         // Płytka wisi obok tułowia, a miecz jest z drugiej strony i nie należy do ciała.

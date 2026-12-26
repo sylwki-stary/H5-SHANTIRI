@@ -425,8 +425,8 @@ internal sealed partial class ModelKitModel
         await UseTexture(async () =>
         {
             var time = File.GetLastWriteTimeUtc(path);
-            // Obraz ma już zmienione kolory. Inne tekstury tej części też muszą je wtedy dostać na stałe, bo kolory są wspólne dla całej części.
-            var baked = !keepsDyes && source.Dyes.Count > 0;
+            // Obraz ma już zmienione kolory, malowanie i naklejki. Inne tekstury tej części też muszą je wtedy dostać na stałe, bo są wspólne dla całej części.
+            var baked = !keepsDyes && (source.Dyes.Count > 0 || source.HasLayers);
             var contents = await Task.Run(() => (((string Material, byte[] Content)[])
             [
                 (material, key.Workshop.ReadTexture(File.ReadAllBytes(path))),
@@ -435,7 +435,8 @@ internal sealed partial class ModelKitModel
             if (ShownKey != key)
                 return "";
             KitTexture[] textures = [.. contents.Select(content => _session.Kits.AddTexture(_kit!, content.Material, content.Content))];
-            Edit(part => part with { Textures = [.. part.Textures.Where(known => textures.All(texture => texture.Material != known.Material)), .. textures], Dyes = baked ? [] : part.Dyes });
+            Edit(part => part with { Textures = [.. part.Textures.Where(known => textures.All(texture => texture.Material != known.Material)), .. textures],
+                Dyes = baked ? [] : part.Dyes, Paint = baked ? [] : part.Paint, Decals = baked ? [] : part.Decals });
             _followed = (_kit!.Folder, ShownPart!.Id, _slot, material, path, time, true);
             return $"Na modelu jest obraz z pliku {Path.GetFileName(path)}. Gdy go jeszcze zmienisz, program sam to zauważy.";
         });

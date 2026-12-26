@@ -546,13 +546,33 @@ internal static class StartupSmoke
             Find<Button>(finishes).First(button => button.Content is "Metal").RaiseEvent(new(ButtonBase.ClickEvent));
         if (!await WaitFor(() => session.Kits.Load(out _) is [{ Parts: var parts }] && parts.Count(part => part is { IsPainted: true, Dyes.Count: 1, Finish.IsOriginal: false }) == 1))
             errors.WriteLine("Projektant modeli nie zmienił materiału części.");
+        // Suwak wydłuża tę samą kopię, a jej położenie się nie zmienia.
+        tabs.SelectedIndex = 2;
+        Find<ToggleButton>(view).First(button => button.Name == "PlaceToggle").IsChecked = true;
+        Find<RadioButton>(view).First(button => button.Name == "BendTool").IsChecked = true;
+        if (!await WaitFor(() => Find<ComboBox>(view).First(box => box.Name == "AxisBox") is { IsEnabled: true, SelectedItem: not null } && FindPlaceSliders().Length == 6))
+            errors.WriteLine("Projektant modeli nie pokazał kształtu części.");
+        else
+        {
+            FindPlaceSliders()[0].Value = 150;
+            if (!await WaitFor(() => session.Kits.Load(out _) is [{ Parts: var parts }] && parts.Count(part => part is { IsPainted: true, Shape: { IsOriginal: false, Length: 1.5f }, Place.IsOriginal: true }) == 1))
+                errors.WriteLine("Projektant modeli nie zmienił kształtu części.");
+        }
+        // Pędzel zabiera lewy przycisk myszy, a obrazek nie, bo kładzie go jedno kliknięcie.
+        tabs.SelectedIndex = 0;
+        Find<RadioButton>(view).First(button => button.Name == "PaintBrushMode").IsChecked = true;
+        if (!await WaitFor(() => viewport.IsPainting && Find<ItemsControl>(view).First(list => list.Name == "BrushSliders") is { IsVisible: true } brush && Find<Slider>(brush).Count() == 3))
+            errors.WriteLine("Projektant modeli nie pokazał pędzla.");
+        Find<RadioButton>(view).First(button => button.Name == "PictureMode").IsChecked = true;
+        if (!await WaitFor(() => !viewport.IsPainting && Find<Button>(view).First(button => button.Name == "PictureButton") is { IsVisible: true, IsEnabled: true }))
+            errors.WriteLine("Projektant modeli nie pozwala nakleić obrazka.");
         tabs.SelectedIndex = 4;
         if (!await WaitFor(() => Find<TextBlock>(view).First(block => block.Name == "MarkBlock").IsVisible) || IsEnabled("RemovePieceButton"))
             errors.WriteLine("Projektant modeli nie pokazał kawałków części.");
         // Jednostka z testu nie ma szkieletu, więc zakładka efektów tylko wyjaśnia, czego brakuje, a ruchu nie da się zmienić.
         tabs.SelectedIndex = 5;
-        if (!await WaitFor(() => Find<TextBlock>(view).First(block => block.Name == "EffectHintBlock") is { IsVisible: true, Text.Length: > 0 }) || Find<ToggleButton>(view).First(button => button.Name == "MoveToggle").IsVisible)
-            errors.WriteLine("Projektant modeli pozwala na efekty i ruch bez szkieletu.");
+        if (!await WaitFor(() => Find<TextBlock>(view).First(block => block.Name == "EffectHintBlock") is { IsVisible: true, Text.Length: > 0 }) || Find<ToggleButton>(view).Any(button => button.Name is "MoveToggle" or "VoiceToggle" && button.IsVisible))
+            errors.WriteLine("Projektant modeli pozwala na efekty, ruch i dźwięki bez szkieletu.");
         // Ikona powstaje z tego, co jest w ramce, a po zapisie trafia do moda razem z modelem.
         var icon = Find<ToggleButton>(view).First(button => button.Name == "IconToggle");
         icon.IsChecked = true;

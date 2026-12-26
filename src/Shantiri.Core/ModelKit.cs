@@ -42,6 +42,19 @@ public sealed record KitPart(string Id, string Name, string? Slot, string File, 
     /// <summary>Własne tekstury, najwyżej jedna na materiał.</summary>
     public IReadOnlyList<KitTexture> Textures { get; init; } = [];
 
+    /// <summary>To, co namalowano pędzlem, najwyżej jeden obraz na materiał. Leży na teksturze i na zmienionych kolorach, a puste miejsca są przezroczyste.</summary>
+    public IReadOnlyList<KitTexture> Paint { get; init; } = [];
+
+    /// <summary>Naklejone obrazki, od spodu do wierzchu.</summary>
+    public IReadOnlyList<KitDecal> Decals { get; init; } = [];
+
+    /// <summary>Na teksturze części leży coś namalowanego albo naklejonego.</summary>
+    [JsonIgnore]
+    public bool HasLayers => Paint.Count + Decals.Count > 0;
+
+    /// <summary>Zmieniony kształt.</summary>
+    public KitShape Shape { get; init; } = KitShape.Original;
+
     /// <summary>Zmieniony materiał.</summary>
     public KitFinish Finish { get; init; } = KitFinish.Original;
 
@@ -127,7 +140,8 @@ public sealed record ModelKit(string Name, string Model)
     [JsonIgnore]
     public IReadOnlyCollection<string> Files =>
         [.. Parts.Select(part => part.File).Where(file => file.Length > 0).Concat(Parts.Select(part => part.Origin?.Copy).Append(Copy).OfType<string>())
-            .Concat(Parts.SelectMany(part => part.Textures).Select(texture => texture.File)).Distinct(StringComparer.OrdinalIgnoreCase)];
+            .Concat(Parts.SelectMany(part => part.Textures.Concat(part.Paint)).Select(texture => texture.File)).Concat(Parts.SelectMany(part => part.Decals).Select(decal => decal.File))
+            .Concat(Variants.Select(variant => variant.Look).Append(Look).SelectMany(look => look.Moves).Select(move => move.Sound?.File ?? "").Where(file => file.Length > 0)).Distinct(StringComparer.OrdinalIgnoreCase)];
 
     /// <summary>Skrót kształtu siatki, dla której powstało cięcie. Po nim widać, że mod podmienił model.</summary>
     public string Shape { get; init; } = "";
@@ -143,6 +157,12 @@ public sealed record ModelKit(string Name, string Model)
 
     /// <summary>Nowy wygląd dostaje też jednostka na mapie przygody, gdzie gra ma dla niej osobny, prostszy model.</summary>
     public bool IsOnMap { get; init; } = true;
+
+    /// <summary>Gęstszy model trafia na mapę przygody w uproszczonej kopii, która ma najwyżej tyle trójkątów. Null oznacza, że bez granicy.</summary>
+    public int? MapLimit { get; init; } = UsualMapLimit;
+
+    // Modele z gry mają na mapie poniżej tysiąca trójkątów, a w bitwie około dwóch tysięcy. Tyle wystarcza, żeby z kamery mapy nie było widać różnicy.
+    public const int UsualMapLimit = 4000, LeastMapLimit = 500, MostMapLimit = 20_000;
 
     /// <summary>Kto dostaje zmienione ruchy, gdy ma je też inna jednostka.</summary>
     public KitReach Reach { get; init; }

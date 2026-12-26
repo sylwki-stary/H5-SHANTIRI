@@ -170,6 +170,8 @@ public sealed class ModelKitTests : IDisposable
         Assert.True(KitTexture.IsNameOf(texture.File));
         Assert.False(KitTexture.IsNameOf(part.File));
         var changed = part with { Textures = [texture], Finish = new(Gloss: 0.5f, IsGlowing: true), Removed = KitOrigin.Pack([1, 9]), Motion = new(KitMotionKind.Bone, "Head"), IsMirrored = true, HidesBody = true, Group = KitGroup.Head, Dyes = [new("#14506e", "#701f1a")],
+            Paint = [new("Skóra", "Kaptur.tekstura-1.png")], Decals = [new("herb", "Lew", "Lew.tekstura-2.png", 3, 0.2f, 0.3f, 0.5f, 45, 0.8f) { IsFlipped = true }],
+            Shape = new KitShape(2, 1.5f, -0.5f, 30, 90, 0.2f).WithAxis(KitAxis.Height, new(1, 2, 3), new(0, 0, 4)),
             Effects = [new("ogien", "Ogień", "Fx/Fire.(Effect).xdb", 0.5f) { Triangle = 7, Spots = 3, From = 0.4f, Speed = 2, X = 1, TurnZ = 90 }] };
         store.Save(kit.WithPart(changed));
 
@@ -180,11 +182,38 @@ public sealed class ModelKitTests : IDisposable
         Assert.Equal(changed.Textures, loaded.Textures);
         Assert.Equal([1, 9], Enumerable.Range(0, 20).Where(triangle => KitOrigin.Has(loaded.Removed, triangle)));
         Assert.Equal(changed.Effects, loaded.Effects);
-        Assert.Equal(changed, loaded with { Effects = changed.Effects, Dyes = changed.Dyes, Textures = changed.Textures, Removed = changed.Removed });
+        Assert.Equal(changed.Paint, loaded.Paint);
+        Assert.Equal(changed.Decals, loaded.Decals);
+        Assert.Equal((true, new System.Numerics.Vector3(0, 0, 4)), (loaded.HasLayers, loaded.Shape.Along));
+        Assert.Equal(changed, loaded with { Paint = changed.Paint, Decals = changed.Decals, Effects = changed.Effects, Dyes = changed.Dyes, Textures = changed.Textures, Removed = changed.Removed });
         // Ten sam plik drugi raz już jest, ale na innym miejscu to inna część.
         Assert.Equal(part.Id, store.FindSame(kit, "head", [1, 2, 3])?.Id);
         Assert.Null(store.FindSame(kit, null, [1, 2, 3]));
         Assert.Null(store.FindSame(kit, "head", [1, 2, 4]));
+    }
+
+    [Fact]
+    public void Recording_belongs_to_the_look_and_disappears_when_nothing_uses_it()
+    {
+        var store = new ModelKitStore(_folder.Path);
+        var kit = store.Add(Kit);
+        var (cry, old) = (store.AddSound(kit, "Okrzyk: 1", [.. "OggS"u8, 1]), store.AddSound(kit, "Stary", [.. "RIFF"u8, 1]));
+        Assert.EndsWith(".ogg", cry.File, StringComparison.Ordinal);
+        Assert.EndsWith(".wav", old.File, StringComparison.Ordinal);
+        Assert.True(KitSound.IsNameOf(cry.File));
+        Assert.False(KitSound.IsNameOf("Kaptur.wav"));
+        Assert.Equal(cry.File, store.AddSound(kit, "Okrzyk: 1", [.. "OggS"u8, 1]).File);
+
+        kit = kit with { Look = kit.Look.WithMove(new("cios") { Sound = cry with { Volume = 0.5f } }).WithMove(new("marsz") { Sound = new("cisza") }), MapLimit = null };
+        store.Save(kit);
+        var loaded = Assert.Single(store.Load(out _));
+        Assert.Equal(kit.Look.Moves, loaded.Look.Moves);
+        Assert.Equal((true, null), (loaded.Look.FindMove("marsz").Sound!.IsSilent, loaded.MapLimit));
+        Assert.Contains(cry.File, loaded.Files);
+        store.RemoveOldTextures(loaded);
+        Assert.Equal([true, false], new[] { cry, old }.Select(sound => File.Exists(Path.Combine(store.GetFolder(kit), sound.File))));
+        // Animacja, która wróciła do dźwięku z gry, niczego już nie zmienia.
+        Assert.Empty(new KitLook().WithMove(new("cios") { Sound = cry }).WithMove(new("cios")).Moves);
     }
 
     [Fact]

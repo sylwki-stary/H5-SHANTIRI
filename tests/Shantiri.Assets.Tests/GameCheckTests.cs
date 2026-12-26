@@ -146,7 +146,7 @@ public sealed class GameCheckTests : IDisposable
 
         public SceneObject? Find(SceneContent scene, SceneCamera camera, ModelPose? pose, System.Numerics.Vector2 point, float aspect) => null;
 
-        public (int Part, int Triangle)? Find(ModelContent model, SceneCamera camera, ModelPose? pose, System.Numerics.Vector2 point, float aspect) => null;
+        public ModelHit? Find(ModelContent model, SceneCamera camera, ModelPose? pose, System.Numerics.Vector2 point, float aspect) => null;
 
         public void Dispose()
         {

@@ -76,7 +76,8 @@ internal sealed class UnitFiles(ResourceLibrary game, ResourceLibrary clean, Res
             return null;
         _own.Add(file.Path);
         if (monster.Find("Model") is not { } own || !SceneReader.IsSet(own) || own.Link is { File: { } known, ObjectId: null } && known.Path.Equals(model.Path, StringComparison.OrdinalIgnoreCase))
-            return new(file, KitMapFit.Same);
+            // Opis z własnym modelem musi mieć też własne ruchy, bo badania nie mówią, czy gra weźmie wtedy ruchy z bitwy.
+            return new(file, KitMapFit.Same) { CanSimplify = monster.Find("AnimSet") is { } moves && SceneReader.IsSet(moves) };
         if (FindSkeleton(clean.ReadObject(clean.GetFile(model.Path)!)) is not { } bones)
             return new(file, KitMapFit.OtherBones);
         // Zestaw animacji mapy powstał dla szkieletu jej modelu.
@@ -102,16 +103,22 @@ internal sealed class UnitFiles(ResourceLibrary game, ResourceLibrary clean, Res
 
     /// <summary>Dokłada do modelu z bitwy opisy z mapy przygody i nowe ikony.</summary>
     /// <param name="isOnMap">Jednostka na mapie ma dostać model z bitwy.</param>
-    public ModelImport AddTo(ModelImport import, bool isOnMap, Func<int, TextureImage>? drawIcon)
+    /// <param name="limit">Najwięcej trójkątów na mapie. Gęstszy model trafia tam w uproszczonej kopii. Null oznacza, że nie ma granicy.</param>
+    public ModelImport AddTo(ModelImport import, bool isOnMap, int? limit, Func<int, TextureImage>? drawIcon)
     {
         var added = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
         // Bez zmian w modelu mapa zostaje przy swoim, prostszym.
-        foreach (var map in isOnMap && import.Files.Count > 0 ? Found.Maps.Where(map => map.Fit == KitMapFit.Fits) : [])
+        KitMapUnit[] maps = import.Files.Count == 0 ? [] : [.. Found.Maps.Where(map => map.Fit == KitMapFit.Fits ? isOnMap : map.CanSimplify)];
+        var simple = maps.Length > 0 && limit is { } most ? MapModel.Create((ResourceLibrary)import.Library, model, most) : null;
+        foreach (var map in maps.Where(map => map.Fit == KitMapFit.Fits || simple is not null))
         {
             var text = clean.Read(clean.GetFile(map.File.Path)!, bytes => new XdbText(map.File, bytes));
-            new ObjectText(text, text.Root).SetLink("Model", model.Path, "Model");
+            new ObjectText(text, text.Root).SetLink("Model", simple is null ? model.Path : MapModel.FindPath(model.Path), "Model");
             added[map.File.Path] = text.Write(keepsFolder: true);
         }
+        if (added.Count > 0)
+            foreach (var (path, content) in simple ?? new Dictionary<string, byte[]>())
+                added[path] = content;
         var users = import.Users.Where(path => !_own.Contains(path));
         if (drawIcon is not null)
             foreach (var icon in Found.Icons)

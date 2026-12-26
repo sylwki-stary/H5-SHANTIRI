@@ -4,51 +4,12 @@ using Shantiri.Core;
 
 namespace Shantiri.GUI.Views;
 
-/// <summary>Jednostka poza bitwą: na mapie przygody i na ikonie.</summary>
+/// <summary>Ikona jednostki.</summary>
 internal sealed partial class ModelKitModel
 {
-    /// <summary>Od tylu trójkątów program uprzedza, że mapa może zwolnić. Modele z gry mają na mapie poniżej tysiąca.</summary>
-    private const int HeavyModel = 20_000;
-
-    /// <summary>Mniejszej różnicy wielkości na mapie nie widać.</summary>
-    private const float SameSize = 0.1f;
-
     private const int IconSize = 128;
 
     private KitUnits _units = KitUnits.None;
-
-    // Mapa przygody
-
-    public bool HasMap => IsReady && _units.Maps.Any(map => map.Fit == KitMapFit.Fits);
-
-    /// <summary>Nowy wygląd dostaje też jednostka na mapie przygody.</summary>
-    public bool IsOnMap
-    {
-        get => HasMap && _kit!.IsOnMap;
-        set
-        {
-            if (!HasMap || value == _kit!.IsOnMap)
-                return;
-            EndPlacing();
-            Change(_kit with { IsOnMap = value });
-            Refresh();
-        }
-    }
-
-    public string MapNote => !IsReady || _library is not { HasLinks: true } ? ""
-        : HasMap ? _kit!.IsOnMap ? "Gra ma na mapie osobny, prostszy model. Po zapisie będzie tam ten sam co w bitwie. Animacje zostają z mapy." : "Na mapie zostanie prostszy model z gry."
-        : _units.Maps.Count == 0 ? "Żadna jednostka z mapy nie używa tego modelu."
-        : _units.Maps.Any(map => map.Fit == KitMapFit.OtherBones) ? "Na mapie jednostka zostanie taka jak w grze, bo jej model ma tam inny szkielet."
-        : "Mapa pokazuje ten sam model co bitwa, więc zmieni się razem z nią.";
-
-    public string MapWarning => string.Join(' ', (string[])
-    [
-        .. !IsOnMap || _view is not { Triangles: > HeavyModel } view ? [] : (string[])[$"Ten model ma {view.Triangles:N0} trójkątów, a mapa rysuje go osobno dla każdej grupy. Gdy gra na mapie zwolni, wyłącz tę opcję."],
-        .. !IsOnMap || _units.Maps.FirstOrDefault(map => map.Fit == KitMapFit.Fits && Math.Abs(map.Scale - 1) > SameSize) is not { } map ? []
-            : (string[])[$"Na mapie jednostka będzie {(map.Scale > 1 ? "większa" : "mniejsza")} niż w grze o około {Math.Abs(map.Scale - 1) * 100:0}%."],
-    ]);
-
-    // Ikona
 
     private bool _isIconing, _isDrawingIcon, _isIconOutdated;
     private IconKey? _drawnIcon; // Null, gdy nie ma nowej ikony.
@@ -233,7 +194,8 @@ internal sealed partial class ModelKitModel
     private string DescribeSaved(ModelImport import)
     {
         var (isOnMap, hasIcon) = (_units.Maps.Any(map => import.Files.ContainsKey(map.File.Path)), _units.Icons.Any(icon => import.Files.ContainsKey(icon.File.Path)));
-        return isOnMap && hasIcon ? "\nTen sam wygląd jest na mapie przygody, a jednostka ma nową ikonę." : isOnMap ? "\nTen sam wygląd jest też na mapie przygody." : hasIcon ? "\nJednostka ma nową ikonę." : "";
+        var map = IsTooDense ? $"jest też, uproszczony do {LimitText} trójkątów," : "jest też";
+        return isOnMap && hasIcon ? $"\nTen sam wygląd {map} na mapie przygody, a jednostka ma nową ikonę." : isOnMap ? $"\nTen sam wygląd {map} na mapie przygody." : hasIcon ? "\nJednostka ma nową ikonę." : "";
     }
 
     /// <summary>Od czego zależy obrazek. Listy i cięcie porównuje się po tym, czy to te same obiekty, bo każda zmiana tworzy nowe.</summary>

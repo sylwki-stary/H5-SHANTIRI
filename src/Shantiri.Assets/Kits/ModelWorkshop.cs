@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using Shantiri.Assets.Content;
@@ -17,6 +18,9 @@ internal sealed class ModelWorkshop : IModelWorkshop
     private const float SpreadDistance = 0.22f;
     private const float BrushSize = 0.1f;
 
+    /// <summary>Dalej niż tyle wielkości modelu pędzel przeskakuje na inną powierzchnię.</summary>
+    private const float StrokeReach = 0.15f;
+
     private readonly ResourceLibrary _game, _clean;
     private readonly ResourceLibrary _base; // Oryginały, a przy zestawie od wersji z moda także jej pliki.
     private readonly IReadOnlyDictionary<string, byte[]>? _copied;
@@ -34,8 +38,9 @@ internal sealed class ModelWorkshop : IModelWorkshop
     private readonly Dictionary<string, (DateTime Time, ReadyPart Part)> _ready = [];
     private readonly Dictionary<string, (ReadyPart Part, KitPart Known, byte[] Cut, PlacedPart Placed)> _placed = [];
     private readonly Lazy<(PartPlacer Placer, PartRig Rig, BodyCover Cover)> _tools;
-    private readonly Dictionary<string, (ReadyPart Source, string Key, ReadyPart Part)> _covered = [], _dyed = [], _decorated = [];
+    private readonly Dictionary<string, (ReadyPart Source, string Key, ReadyPart Part)> _covered = [], _dyed = [], _layered = [], _decorated = [];
     private readonly ConditionalWeakTable<ReadyPart, EmbeddedPart> _embedded = []; // Suwak materiału zmienia go wiele razy, a obrazy są wciąż te same.
+    private readonly ConcurrentDictionary<string, TextureImage> _pictures = new(StringComparer.OrdinalIgnoreCase); // Nazwa pliku ma w sobie skrót treści.
     private readonly Dictionary<string, RelativeModel> _relatives = [];
     private readonly Dictionary<string, (byte[] Cut, ReadyPart Part)> _borrowed = [];
     private readonly Dictionary<string, (byte[] Cut, ReadyPart Part)> _painted = [];
@@ -46,6 +51,7 @@ internal sealed class ModelWorkshop : IModelWorkshop
     private readonly Lazy<ModelContent> _unchanged;
     private (ReadyPart? Source, ReadyPart Part, Dictionary<int, TextureMap> Maps) _textures = (null, null!, []);
     private (ReadyPart? Part, byte[]? Removed, PieceFinder? Finder) _pieces;
+    private (PaintStroke Stroke, ReadyPart Part)? _stroke;
 
     public ModelWorkshop(ResourceLibrary game, ModelKit kit, string folder, IAnimator animator, Func<byte[], TextureImage>? decode)
     {
@@ -63,7 +69,7 @@ internal sealed class ModelWorkshop : IModelWorkshop
         _tools = new(CreateTools);
         _shape = new(() => new(_source.Skeleton, _size));
         _units = new(() => new(game, _clean, Model));
-        _moves = new(() => new(game, _clean, Model, _source.Skeleton, animator, _units.Value));
+        _moves = new(() => new(game, _clean, Model, _source.Skeleton, animator, _units.Value, ReadFile));
         _unchanged = new(() => (_clean.GetFile(model) ?? Model) is var file && _clean.ReadModel(file, _clean.ReadObject(file)) is { } content ? content
             : throw new InvalidDataException($"Nie da się pokazać oryginału modelu {model}."));
         _vertices = new(() => [.. _source.Parts.Select(part => GamePiece.ReadVertices(part).ToArray())]);
@@ -290,7 +296,8 @@ internal sealed class ModelWorkshop : IModelWorkshop
         if (other._source.Skeleton is not { } bones || _source.Skeleton is not { } skeleton)
             throw new InvalidDataException("Części można przenosić tylko między modelami, które mają szkielet.");
         // Kolory zostają ustawieniem, żeby dało się je dalej zmieniać. Położenie i ruch liczą się na tamtym ciele, więc trafiają do siatki.
-        var ready = Embed(new BoneMatch(bones, skeleton).Move(other.Place(from.WithPart(known with { Dyes = [], Finish = KitFinish.Original }), part).Part));
+        // Malowanie leży na nich, więc razem z nim także kolory zostają w teksturze na stałe.
+        var ready = Embed(new BoneMatch(bones, skeleton).Move(other.Place(from.WithPart(known with { Dyes = known.HasLayers ? known.Dyes : [], Finish = KitFinish.Original }), part).Part));
         var slot = known.Slot is null ? null : from.Slots.First(slot => slot.Id == known.Slot) is { IsWhole: true } whole ? kit.Slots.FirstOrDefault(slot => slot.IsWhole && slot.Name == whole.Name)
             : kit.Slots.FirstOrDefault(slot => slot.Id == known.Slot);
         return Check(kit, GltfReader.Read(PartReader.Write(ready, _scene.Value, known.Name)), known.Name, slot?.Id, isPulled: true);
@@ -403,8 +410,15 @@ internal sealed class ModelWorkshop : IModelWorkshop
         // Siatka, z której nic nie zostało, znika z modelu. Animacje zostają z gry.
         var answers = _source.Parts.ToDictionary(part => $"part:{part.Name}/{_source.Materials[part.Material].Name}", _ => 0);
         var importer = new ModelImporter(_source, scene with { Nodes = nodes, Meshes = meshes, Materials = materials, Images = images, Animations = [] }, _animator, _decode, answers, isExact: true);
-        var import = _units.Value.AddTo(ModelExchange.CreateImport(_game, _clean, Model, _original, importer, _copied), kit.IsOnMap, drawIcon);
+        var import = _units.Value.AddTo(ModelExchange.CreateImport(_game, _clean, Model, _original, importer, _copied), kit.IsOnMap, kit.MapLimit, drawIcon);
         return _moves.Value.AddTo(import, kit, look, FindEffects(kit, look));
+    }
+
+    public ModelContent? ShowOnMap(ModelKit kit, KitLook look)
+    {
+        var import = Compose(kit, look with { Icon = null, Moves = [] });
+        var file = import.Files.ContainsKey(MapModel.FindPath(Model.Path)) ? import.Library.GetFile(MapModel.FindPath(Model.Path)) : null;
+        return file is null ? null : ((ResourceLibrary)import.Library).ReadModel(file, ((ResourceLibrary)import.Library).ReadObject(file));
     }
 
     // Efekty i ruch
@@ -418,6 +432,8 @@ internal sealed class ModelWorkshop : IModelWorkshop
         return _moves.Value.Show(animation, look.FindMove(animation.Key), FindEffects(kit, look));
     }
 
+    public KitSound? FindSound(ModelAnimation animation, KitLoan? loan) => _moves.Value.FindSound(animation, loan);
+    public void CheckRecording(byte[] file) => SoundReader.Read(file);
     public IReadOnlyList<KitLoan> FindLoans(string model) => _moves.Value.FindLoans(model);
     public IReadOnlyList<string> FindSharers(ModelKit kit, KitLook look) => _moves.Value.FindSharers(kit, look, FindOwn(kit, look).Any(own => kit.FindPart(own.Part)!.Effects.Count > 0));
     public KitEffectFacts CheckEffect(string file) => _moves.Value.Check(file);
@@ -558,9 +574,13 @@ internal sealed class ModelWorkshop : IModelWorkshop
 
     private IEnumerable<(ModelPart, KitPiece)> CreateOriginal(ModelKit kit, int slot, Vector3 move, HashSet<int> hidden, KitProportions proportions)
     {
+        var materials = new List<int>(); // W tej samej kolejności, w jakiej ma je kopia tej części z gry.
         foreach (var (index, part) in _source.Parts.Index())
         {
-            int[] triangles = [.. FindTriangles(kit, slot, index).Where(triangle => !hidden.Contains(_mesh.GetGlobal(index, triangle)))];
+            var triangles = FindTriangles(kit, slot, index);
+            if (triangles.Length > 0 && !materials.Contains(part.Material))
+                materials.Add(part.Material);
+            triangles = [.. triangles.Where(triangle => !hidden.Contains(_mesh.GetGlobal(index, triangle)))];
             if (triangles.Length == 0)
                 continue;
             int[] corners = [.. triangles.SelectMany(triangle => Enumerable.Range(triangle * 3, 3)).Select(corner => (int)part.Content.Indices[corner])];
@@ -569,7 +589,7 @@ internal sealed class ModelWorkshop : IModelWorkshop
                 : used.AsParallel().AsOrdered().Select(vertex => Reshape(part.Content.Vertices[vertex], ModelExporter.ReadInfluences(part.Content.Skin[vertex]).ToArray(), proportions)).ToArray();
             var mesh = new MeshPart([.. vertices.Select(vertex => vertex with { Position = vertex.Position + move })],
                 [.. indices.Select(vertex => (ushort)vertex)], part.Content.Skin.Length == 0 ? [] : [.. used.Select(vertex => part.Content.Skin[vertex])]);
-            yield return (new(mesh, _source.Materials[part.Material].Look) { MeshName = part.Name }, new(kit.Slots[slot].Id, null, [.. triangles.Select(triangle => _mesh.GetGlobal(index, triangle))]));
+            yield return (new(mesh, _source.Materials[part.Material].Look) { MeshName = part.Name }, new(kit.Slots[slot].Id, null, [.. triangles.Select(triangle => _mesh.GetGlobal(index, triangle))]) { Material = materials.IndexOf(part.Material) });
         }
     }
 
@@ -593,7 +613,7 @@ internal sealed class ModelWorkshop : IModelWorkshop
                 Center = placed.Center + move,
             };
         }
-        var before = PartPlacer.FindCenter(placed.Part);
+        var before = PartPlacer.FindMiddle(placed.Part);
         var part = placed.Part with
         {
             Meshes = [.. placed.Part.Meshes.Select(mesh => mesh with { Vertices = mesh.Vertices.AsParallel().AsOrdered().Select(vertex =>
@@ -602,7 +622,7 @@ internal sealed class ModelWorkshop : IModelWorkshop
                 return vertex with { Position = position, Normal = normal };
             }).ToArray() })],
         };
-        return placed with { Part = part, Center = placed.Center + PartPlacer.FindCenter(part) - before };
+        return placed with { Part = part, Center = placed.Center + PartPlacer.FindMiddle(part) - before };
     }
 
     private GltfPrimitive Reshape(GltfPrimitive part, KitProportions proportions)
@@ -628,7 +648,7 @@ internal sealed class ModelWorkshop : IModelWorkshop
         foreach (var (index, mesh) in part.Meshes.Index())
         {
             var built = PartBuilder.Build(mesh, [], [.. Enumerable.Repeat(-1, mesh.Indices.Length)], _source.Skeleton is not null, out _);
-            yield return (new(built.ToMeshPart(move), part.Looks[index]) { MeshName = PartReader.NameMesh(id, index) }, new(slot, id, []) { Center = placed.Center, Stretch = stretch, Numbers = mesh.Numbers.Length == 0 ? [] : [.. built.Sources.Select(triangle => mesh.Numbers[triangle])] });
+            yield return (new(built.ToMeshPart(move), part.Looks[index]) { MeshName = PartReader.NameMesh(id, index) }, new(slot, id, []) { Material = mesh.Material, Center = placed.Center, Stretch = stretch, Numbers = mesh.Numbers.Length == 0 ? [] : [.. built.Sources.Select(triangle => mesh.Numbers[triangle])] });
         }
     }
 
@@ -678,8 +698,22 @@ internal sealed class ModelWorkshop : IModelWorkshop
     private ReadyPart LoadMirrored(ModelKit kit, string id)
     {
         var known = kit.FindPart(id)!;
-        var part = Trim(known, Load(kit, id));
+        var part = Reshape(kit, known, Trim(known, Load(kit, id)));
         return known.IsMirrored ? _tools.Value.Rig.Mirror(part) : part;
+    }
+
+    /// <summary>Część w zmienionym kształcie. Przy krawędzi cięcia zostaje taka sama, żeby nie zrobiła się szpara.</summary>
+    private ReadyPart Reshape(ModelKit kit, KitPart known, ReadyPart part) =>
+        known.Shape.IsOriginal ? part : PartShaper.Shape(part, known.Shape, FindEdgePlaces(kit, known), PartPlacer.EdgeReach * _size);
+
+    /// <summary>Punkty krawędzi cięcia. Puste, gdy część żadnej nie ma.</summary>
+    private IReadOnlyList<Vector3> FindEdgePlaces(ModelKit kit, KitPart known) => known.Slot is { } slot ? CreateEdge(kit, FindSlot(kit, slot)).Places : [];
+
+    public KitShape FindShape(ModelKit kit, string part, KitAxis? axis)
+    {
+        CheckShape(kit);
+        var known = kit.FindPart(part)!;
+        return PartShaper.Fit(Trim(known, Load(kit, part)), known.Shape, axis, FindEdgePlaces(kit, known), _source.Skeleton);
     }
 
     private static ReadyPart Trim(KitPart known, ReadyPart part) => known.Removed.Length == 0 ? part : GamePiece.Keep(part, triangle => !KitOrigin.Has(known.Removed, triangle));
@@ -688,7 +722,7 @@ internal sealed class ModelWorkshop : IModelWorkshop
     private PlacedPart Place(ModelKit kit, string id)
     {
         var (part, known) = (Load(kit, id), kit.FindPart(id)!);
-        var placed = PlaceMeshes(kit, id, part, known with { Dyes = [], Textures = [], Finish = KitFinish.Original });
+        var placed = PlaceMeshes(kit, id, part, known with { Dyes = [], Textures = [], Paint = [], Decals = [], Finish = KitFinish.Original });
         // Fragmenty tekstury zależą od całej części, więc zostają takie same także po usunięciu kawałka.
         var decorated = Decorate(known, part);
         return decorated == part ? placed : placed with
@@ -712,8 +746,9 @@ internal sealed class ModelWorkshop : IModelWorkshop
         var ready = Trim(known, part);
         if (ready.Meshes.Count == 0)
             return new(ready, Vector3.Zero); // Pędzel zabrał temu miejscu wszystkie trójkąty albo użytkownik wszystkie usunął.
+        ready = Reshape(kit, known, ready);
         var (placer, rig, cover) = _tools.Value;
-        var placed = placer.Place(known.IsMirrored ? rig.Mirror(ready) : ready, known.Place, known.Slot is { } slot && !known.Place.IsOriginal ? CreateEdge(kit, FindSlot(kit, slot)).Places : []);
+        var placed = placer.Place(known.IsMirrored ? rig.Mirror(ready) : ready, known.Place, known.Place.IsOriginal ? [] : FindEdgePlaces(kit, known));
         if (known is { IsAddition: true, HidesBody: true })
             placed = placed with { Hidden = cover.FindHidden(placed.Part) };
         if (kit.CanChooseMotion(known))
@@ -731,16 +766,16 @@ internal sealed class ModelWorkshop : IModelWorkshop
     /// </summary>
     private ReadyPart Decorate(KitPart known, ReadyPart part)
     {
-        if (known.Dyes.Count == 0 && known.Textures.Count == 0 && known.Finish.IsOriginal)
+        if (known.Dyes.Count == 0 && known.Textures.Count == 0 && !known.HasLayers && known.Finish.IsOriginal)
             return part;
-        var key = $"{known.File}|{string.Join('|', known.Textures)}|{string.Join('|', known.Dyes)}|{known.Finish}";
+        var key = $"{known.File}|{string.Join('|', known.Textures)}|{string.Join('|', known.Dyes)}|{DescribeLayers(known)}|{known.Finish}";
         lock (_lock)
             if (_decorated.Values.FirstOrDefault(item => item.Key == key && item.Source == part) is { Part: { } same })
             {
                 _decorated[known.Id] = (part, key, same);
                 return same;
             }
-        var ready = Dye(known, Cover(known, part));
+        var ready = AddLayers(known, part, Dye(known, Cover(known, part)));
         if (!known.Finish.IsOriginal)
         {
             var (embedded, images) = _embedded.GetValue(ready, source => EmbeddedPart.Create(GamePiece.Embed(source, _source)));
@@ -775,15 +810,155 @@ internal sealed class ModelWorkshop : IModelWorkshop
         lock (_lock)
             if (_covered.Values.FirstOrDefault(item => item.Key == key && item.Source == part) is { Part: { } same })
                 return same;
-        var ready = PartFinisher.Cover(part, GamePiece.Embed(part, _source), known.Textures, name =>
-        {
-            var path = Path.Combine(_folder, name);
-            return File.Exists(path) ? File.ReadAllBytes(path) : throw new InvalidDataException($"W folderze zestawu nie ma tekstury {name}.");
-        });
+        var ready = PartFinisher.Cover(part, GamePiece.Embed(part, _source), known.Textures, ReadFile);
         lock (_lock)
             _covered[known.Id] = (part, key, ready);
         return ready;
     }
+
+    private byte[] ReadFile(string name)
+    {
+        var path = Path.Combine(_folder, name);
+        return File.Exists(path) ? File.ReadAllBytes(path) : throw new InvalidDataException($"W folderze zestawu nie ma pliku {name}.");
+    }
+
+    private static string DescribeLayers(KitPart known) => $"{string.Join('|', known.Paint)}|{string.Join('|', known.Decals)}|{known.Decals.Count > 0 && known.IsMirrored}";
+
+    /// <summary>Kładzie na teksturach to, co namalowano i naklejono.</summary>
+    /// <param name="source">Część z pliku, bez usuniętych kawałków i zmian kształtu. Na niej leżą naklejki.</param>
+    private ReadyPart AddLayers(KitPart known, ReadyPart source, ReadyPart part)
+    {
+        if (!known.HasLayers)
+            return part;
+        var key = DescribeLayers(known);
+        lock (_lock)
+            if (_layered.Values.FirstOrDefault(item => item.Key == key && item.Source == part) is { Part: { } same })
+                return same;
+        var open = GamePiece.Embed(part, _source);
+        var changed = new ConcurrentBag<(int, TextureImage)>();
+        Parallel.ForEach(source.Meshes.Select(mesh => mesh.Material).Distinct(), material =>
+        {
+            var paint = known.Paint.FirstOrDefault(texture => texture.Material == source.Materials[material].Name);
+            if (paint is null && known.Decals.Count == 0)
+                return;
+            var image = open.Materials[material].Image is >= 0 and var number ? PngFile.Read(open.Images[number].File) : CreatePlain(open.Materials[material].Color);
+            var layer = paint is null ? null : PngFile.Read(ReadFile(paint.File));
+            var size = layer is null ? PartPainter.FindSize(image.Width, image.Height) : (layer.Width, layer.Height);
+            var decals = StampDecals(known, source, material, size);
+            if (layer is not null)
+                image = PartPainter.Merge(image, layer);
+            if (decals is not null)
+                image = PartPainter.Merge(image, decals);
+            if (layer is not null || decals is not null)
+                changed.Add((material, image));
+        });
+        var ready = changed.IsEmpty ? part : PartFinisher.Replace(part, open, changed);
+        lock (_lock)
+            _layered[known.Id] = (part, key, ready);
+        return ready;
+    }
+
+    /// <summary>Materiał bez tekstury to sam kolor.</summary>
+    private static TextureImage CreatePlain(Vector4 color)
+    {
+        const int side = 256;
+        byte[] pixel = [Scale(color.Z), Scale(color.Y), Scale(color.X), 255];
+        return new(side, side, [.. Enumerable.Repeat(pixel, side * side).SelectMany(value => value)]);
+
+        static byte Scale(float value) => (byte)Math.Clamp(value * 255, 0, 255);
+    }
+
+    /// <summary>Obraz z naklejkami dla jednego materiału albo null, gdy żadna go nie dotyka.</summary>
+    private TextureImage? StampDecals(KitPart known, ReadyPart source, int material, (int Width, int Height) size)
+    {
+        if (known.Decals.Count == 0)
+            return null;
+        var (surface, layer) = (PaintSurface.Create(source.Meshes.Where(mesh => mesh.Material == material)), PartPainter.CreateLayer(size.Width, size.Height));
+        foreach (var decal in known.Decals)
+            if (FindAnchor(source, decal) is var (center, normal))
+            {
+                // Góra obrazka to góra modelu, a na poziomej ścianie jego tył.
+                var up = Vector3.UnitZ - normal * normal.Z;
+                if (up.LengthSquared() < 0.02f)
+                    up = Vector3.UnitY - normal * normal.Y;
+                up = Vector3.TransformNormal(Vector3.Normalize(up), Matrix4x4.CreateFromAxisAngle(normal, -decal.Turn * MathF.PI / 180));
+                // Część po drugiej stronie ciała jest odbiciem pliku, więc bez tego napis byłby na niej wspak.
+                PartPainter.Stamp(surface, layer, OpenPicture(decal.File), center, normal, up, decal.Size, decal.Opacity, decal.IsFlipped != known.IsMirrored);
+            }
+        return PartPainter.IsEmpty(layer) ? null : layer;
+    }
+
+    private TextureImage OpenPicture(string file) => _pictures.GetOrAdd(file, name => PngFile.Read(ReadFile(name)));
+
+    /// <summary>Miejsce naklejki i kierunek, w który jest zwrócona. Null, gdy w części nie ma już tego trójkąta.</summary>
+    private static (Vector3 Center, Vector3 Normal)? FindAnchor(ReadyPart part, KitDecal decal)
+    {
+        if (FindTriangle(part, decal.Triangle) is not var (a, b, c))
+            return null;
+        var normal = Vector3.Normalize(PaintSurface.Create([new ImportedPart("", "", 0, [a, b, c], [0, 1, 2], true, false)]).FindFace(0));
+        return float.IsFinite(normal.X) ? (a.Position + (b.Position - a.Position) * decal.B + (c.Position - a.Position) * decal.C, normal) : null;
+    }
+
+    // Trójkąt przecięty na linii ma dwie połowy o tym samym numerze, które leżą na jednej płaszczyźnie, więc wystarcza pierwsza.
+    private static (ImportedVertex A, ImportedVertex B, ImportedVertex C)? FindTriangle(ReadyPart part, int number)
+    {
+        foreach (var mesh in part.Meshes)
+            if (Array.IndexOf(mesh.Numbers, number) is >= 0 and var triangle)
+                return (mesh.Vertices[mesh.Indices[triangle * 3]], mesh.Vertices[mesh.Indices[triangle * 3 + 1]], mesh.Vertices[mesh.Indices[triangle * 3 + 2]]);
+        return null;
+    }
+
+    public KitDecal Stick(ModelKit kit, string part, KitDecal decal, KitView view, ModelHit hit)
+    {
+        var (source, mesh, number) = (Load(kit, part), view.Model.Parts[hit.Part].Mesh, view.Pieces[hit.Part].Numbers[hit.Triangle]);
+        if (FindTriangle(source, number) is not var (a, b, c))
+            return decal;
+        var texture = Enumerable.Range(0, 3).Aggregate(Vector2.Zero, (sum, corner) => sum + mesh.Vertices[mesh.Indices[hit.Triangle * 3 + corner]].Texture * hit.Share[corner]);
+        // Położenie z podglądu ma w sobie przesunięcie, kształt i proporcje, a miejsce na teksturze jest zawsze to samo.
+        var (side, other, point) = (b.Texture - a.Texture, c.Texture - a.Texture, texture - a.Texture);
+        var area = side.X * other.Y - side.Y * other.X;
+        var (shareB, shareC) = Math.Abs(area) < 1e-12f ? (1 / 3f, 1 / 3f) : ((point.X * other.Y - point.Y * other.X) / area, (side.X * point.Y - side.Y * point.X) / area);
+        const float usual = 0.35f, most = 0.08f;
+        if (decal.Size > 0)
+            return decal with { Triangle = number, B = shareB, C = shareC };
+        var places = source.Meshes.SelectMany(known => known.Vertices).Select(vertex => vertex.Position).ToArray();
+        var size = Vector3.Distance(places.Aggregate(Vector3.Min), places.Aggregate(Vector3.Max));
+        return decal with { Triangle = number, B = shareB, C = shareC, Size = Math.Min(size * usual, _size * most) };
+    }
+
+    public KitView Brush(ModelKit kit, string part, KitView view, ModelHit hit, KitBrush brush, bool isNew)
+    {
+        if (isNew || _stroke is null)
+        {
+            var (source, known) = (Load(kit, part), kit.FindPart(part)!);
+            var plain = Decorate(known with { Paint = [], Decals = [] }, source);
+            int[] pieces = [.. view.Pieces.Index().Where(piece => piece.Item.Part == part || piece.Item.Part is null && known.IsPainted && piece.Item.Slot == known.Slot).Select(piece => piece.Index)];
+            _stroke = (new(view, pieces, brush, brush.Radius * _size, StrokeReach * _size, material =>
+            {
+                var image = plain.Looks[plain.Meshes.Index().First(mesh => mesh.Item.Material == material).Index].Texture?.Levels[0] ?? CreatePlain(plain.Materials[material].Color);
+                var before = known.Paint.FirstOrDefault(texture => texture.Material == source.Materials[material].Name) is { } paint ? PngFile.Read(ReadFile(paint.File)) : null;
+                if (before is null)
+                {
+                    var (width, height) = PartPainter.FindSize(image.Width, image.Height);
+                    before = PartPainter.CreateLayer(width, height);
+                }
+                return (PartPainter.Resize(image, Math.Max(image.Width, before.Width), Math.Max(image.Height, before.Height)), before, StampDecals(known, source, material, (before.Width, before.Height)));
+            }), source);
+        }
+        _stroke.Value.Stroke.Move(hit);
+        return _stroke.Value.Stroke.View;
+    }
+
+    public IReadOnlyList<(string Material, byte[] Content)> EndBrush()
+    {
+        if (_stroke is not var (stroke, part))
+            return [];
+        _stroke = null;
+        return [.. stroke.Finish().Select(item => (part.Materials[item.Material].Name, PartPainter.IsEmpty(item.Layer) ? [] : PngFile.Write(item.Layer, isQuick: true)))];
+    }
+
+    public byte[] ReadPicture(byte[] file) =>
+        PngFile.Write(PartPainter.Limit(PngFile.IsPng(file) ? PngFile.Read(file) : _decode?.Invoke(file) ?? throw new InvalidDataException("Zapisz obraz w edytorze jako PNG.")), isQuick: true);
 
     private ReadyPart LoadCovered(ModelKit kit, string id) => Cover(kit.FindPart(id) ?? throw new InvalidDataException("Tej części nie ma już w zestawie."), Load(kit, id));
 
@@ -870,6 +1045,7 @@ internal sealed class ModelWorkshop : IModelWorkshop
             {
                 IsPainted = false,
                 Origin = new(model, shape, KitOrigin.Pack([.. triangles])) { Copy = copy },
+                Decals = [.. known.Decals.Where(decal => triangles.Contains(decal.Triangle))],
                 Dyes = [.. known.Dyes.Where(dye => dye.Spot is null || materials.Contains(dye.Spot.Material))
                     .Select(dye => dye.Spot is null ? dye : dye with { Spot = dye.Spot with { Material = Array.IndexOf(materials, dye.Spot.Material) } })],
             };

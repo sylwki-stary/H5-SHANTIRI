@@ -64,7 +64,7 @@ internal sealed class PartRig(BodySurface body, IReadOnlyList<GltfInfluence[]> s
             Skin = [.. vertex.Skin.Select(influence => influence with { Joint = pairs[influence.Joint] })],
         });
         // Odbity trójkąt ma wierzchołki w odwrotnej kolejności, więc bez zamiany byłby odwrócony tyłem.
-        return mirrored with { Meshes = [.. mirrored.Meshes.Select(mesh => mesh with { Indices = [.. mesh.Indices.Chunk(3).SelectMany(corners => new[] { corners[0], corners[2], corners[1] })] })] };
+        return mirrored with { Pivot = part.Pivot is { } pivot ? pivot with { X = 2 * middle - pivot.X } : null, Meshes = [.. mirrored.Meshes.Select(mesh => mesh with { Indices = [.. mesh.Indices.Chunk(3).SelectMany(corners => new[] { corners[0], corners[2], corners[1] })] })] };
     }
 
     /// <summary>Płaszczyzna między parami kości. Model zwykle stoi w zerze, ale nie musi.</summary>
