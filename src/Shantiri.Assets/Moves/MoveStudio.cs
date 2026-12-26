@@ -10,8 +10,8 @@ using Shantiri.Core;
 namespace Shantiri.Assets.Moves;
 
 /// <summary>
-/// Otwiera ruchy jednostki i zapisuje zmienione w modzie. Klip zostaje pod swoją ścieżką z gry, a zmiana zawsze liczy się od oryginału, więc kolejny
-/// zapis nie nakłada się na poprzedni.
+/// Otwiera ruchy jednostki i zapisuje zmienione w modzie. Klip zostaje pod swoją ścieżką z gry albo, gdy zmiana ma dotyczyć jednej jednostki, dostaje
+/// kopię razem z całą drogą od postaci. Zmiana zawsze liczy się od oryginału, więc kolejny zapis nie nakłada się na poprzedni.
 /// </summary>
 /// <param name="shaper">Liczy nowy klip.</param>
 public sealed class MoveStudio(IMoveShaper shaper) : IMoveStudio
@@ -52,15 +52,19 @@ public sealed class MoveStudio(IMoveShaper shaper) : IMoveStudio
         var changes = Shape(game, unit, edits);
         var isSaved = mods.Any(mod => mod.GetModelFiles(root).Count > 0);
         var blocked = new List<string>();
-        foreach (var same in changes.GroupBy(change => change.Data.Path, StringComparer.OrdinalIgnoreCase).Where(same => same.Select(change => change.Edit).Distinct().Count() > 1))
+        var isOnlyHere = edits.Reach == KitReach.OnlyHere;
+        // Własne kopie klipu mogą się różnić, a jeden wspólny plik nie.
+        foreach (var same in isOnlyHere ? [] : changes.GroupBy(change => change.Data.Path, StringComparer.OrdinalIgnoreCase).Where(same => same.Select(change => change.Edit).Distinct().Count() > 1))
             blocked.Add($"{string.Join(" i ", same.Select(change => change.Animation.Name))}: w grze to ten sam klip, więc nie mogą mieć różnych zmian.");
-        foreach (var change in changes.Where(HasOtherSpeed))
+        if (isOnlyHere && changes.SelectMany(change => new[] { unit.File.Path, change.Animation.Set?.Path, FindText(change) }).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).FirstOrDefault(IsTaken) is { } taken)
+            blocked.Add($"Plik {taken[(taken.LastIndexOf('/') + 1)..]} zmienił już w modzie projektant modeli albo import z pliku .glb. Osobna kopia ruchów zgubiłaby tamte zmiany, więc wybierz zapis dla wszystkich.");
+        foreach (var change in changes.Where(change => !isOnlyHere && HasOtherSpeed(change)))
             if (FindText(change) is { } text && IsTaken(text))
                 blocked.Add($"{change.Animation.Name}: ten sam opis animacji zmienił już w modzie projektant modeli. Tempo tego ruchu ustaw tam, a tu zostaw 100%.");
         if (blocked.Count > 0)
             return new(FindSharers(game, unit, changes), [], blocked, false, isSaved);
-        var files = CreateFiles(game, changes);
-        return new(FindSharers(game, unit, changes), [.. changes.Where(change => IsTaken(change.Data.Path)).Select(change => change.Animation.Name)], blocked,
+        var files = CreateFiles(game, unit, changes, edits.Reach);
+        return new(FindSharers(game, unit, changes), [.. changes.Where(change => !isOnlyHere && IsTaken(change.Data.Path)).Select(change => change.Animation.Name)], blocked,
             files.Count > 0 && files.All(file => ModelExchange.IsSame(game, file.Key, file.Value)), isSaved);
 
         bool IsTaken(string path) => mods.Any(mod => mod.FindOwners(path).Any(owner => owner != root));
@@ -72,7 +76,9 @@ public sealed class MoveStudio(IMoveShaper shaper) : IMoveStudio
         var check = Check(game, unit, edits);
         if (check.Blocked.Count > 0)
             throw new InvalidDataException(string.Join(' ', check.Blocked));
-        var files = CreateFiles(game, Shape(game, unit, edits));
+        if (edits.Reach == KitReach.Ask && check.Sharers.Count > 0)
+            throw new InvalidDataException("Tych samych ruchów używają inne jednostki. Najpierw wybierz, kogo ma dotyczyć zmiana.");
+        var files = CreateFiles(game, unit, Shape(game, unit, edits), edits.Reach);
         if (files.Count == 0)
             throw new InvalidDataException("Nie ma zmian do zapisania.");
         var root = unit.File.Path + Entry;
@@ -124,9 +130,11 @@ public sealed class MoveStudio(IMoveShaper shaper) : IMoveStudio
         return result;
     }
 
-    private Dictionary<string, byte[]> CreateFiles(ResourceLibrary game, IReadOnlyList<ChangedClip> changes)
+    private Dictionary<string, byte[]> CreateFiles(ResourceLibrary game, MoveUnit unit, IReadOnlyList<ChangedClip> changes, KitReach reach)
     {
         var clean = FindOriginal(game);
+        if (reach == KitReach.OnlyHere && changes.Count > 0)
+            return CreateCopies(game, clean, unit, changes);
         var files = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
         foreach (var change in changes)
             files[change.Data.Path] = GrannyWriter.WriteClip(clean.Read(change.Data, bytes => bytes), change.After.Clip, "");
@@ -135,12 +143,41 @@ public sealed class MoveStudio(IMoveShaper shaper) : IMoveStudio
             var edits = new ModelEdits(clean, clean.GetFile(file.Key!)!);
             // Gra przesuwa jednostkę według tego pola. Bez zmiany stopy ślizgałyby się po ziemi. H5-Render: docs/pseudocode/animation.md, VA 00892080
             foreach (var change in file)
-                edits.Find(change.Animation.Field).SetValue("MovementSpeed", change.After.MovementSpeed.ToString("G6", CultureInfo.InvariantCulture));
+                edits.Find(change.Animation.Field).SetValue("MovementSpeed", Format(change.After.MovementSpeed));
             foreach (var (path, content) in edits.Write())
                 files[path] = content;
         }
         return files;
     }
+
+    /// <summary>
+    /// Kopie całej drogi od postaci do klipu: zestawu, opisu animacji i samego klipu. Pod starą ścieżką zostaje tylko plik postaci, bo po niej gra
+    /// poznaje jednostkę.
+    /// </summary>
+    private static Dictionary<string, byte[]> CreateCopies(ResourceLibrary game, ResourceLibrary clean, MoveUnit unit, IReadOnlyList<ChangedClip> changes)
+    {
+        var files = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        var links = new Dictionary<string, ClipChange>(StringComparer.OrdinalIgnoreCase);
+        foreach (var change in changes)
+        {
+            var id = ModelEdits.CreateId($"{unit.File.Path}{Entry}|{change.Animation.Key}");
+            files[$"bin/Animations/{id}"] = GrannyWriter.WriteClip(clean.Read(change.Data, bytes => bytes), change.After.Clip, "");
+            links[change.Animation.Key] = new(change.Animation.Name, (text, node) =>
+            {
+                var clip = new ObjectText(text, node);
+                clip.Set("uid", $"<uid>{id}</uid>");
+                if (HasOtherSpeed(change))
+                    clip.Set("MovementSpeed", $"<MovementSpeed>{Format(change.After.MovementSpeed)}</MovementSpeed>");
+            });
+        }
+        var copier = new ObjectCopier(clean, links, ModelExchange.FindAdded(game));
+        copier.Copy(clean.GetFile(unit.File.Path)!);
+        foreach (var (path, content) in copier.Files)
+            files[path] = content;
+        return files;
+    }
+
+    private static string Format(float value) => value.ToString("G6", CultureInfo.InvariantCulture);
 
     private static bool HasOtherSpeed(ChangedClip change) => Math.Abs(change.After.MovementSpeed - change.Before.MovementSpeed) > 1e-4f;
 

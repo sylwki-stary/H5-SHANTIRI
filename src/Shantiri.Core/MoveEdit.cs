@@ -54,6 +54,9 @@ public sealed record MoveEdit
 /// <param name="Path">Plik postaci.</param>
 public sealed record UnitMoveEdits(string Path, IReadOnlyDictionary<string, MoveEdit> Moves)
 {
+    /// <summary>Kogo dotyczy zapis: tej jednostki czy wszystkich, które mają te same ruchy.</summary>
+    public KitReach Reach { get; init; }
+
     public MoveEdit Find(string key) => Moves.GetValueOrDefault(key) ?? new();
 
     /// <summary>Ruch bez zmian znika z listy.</summary>

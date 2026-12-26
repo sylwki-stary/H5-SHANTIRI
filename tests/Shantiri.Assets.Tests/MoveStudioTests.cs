@@ -29,7 +29,7 @@ public sealed class MoveStudioTests : IDisposable
     public void Saved_moves_are_what_the_preview_shows_and_always_start_from_the_original()
     {
         var (library, unit) = Open();
-        var edits = new UnitMoveEdits(Hero, new Dictionary<string, MoveEdit>()).Set(Key(unit, "move"), new() { Tempo = 2 }).Set(Key(unit, "attack00"), new() { Tempo = 0.5f });
+        var edits = Create(KitReach.Everywhere).Set(Key(unit, "move"), new() { Tempo = 2 }).Set(Key(unit, "attack00"), new() { Tempo = 0.5f });
         var check = _studio.Check(library, unit, edits);
         Assert.Equal(["Twin"], check.Sharers);
         Assert.Empty(check.Blocked);
@@ -64,12 +64,65 @@ public sealed class MoveStudioTests : IDisposable
     {
         _game.AddText(Attack, $"<BasicSkelAnim><uid>{Id}3</uid></BasicSkelAnim>");
         var (library, unit) = Open();
-        var edits = new UnitMoveEdits(Hero, new Dictionary<string, MoveEdit>()).Set(Key(unit, "move"), new() { Power = 2 }).Set(Key(unit, "attack00"), new() { Power = 3 });
+        var edits = Create(KitReach.Everywhere).Set(Key(unit, "move"), new() { Power = 2 }).Set(Key(unit, "attack00"), new() { Power = 3 });
 
         Assert.Contains("ten sam klip", Assert.Single(_studio.Check(library, unit, edits).Blocked));
         Assert.Throws<InvalidDataException>(() => _studio.Save(library, unit, edits, _game.Mod));
         Assert.Empty(_studio.Check(library, unit, edits.Set(Key(unit, "attack00"), new() { Power = 2 })).Blocked);
     }
+
+    [Fact]
+    public void Move_can_change_for_one_unit_only()
+    {
+        // Oba ruchy to w grze jeden klip, a własne kopie mogą się różnić.
+        _game.AddText(Attack, $"<BasicSkelAnim><uid>{Id}3</uid></BasicSkelAnim>");
+        var (library, unit) = Open();
+        var edits = Create(KitReach.Ask).Set(Key(unit, "move"), new() { Tempo = 2 }).Set(Key(unit, "attack00"), new() { Tempo = 0.5f });
+        Assert.Throws<InvalidDataException>(() => _studio.Save(library, unit, edits, _game.Mod));
+
+        edits = edits with { Reach = KitReach.OnlyHere };
+        Assert.Empty(_studio.Check(library, unit, edits).Blocked);
+        var files = _studio.Save(library, unit, edits, _game.Mod);
+        // Z plików gry zmienia się tylko postać, bo po jej ścieżce gra poznaje jednostkę.
+        Assert.Equal([Hero], files.Where(file => library.GetFile(file) is not null));
+
+        for (var i = 0; i < 2; i++)
+        {
+            (library, unit) = Open();
+            Assert.Equal((0.5f, 8), Play(library, "move"));
+            Assert.Equal((2, 0), Play(library, "attack00"));
+            Assert.Equal((1, 4), Play(library, "move", Twin));
+            Assert.Equal((1, 0), Play(library, "attack00", Twin));
+            var check = _studio.Check(library, unit, edits);
+            Assert.True(check.IsInGame && check.IsSaved);
+            Assert.Equal(files, _studio.Save(library, unit, edits, _game.Mod));
+        }
+
+        // Po zmianie wyboru nie zostają stare kopie.
+        edits = edits.Set(Key(unit, "attack00"), new()) with { Reach = KitReach.Everywhere };
+        _studio.Save(library, unit, edits, _game.Mod);
+        (library, unit) = Open();
+        Assert.Equal((0.5f, 8), Play(library, "move"));
+        Assert.Equal((0.5f, 8), Play(library, "move", Twin));
+        Assert.All(files.Where(file => file != Hero), file => Assert.Null(library.GetFile(file)));
+        Assert.Single(_studio.Restore(library, unit));
+        Assert.Equal((1, 4), Play(Open().Item1, "move"));
+    }
+
+    [Fact]
+    public void Copy_for_one_unit_never_drops_what_another_view_saved()
+    {
+        _game.Export();
+        _game.Edit(scene => scene with { Animations = [.. scene.Animations, scene.Animations[0] with { Name = "happy" }] });
+        _game.Exchange.Save(_game.Import(), _game.Mod, ImportTarget.Everywhere);
+        var (library, unit) = Open();
+        var edits = Create(KitReach.OnlyHere).Set(Key(unit, "attack00"), new() { Tempo = 2 });
+
+        Assert.Contains("Hero.(AnimSet).xdb", Assert.Single(_studio.Check(library, unit, edits).Blocked));
+        Assert.Empty(_studio.Check(library, unit, edits with { Reach = KitReach.Everywhere }).Blocked);
+    }
+
+    private static UnitMoveEdits Create(KitReach reach) => new(Hero, new Dictionary<string, MoveEdit>()) { Reach = reach };
 
     private (IResourceLibrary, MoveUnit) Open()
     {
@@ -81,14 +134,14 @@ public sealed class MoveStudioTests : IDisposable
 
     private static string Key(MoveUnit unit, string name) => Find(unit, name).Key;
 
-    private static AnimationContent Read(IResourceLibrary library, string name)
+    private static AnimationContent Read(IResourceLibrary library, string name, string unit = Hero)
     {
-        var file = library.GetFile(Hero)!;
+        var file = library.GetFile(unit)!;
         return library.ReadAnimation(library.FindAnimations(file, library.ReadObject(file)).First(animation => animation.Name == name));
     }
 
     /// <summary>Długość klipu i prędkość marszu tak, jak widzi je gra.</summary>
-    private static (float, float) Play(IResourceLibrary library, string name) => Read(library, name) is var content ? (content.Clip.Duration, content.MovementSpeed) : default;
+    private static (float, float) Play(IResourceLibrary library, string name, string unit = Hero) => Read(library, name, unit) is var content ? (content.Clip.Duration, content.MovementSpeed) : default;
 
     private static float ReadMarker(IResourceLibrary library) => Read(library, "attack00").Clip.Markers.Single(marker => marker.Text == "action").Time;
 

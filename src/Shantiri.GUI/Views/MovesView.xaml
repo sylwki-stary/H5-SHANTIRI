@@ -152,7 +152,14 @@
       <DockPanel Visibility="{Binding IsReady, Converter={StaticResource ShowWhen}}">
         <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
           <TextBlock Text="{Binding BlockedText}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource ErrorText}" Margin="0,0,0,8" />
-          <TextBlock x:Name="SharersBlock" Text="{Binding SharersText}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="0,0,0,8" />
+          <TextBlock Text="{Binding ReplacedText}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="0,0,0,8" />
+          <StackPanel x:Name="ReachPanel" Visibility="{Binding CanChooseReach, Converter={StaticResource ShowWhen}}" Margin="0,0,0,8">
+            <TextBlock x:Name="SharersBlock" Text="{Binding SharersText}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="0,0,0,4" />
+            <RadioButton x:Name="OnlyHereRadio" GroupName="MoveReach" Content="Tylko ta jednostka" IsChecked="{Binding ChangesOnlyHere}" Margin="0,0,0,4"
+                         ToolTip="Mod dostaje nowe pliki tylko dla tej jednostki: klip, opis animacji i zestaw. Pozostałe jednostki zostają przy plikach gry." />
+            <RadioButton x:Name="EverywhereRadio" GroupName="MoveReach" Content="Wszystkie z tymi ruchami" IsChecked="{Binding ChangesEverywhere}"
+                         ToolTip="Mod ma zmienione klipy pod tymi samymi ścieżkami co gra, więc zastępują oryginał u każdej jednostki, która ich używa." />
+          </StackPanel>
           <!-- Teksty są nad przyciskami, żeby przyciski nie uciekały spod myszy. -->
           <TextBlock x:Name="ResultBlock" Text="{Binding Result}" Style="{StaticResource ResultText}" TextWrapping="Wrap" Margin="0,0,0,8" AutomationProperties.LiveSetting="Polite" />
           <TextBlock x:Name="SaveHintBlock" Text="{Binding SaveHint}" Style="{StaticResource OptionalText}" Margin="0,0,0,8" />

@@ -121,7 +121,7 @@ Mniejsze tematy są folderami w module, na przykład `Render/Lighting`, a nie os
 - **Klip klatka po klatce.** Gra nie zna siły ruchu ani lustra i nie miesza dwóch klipów, więc wynik jest gotowym klipem. Ma tę samą ścieżkę i ten sam numer co w grze.
 - **Role kości** (stopy, dłonie, broń, lewa i prawa strona) `MoveRig` zgaduje z nazw, wag i kształtu siatki. To pomoc edytora, a nie zachowanie gry.
 - **Broń** ma w grze własną kość obok ciała, a w dłoni trzyma ją sam klip. `MoveShaper` poznaje po ruchu, kto ją w danej chwili trzyma, i po zmianie prowadzi ją za tą samą dłonią albo za tułowiem.
-- **Kogo dotyczy.** Klip może należeć do kilku jednostek, a zmiana obejmuje je wszystkie. Okno wymienia je przed zapisem.
+- **Kogo dotyczy.** Klip może należeć do kilku jednostek, więc przed zapisem okno pyta (`KitReach`, tak jak w projektancie modeli). „Wszystkie z tymi ruchami” zapisuje klip pod ścieżką z gry. „Tylko ta jednostka” kopiuje całą drogę: `ObjectCopier` robi kopię zestawu i opisu animacji w `Shantiri/<ścieżka postaci>/`, a klip dostaje nowy numer. Pod starą ścieżką zmienia się tylko plik postaci, bo po niej gra poznaje jednostkę. Ruchy bez zmian nadal prowadzą do plików gry. Gdy postać albo zestaw zmienił już w modzie projektant modeli lub import, osobnej kopii zrobić się nie da i okno to mówi.
 
 ## Efekty
 

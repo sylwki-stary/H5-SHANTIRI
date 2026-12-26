@@ -20,7 +20,7 @@ public interface IMoveShaper
 /// <param name="Added">Nazwy ruchów, które są tylko w modzie, na przykład dodane z pliku .glb.</param>
 public sealed record MoveUnit(ResourceFile File, ModelContent Model, IReadOnlyList<ModelAnimation> Animations, IReadOnlyList<string> Added, MoveAbilities Abilities);
 
-/// <param name="Sharers">Inne postacie, które używają zmienianych ruchów, więc też je dostaną.</param>
+/// <param name="Sharers">Inne postacie, które używają zmienianych ruchów. Dostaną zmiany, chyba że jednostka ma mieć własne kopie.</param>
 /// <param name="Replaced">Ruchy, które w modzie zmienił już import z pliku .glb. Zapis je zastąpi.</param>
 /// <param name="Blocked">Ruchy, których nie da się teraz zapisać, razem z powodem.</param>
 /// <param name="IsInGame">Gra ma już dokładnie te ruchy.</param>

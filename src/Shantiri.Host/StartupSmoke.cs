@@ -264,6 +264,9 @@ internal static class StartupSmoke
             return;
         }
         Find<Slider>(view).First(slider => slider.Maximum == 300).Value = 200;
+        // Tego samego klipu używa też druga postać, więc trzeba wybrać, kto dostanie zmianę.
+        await WaitFor(() => Find<RadioButton>(view).Any(radio => radio is { Name: "OnlyHereRadio", IsVisible: true }));
+        Find<RadioButton>(view).First(radio => radio.Name == "OnlyHereRadio").IsChecked = true;
         if (!await WaitFor(() => timeline.Timing is { Duration: 30 } && IsEnabled("SaveButton")))
             errors.WriteLine($"Zmienionego tempa nie da się zapisać. {ReadTexts()}");
         Click("SaveButton");

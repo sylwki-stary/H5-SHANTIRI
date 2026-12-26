@@ -265,17 +265,30 @@ internal sealed class MovesModel : INotifyPropertyChanged
         : _edits.Moves.Count == 0 ? "Żaden ruch tej jednostki nie jest jeszcze zmieniony."
         : _library is not { HasLinks: true } || _check is null ? "Sprawdzam zmiany…"
         : _check.Blocked.Count > 0 ? "Najpierw popraw to, co jest wyżej na czerwono."
+        : _edits.Reach == KitReach.Ask && _check.Sharers.Count > 0 ? "Wybierz, kto ma dostać zmianę."
         : _check.IsInGame ? "Gra ma już te ruchy."
         : "";
 
     public string BlockedText => _check is { } check ? string.Join('\n', check.Blocked) : "";
 
-    /// <summary>Kogo jeszcze dotyczy zapis.</summary>
-    public string SharersText => _check is not { } check ? "" : string.Join('\n',
-    [
-        .. check.Sharers.Count == 0 ? [] : (string[])[$"Tych samych ruchów używa też: {ShortenList(check.Sharers)}. Zmiana obejmie wszystkich."],
-        .. check.Replaced.Count == 0 ? [] : (string[])[$"Zapis zastąpi ruchy z pliku .glb: {string.Join(", ", check.Replaced)}."],
-    ]);
+    /// <summary>Kto jeszcze ma te ruchy.</summary>
+    public string SharersText => _check is not { Sharers.Count: > 0 } check ? "" : $"Te same ruchy mają też: {ShortenList(check.Sharers)}. Kto ma dostać zmianę?";
+    public string ReplacedText => _check is not { Replaced.Count: > 0 } check ? "" : $"Zapis zastąpi ruchy z pliku .glb: {string.Join(", ", check.Replaced)}.";
+
+    public bool CanChooseReach => IsReady && _edits.Moves.Count > 0;
+    public bool ChangesOnlyHere { get => _edits.Reach == KitReach.OnlyHere; set => ChooseReach(value, KitReach.OnlyHere); }
+
+    /// <summary>Gdy nikt inny nie ma tych ruchów, nie ma o co pytać.</summary>
+    public bool ChangesEverywhere { get => _edits.Reach == KitReach.Everywhere || _edits.Reach == KitReach.Ask && _check is { Sharers.Count: 0 }; set => ChooseReach(value, KitReach.Everywhere); }
+
+    private void ChooseReach(bool isChosen, KitReach reach)
+    {
+        if (!isChosen || !CanChooseReach || _edits.Reach == reach)
+            return;
+        Remember();
+        _lastEdit = null;
+        Put(_edits with { Reach = reach });
+    }
 
     /// <summary>Wynik ostatniego zapisu.</summary>
     public string Result { get; private set; } = "";
@@ -371,7 +384,7 @@ internal sealed class MovesModel : INotifyPropertyChanged
         Settle();
         var (edits, mod) = (_edits, _session.GameFolder!.FindModPath(ModName)!);
         await Write(() => _session.MoveStudio!.Save(library, unit, edits, mod),
-            files => $"Zapisano w UserMODs/{Path.GetFileName(mod)}: {ResourceText.Count(edits.Moves.Count, "ruch", "ruchy", "ruchów")}, {ResourceText.Count(files.Count, "plik", "pliki", "plików")}. Gra pokaże je po ponownym uruchomieniu.");
+            files => $"Zapisano w UserMODs/{Path.GetFileName(mod)}: {ResourceText.Count(edits.Moves.Count, "ruch", "ruchy", "ruchów")}, {ResourceText.Count(files.Count, "plik", "pliki", "plików")}. {(edits.Reach == KitReach.OnlyHere ? "Dotyczą tylko tej jednostki. " : "")}Gra pokaże je po ponownym uruchomieniu.");
     }
 
     /// <summary>Zdejmuje ruchy tej jednostki z modów. Przepisy też znikają, ale „Cofnij” je przywraca.</summary>
