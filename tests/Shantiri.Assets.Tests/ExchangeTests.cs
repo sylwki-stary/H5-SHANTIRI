@@ -210,6 +210,19 @@ public sealed class ExchangeTests : IDisposable
     }
 
     [Fact]
+    public void Several_new_animations_join_the_set_together()
+    {
+        _game.Export();
+        _game.Edit(scene => scene with { Animations = [.. scene.Animations, scene.Animations[0] with { Name = "happy" }, scene.Animations[0] with { Name = "stir01" }] });
+
+        var import = _game.Import();
+        var library = import.Library;
+
+        Assert.Equal(["move", "happy", "stir01"], library.FindAnimations(import.File, library.ReadObject(import.File)).Select(animation => animation.Name));
+        Assert.Equal(1, ReadText(import, Set).Split("<animations>").Length - 1);
+    }
+
+    [Fact]
     public void Model_with_its_own_skeleton_replaces_the_one_from_the_game()
     {
         _game.Export();
