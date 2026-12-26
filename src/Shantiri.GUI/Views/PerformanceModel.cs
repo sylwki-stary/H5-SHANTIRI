@@ -16,6 +16,7 @@ internal sealed class PerformanceModel : INotifyPropertyChanged
     private IReadOnlyList<GraphicsCard> _found = [];
     private string? _current;
     private string? _problem;
+    private bool _isListing;
 
     public PerformanceModel(CoreSession session)
     {
@@ -37,7 +38,7 @@ internal sealed class PerformanceModel : INotifyPropertyChanged
     // Lista bez zaznaczenia oddaje null, a to nie jest wybór użytkownika.
     public PerformanceChoice<string?>? Card
     {
-        get => Cards.FirstOrDefault(card => card.Value == _session.Graphics.Card) ?? Cards[0];
+        get => _isListing ? null : Cards.FirstOrDefault(card => card.Value == _session.Graphics.Card) ?? Cards[0];
         set
         {
             if (value is null || value.Value == _session.Graphics.Card)
@@ -71,8 +72,12 @@ internal sealed class PerformanceModel : INotifyPropertyChanged
             return;
         _found = await Task.Run(graphics.FindCards);
         _current = graphics.CurrentCard;
-        if (CreateCards() is var cards && !cards.SequenceEqual(Cards))
-            Cards = cards;
+        // Karty mogą się odczytać, gdy widok jest już schowany. Lista gubi wtedy zaznaczenie i nie przyjmuje drugi raz tego samego,
+        // więc po każdym odczycie zaznaczenie znika i wraca.
+        Cards = CreateCards();
+        _isListing = true;
+        Refresh();
+        _isListing = false;
         Refresh();
     }
 

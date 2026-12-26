@@ -217,8 +217,9 @@ internal static class StartupSmoke
             }
         }
         var graphics = session.GraphicsOptions!;
-        if (!await WaitFor(() => Find<ComboBox>(view).First(box => box.Name == "CardBox") is { SelectedIndex: 0 } cards && cards.Items.Count == graphics.FindCards().Count + 1))
-            errors.WriteLine("Ustawienia nie pokazały kart graficznych.");
+        var cards = Find<ComboBox>(view).First(box => box.Name == "CardBox");
+        if (!await WaitFor(() => cards is { SelectedIndex: 0 } && cards.Items.Count == graphics.FindCards().Count + 1))
+            errors.WriteLine($"Ustawienia nie pokazały kart graficznych. Na liście: {string.Join("; ", cards.Items.Cast<object>())}. Zaznaczona pozycja: {cards.SelectedIndex}. System podaje: {string.Join("; ", graphics.FindCards())}.");
         session.Graphics = new() { Smoothing = 8, Detail = 2, ShadowSide = 2048 };
         window.Shell.Show(ViewIds.GameObject, TestObject);
         if (!await WaitFor(() => Find<ModelViewport>(window).FirstOrDefault() is { HasImage: true, Problem: "" }))
