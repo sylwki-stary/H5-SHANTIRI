@@ -167,6 +167,10 @@ public partial class ModelKitView : UserControl, IResourceView, IStateView
 
     private void MoveToBone(object sender, RoutedEventArgs e) => Model.MoveToBone();
 
+    private void FitToBone(object sender, RoutedEventArgs e) => Model.IsPlacing = true;
+
+    private void PinEffect(object sender, RoutedEventArgs e) => Model.PinEffectToBone();
+
     private void DyePart(object sender, RoutedEventArgs e) => Model.Dye(((SampleRow)((FrameworkElement)sender).DataContext).Color);
 
     private void ResetDyes(object sender, RoutedEventArgs e) => Model.ResetDyes();
@@ -199,6 +203,18 @@ public partial class ModelKitView : UserControl, IResourceView, IStateView
         if (Model.TexturePath is { } path)
             Explore($"/select,\"{path}\"", path);
     }
+
+    private void UseEffectWord(object sender, RoutedEventArgs e) => Model.UseWord((EffectWord)((FrameworkElement)sender).DataContext);
+
+    private void SpreadEffect(object sender, RoutedEventArgs e) => Model.SpreadEffect();
+
+    private void RemoveEffect(object sender, RoutedEventArgs e) => Model.RemoveEffect();
+
+    private void SpreadSpeed(object sender, RoutedEventArgs e) => Model.SpreadSpeed();
+
+    private void ResetMove(object sender, RoutedEventArgs e) => Model.ResetMove();
+
+    private void ResetMoves(object sender, RoutedEventArgs e) => Model.ResetMoves();
 
     private void ResetProportions(object sender, RoutedEventArgs e) => Model.ResetProportions();
 

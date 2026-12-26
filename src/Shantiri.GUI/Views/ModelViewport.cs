@@ -11,9 +11,18 @@ using Shantiri.Core;
 
 namespace Shantiri.GUI.Views;
 
+/// <summary>Strona, z której widać model.</summary>
+public enum ModelSide
+{
+    Front,
+    Side,
+    Top,
+}
+
 /// <summary>
 /// Podgląd modelu albo sceny. Lewy przycisk myszy obraca, prawy przesuwa, kółko zbliża, a dwuklik wraca do początku.
-/// To samo robią strzałki, strzałki z klawiszem Shift, plus i minus oraz Home. Kliknięcie bez ruchu myszy wskazuje obiekt sceny.
+/// To samo robią strzałki, strzałki z klawiszem Shift, plus i minus oraz Home. Pojedynczy model widać z przodu, z boku i z góry po klawiszach 1, 3 i 7
+/// z klawiatury numerycznej. Kliknięcie bez ruchu myszy wskazuje obiekt sceny.
 /// Gdy scena ma nagrany przejazd kamery, obraz idzie za nim, a pierwszy ruch myszy albo klawisza zatrzymuje kamerę w tym miejscu i oddaje sterowanie.
 /// Rysuje tylko wtedy, gdy coś się zmieni, na przykład poza, i poza wątkiem okna. Bez animacji sam odmierza czas ruchomym materiałom.
 /// </summary>
@@ -59,8 +68,10 @@ public sealed class ModelViewport : FrameworkElement
     public static readonly DependencyProperty OptionsProperty = DependencyProperty.Register(nameof(Options), typeof(PreviewOptions), typeof(ModelViewport),
         new((sender, e) => ((ModelViewport)sender).UseOptions((PreviewOptions?)e.OldValue, (PreviewOptions?)e.NewValue)));
     private static readonly DependencyPropertyKey HasModelKey = DependencyProperty.RegisterReadOnly(nameof(HasModel), typeof(bool), typeof(ModelViewport), new(false));
+    private static readonly DependencyPropertyKey HasSidesKey = DependencyProperty.RegisterReadOnly(nameof(HasSides), typeof(bool), typeof(ModelViewport), new(false));
     private static readonly DependencyPropertyKey HasSkeletonKey = DependencyProperty.RegisterReadOnly(nameof(HasSkeleton), typeof(bool), typeof(ModelViewport), new(false));
-    public static readonly DependencyProperty HasModelProperty = HasModelKey.DependencyProperty, HasSkeletonProperty = HasSkeletonKey.DependencyProperty;
+    public static readonly DependencyProperty HasModelProperty = HasModelKey.DependencyProperty, HasSkeletonProperty = HasSkeletonKey.DependencyProperty,
+        HasSidesProperty = HasSidesKey.DependencyProperty;
     public static readonly DependencyProperty ChosenBoneProperty = DependencyProperty.Register(nameof(ChosenBone), typeof(int?), typeof(ModelViewport),
         new((sender, _) => ((ModelViewport)sender).InvalidateVisual()));
     private static readonly DependencyPropertyKey ProblemKey = DependencyProperty.RegisterReadOnly(
@@ -71,6 +82,7 @@ public sealed class ModelViewport : FrameworkElement
     private Vector3 _target;
     private (Vector3 Target, float Yaw, float Pitch, float Zoom)? _outside; // Widok sprzed ujęcia w ramce.
     private float _reach;
+    private float _radius; // Połowa wielkości modelu, dla której jest obecne zbliżenie.
     private float _floor; // Obrót i zbliżanie nie schodzą kamerą sceny niżej, bo pod gruntem nic nie widać.
     private Point _mouse, _pressed;
     private bool _isClick, _isStroke, _isFinding;
@@ -133,6 +145,9 @@ public sealed class ModelViewport : FrameworkElement
 
     /// <summary>Czy podgląd ma co pokazać.</summary>
     public bool HasModel => (bool)GetValue(HasModelProperty);
+
+    /// <summary>Czy to pojedynczy model, który można obejrzeć z przodu, z boku i z góry. Scena ma własną kamerę.</summary>
+    public bool HasSides => (bool)GetValue(HasSidesProperty);
 
     /// <summary>Czy to pojedynczy model, który ma kości.</summary>
     public bool HasSkeleton => (bool)GetValue(HasSkeletonProperty);
@@ -231,16 +246,21 @@ public sealed class ModelViewport : FrameworkElement
     private void ShowModel()
     {
         SetValue(HasModelKey, Model is not null);
+        SetValue(HasSidesKey, Model is { Scene: null });
         SetValue(HasSkeletonKey, Model is { Scene: null, Skeleton.Bones.Count: > 0 });
         UpdateTicking();
         // Bez modelu kamera czeka. Po zapisie ten sam obiekt znika na chwilę i wraca, a widok ma zostać.
         if (Model is null || Subject is not null && Subject == _shownSubject)
         {
+            // Odległość kamery wynika z wielkości modelu, a odsunięta broń ją zmienia. Obraz nie może wtedy uciekać spod uchwytu.
+            if (Model is { Scene: null } changed && FindRadius(changed) is var radius && _radius > 0 && _radius != radius)
+                (_zoom, _radius) = (Math.Clamp(_zoom * radius / _radius, MinZoom, MaxZoom), radius);
             Redraw();
             return;
         }
         _shownSubject = Subject;
         ResetCamera();
+        _radius = Model.Scene is null ? FindRadius(Model) : 0;
         SetCurrentValue(FollowsCameraProperty, true);
     }
 
@@ -252,6 +272,20 @@ public sealed class ModelViewport : FrameworkElement
         else
             Place(new(Model is { } model ? (model.Min + model.Max) / 2 : default, 0, StartYaw, StartPitch, FieldOfView));
         MoveFrame(FindWholeDistance());
+        Redraw();
+    }
+
+    /// <summary>Pokazuje model dokładnie z tej strony, a za drugim razem z przeciwnej. Zbliżenie i środek widoku zostają.</summary>
+    public void LookFrom(ModelSide side)
+    {
+        if (!HasSides)
+            return;
+        // Przód modelu patrzy w grze w stronę ujemnych Y.
+        var (yaw, pitch) = side switch { ModelSide.Front => (0f, 0f), ModelSide.Side => (90f, 0f), _ => (0f, -MaxPitch) };
+        if (_yaw == yaw && _pitch == pitch)
+            (yaw, pitch) = side == ModelSide.Top ? (yaw, -pitch) : (yaw + 180, pitch);
+        (_yaw, _pitch) = (yaw, pitch);
+        MoveFrame();
         Redraw();
     }
 
@@ -556,6 +590,8 @@ public sealed class ModelViewport : FrameworkElement
             Zoom(-1);
         else if (e.Key == Key.Home)
             ResetCamera();
+        else if (HasSides && e.Key is Key.NumPad1 or Key.NumPad3 or Key.NumPad7)
+            LookFrom(e.Key switch { Key.NumPad1 => ModelSide.Front, Key.NumPad3 => ModelSide.Side, _ => ModelSide.Top });
         else
             return;
         e.Handled = true;
@@ -618,10 +654,12 @@ public sealed class ModelViewport : FrameworkElement
         return Framed?.Distance ?? FindWholeDistance() / _zoom;
     }
 
+    private float FindRadius(ModelContent model) => Math.Max(Vector3.Distance(model.Min, model.Max) / 2, Math.Max(_reach, 0.001f));
+
     /// <summary>Odległość, z której w obrazie mieści się cały pojedynczy model.</summary>
     private float FindWholeDistance()
     {
-        var radius = Model is { } model ? Math.Max(Vector3.Distance(model.Min, model.Max) / 2, Math.Max(_reach, 0.001f)) : 1;
+        var radius = Model is { } model ? FindRadius(model) : 1;
         var half = MathF.Tan(FieldOfView * MathF.PI / 360) * (float)Math.Min(1, ActualWidth / Math.Max(1, ActualHeight));
         return radius / MathF.Sin(MathF.Atan(half));
     }

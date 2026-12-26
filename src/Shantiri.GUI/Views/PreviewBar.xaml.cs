@@ -11,4 +11,10 @@ public partial class PreviewBar : UserControl
     public PreviewBar() => InitializeComponent();
 
     public ModelViewport? Viewport { get => (ModelViewport?)GetValue(ViewportProperty); set => SetValue(ViewportProperty, value); }
+
+    private void LookFromFront(object sender, RoutedEventArgs e) => Viewport?.LookFrom(ModelSide.Front);
+
+    private void LookFromSide(object sender, RoutedEventArgs e) => Viewport?.LookFrom(ModelSide.Side);
+
+    private void LookFromTop(object sender, RoutedEventArgs e) => Viewport?.LookFrom(ModelSide.Top);
 }

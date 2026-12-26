@@ -252,7 +252,7 @@ internal sealed class EffectReader(ResourceLibrary library)
     // H5-Render: docs/pseudocode/attachments.md, VA 00895140
     private static string NumberedBone(ResourceObject source) => (int)source.Number("GlueToBone") is var number && number != 0 ? $"Effect{number}" : "";
 
-    private static EffectTiming ReadTiming(EffectPart part) =>
+    internal static EffectTiming ReadTiming(EffectPart part) =>
         new(part.Speed, part.Source.Number("Offset"), part.Source.Number("EndCycle"), (int)part.Source.Number("CycleCount", 1));
 
     private EffectPicture? ReadPicture(ResourceField field)

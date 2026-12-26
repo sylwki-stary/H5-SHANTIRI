@@ -165,7 +165,10 @@ public interface IModelWorkshop
     /// <returns>Nowa wartość <see cref="KitPart.Place"/>.</returns>
     KitPlace Snug(ModelKit kit, string part);
 
-    /// <summary>Przenosi część do ciała, którym rusza jej kość z <see cref="KitMotion.Bone"/>.</summary>
+    /// <summary>
+    /// Przenosi część do jej kości z <see cref="KitMotion.Bone"/>. Dodatek ląduje na ciele, którym ta kość rusza, a broń tym miejscem, którym trzymała
+    /// się dotychczasowej kości.
+    /// </summary>
     /// <returns>Nowa wartość <see cref="KitPart.Place"/>.</returns>
     KitPlace MoveToBone(ModelKit kit, string part);
 
@@ -173,6 +176,33 @@ public interface IModelWorkshop
     /// Opisy z mapy przygody i ikony wszystkich jednostek, które pokazują ten model w bitwie. Spis musi znać powiązania, a bez nich wynik jest pusty.
     /// </summary>
     KitUnits FindUnits();
+
+    /// <summary>Animacje jednostki takie, jak w grze, bez zmian z wcześniejszych zapisów.</summary>
+    IReadOnlyList<ModelAnimation> Animations { get; }
+
+    /// <summary>Model ma animacje, które można zmienić. Bez nich nie ma też do czego przypiąć efektu.</summary>
+    bool CanMove { get; }
+
+    /// <summary>Animacja z efektami części, tempem i ruchem z tego wyglądu, taka sama jak po zapisie.</summary>
+    /// <param name="animation">Jedna z <see cref="Animations"/>.</param>
+    AnimationContent ShowMove(ModelKit kit, KitLook look, ModelAnimation animation);
+
+    /// <summary>Ruchy innego modelu, które można pożyczyć.</summary>
+    /// <param name="model">Ścieżka modelu w grze.</param>
+    IReadOnlyList<KitLoan> FindLoans(string model);
+
+    /// <summary>Pliki innych obiektów, które mają te same animacje, co zmienione w tym wyglądzie. Spis musi znać powiązania.</summary>
+    IReadOnlyList<string> FindSharers(ModelKit kit, KitLook look);
+
+    /// <summary>Efekt dopasowany do wielkości i kształtu części. Długa część, na przykład miecz, dostaje go w kilku miejscach.</summary>
+    /// <param name="effect">Plik z obiektem Effect.</param>
+    KitEffect CreateEffect(ModelKit kit, string part, ResourceFile effect);
+
+    /// <summary>Miejsce efektu części w tym wyglądzie albo null, gdy nie ma go gdzie położyć. Z kilku miejsc liczy się środkowe.</summary>
+    KitEffectSpot? FindEffectSpot(ModelKit kit, KitLook look, string part, KitEffect effect);
+
+    /// <summary>Co jest w efekcie z gry.</summary>
+    KitEffectFacts CheckEffect(string file);
 
     /// <summary>Głowa z ramionami albo null, gdy szkielet nie ma kości głowy.</summary>
     /// <param name="pose">Poza, w której stoi model, albo null.</param>
@@ -206,6 +236,9 @@ public sealed record KitPiece(string? Slot, string? Part, int[] Triangles)
 
     /// <summary>Środek obrotu własnej części, już po przesunięciu.</summary>
     public Vector3 Center { get; init; }
+
+    /// <summary>Jak proporcje ciała zmieniają kierunki i długości przy własnej części. Ruch z <see cref="KitPart.Place"/> liczy się jeszcze przed nimi.</summary>
+    public Matrix4x4 Stretch { get; init; } = Matrix4x4.Identity;
 }
 
 /// <summary>Wynik sprawdzenia części z edytora.</summary>

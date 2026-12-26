@@ -31,6 +31,15 @@
           <TextBlock MaxWidth="320" TextWrapping="Wrap" Text="Szkielet: kości i zaczepy. Po najechaniu widać nazwę kości, a kliknięcie ją zaznacza. Ma go pojedynczy model, który się rusza, a nie scena ani mapa." />
         </ToggleButton.ToolTip>
       </ToggleButton>
+      <StackPanel Orientation="Horizontal" Visibility="{Binding Viewport.HasSides, ElementName=Bar, Converter={StaticResource ShowWhen}}">
+        <Border Width="1" Background="{DynamicResource Line}" Margin="4,4" />
+        <Button x:Name="FrontButton" Style="{DynamicResource PreviewButton}" Tag="{DynamicResource IconFront}" Click="LookFromFront" AutomationProperties.Name="Widok z przodu"
+                ToolTip="Z przodu, a drugi raz z tyłu (1 na klawiaturze numerycznej)" />
+        <Button x:Name="SideButton" Style="{DynamicResource PreviewButton}" Tag="{DynamicResource IconSide}" Click="LookFromSide" AutomationProperties.Name="Widok z boku"
+                ToolTip="Z boku, a drugi raz z drugiego (3 na klawiaturze numerycznej)" />
+        <Button x:Name="TopButton" Style="{DynamicResource PreviewButton}" Tag="{DynamicResource IconTop}" Click="LookFromTop" AutomationProperties.Name="Widok z góry"
+                ToolTip="Z góry, a drugi raz z dołu (7 na klawiaturze numerycznej)" />
+      </StackPanel>
     </StackPanel>
   </Border>
 </UserControl>

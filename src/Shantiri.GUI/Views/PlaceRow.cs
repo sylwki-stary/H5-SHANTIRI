@@ -14,7 +14,10 @@ internal sealed class PlaceRow(string name, string? color, string unit, double m
 
     public string Name { get; } = name;
     public string? Color { get; } = color;
-    public bool HasColor => Color is not null;
+
+    /// <summary>Uchwyty mają teraz inne kierunki niż suwak, więc kolor łączyłby niewłaściwe pary.</summary>
+    public Func<bool>? HasOtherAxes { get; init; }
+    public bool HasColor => Color is not null && HasOtherAxes?.Invoke() != true;
     public string Unit { get; } = unit;
     public double Minimum { get; } = minimum;
     public double Maximum { get; } = maximum;
@@ -48,11 +51,11 @@ internal sealed class PlaceRow(string name, string? color, string unit, double m
 }
 
 /// <summary>To, co w części można zmienić na modelu.</summary>
-internal sealed record PartFit(KitPlace Place, KitMotion Motion, bool HidesBody, IReadOnlyList<KitDye> Dyes, IReadOnlyList<KitTexture> Textures, KitFinish Finish, byte[] Removed, int Triangles)
+internal sealed record PartFit(KitPlace Place, KitMotion Motion, bool HidesBody, IReadOnlyList<KitDye> Dyes, IReadOnlyList<KitTexture> Textures, KitFinish Finish, IReadOnlyList<KitEffect> Effects, byte[] Removed, int Triangles)
 {
-    public static PartFit Read(KitPart part) => new(part.Place, part.Motion, part.HidesBody, part.Dyes, part.Textures, part.Finish, part.Removed, part.Triangles);
+    public static PartFit Read(KitPart part) => new(part.Place, part.Motion, part.HidesBody, part.Dyes, part.Textures, part.Finish, part.Effects, part.Removed, part.Triangles);
 
-    public KitPart Put(KitPart part) => part with { Place = Place, Motion = Motion, HidesBody = HidesBody, Dyes = Dyes, Textures = Textures, Finish = Finish, Removed = Removed, Triangles = Triangles };
+    public KitPart Put(KitPart part) => part with { Place = Place, Motion = Motion, HidesBody = HidesBody, Dyes = Dyes, Textures = Textures, Finish = Finish, Effects = Effects, Removed = Removed, Triangles = Triangles };
 }
 
 /// <summary>Wygląd razem z ustawieniami części, czyli to, do czego wraca „Cofnij”.</summary>

@@ -3,7 +3,7 @@ using Shantiri.Core;
 
 namespace Shantiri.GUI.Views;
 
-/// <summary>Szkielet na podglądzie: zaznaczona kość, to, co się z nią rusza, i podpinanie do niej dodatków.</summary>
+/// <summary>Szkielet na podglądzie: zaznaczona kość, to, co się z nią rusza, i podpinanie do niej dodatków, broni i efektów.</summary>
 internal sealed partial class ModelKitModel
 {
     private string? _bone;
@@ -18,14 +18,14 @@ internal sealed partial class ModelKitModel
         Refresh();
     }
 
-    /// <summary>Kości można zaznaczać i podpinać do nich dodatki. Przy przygotowaniu zestawu podgląd pokazuje sam szkielet.</summary>
+    /// <summary>Kości można zaznaczać i podpinać do nich dodatki, broń i efekty. Przy przygotowaniu zestawu podgląd pokazuje sam szkielet.</summary>
     private bool CanUseBones => IsReady && IsCompose && Bones.Count > 0;
 
     public IReadOnlyList<BonePoint>? BonePoints
     {
         get
         {
-            if (!CanUseBones || !Preview.ShowsBones && !IsPickingBone || _workshop is not { } workshop)
+            if (!CanUseBones || !Preview.ShowsBones && !IsPickingBone && !IsPickingEffectBone || _workshop is not { } workshop)
                 return null;
             var key = (workshop, _view, ShownPart?.Id ?? _slot);
             if (_points is null || _pointed != key)
@@ -65,10 +65,20 @@ internal sealed partial class ModelKitModel
     }
 
     private bool IsAttached => ShownPart?.Motion is { Kind: KitMotionKind.Bone } motion && motion.Bone == _bone;
-    public bool CanAttach => HasBone && HasAddition && !IsAttached;
-    public bool CanBring => HasBone && HasAddition;
-    public string AttachText => !HasBone ? "" : !HasAddition ? "Zaznacz dodatek na modelu albo na liście, żeby go tu podpiąć. Część główna rusza się zawsze z kośćmi ciała."
-        : IsAttached ? $"Dodatek „{ShownPart!.Name}” jest już podpięty do tej kości." : $"Zaznaczony dodatek: „{ShownPart!.Name}”.";
+    public bool CanAttach => HasBone && CanChooseMotion && !IsAttached;
+    public bool CanBring => HasBone && CanChooseMotion;
+    public string AttachText => !HasBone ? "" : !CanChooseMotion ? "Zaznacz dodatek albo broń na modelu lub na liście, żeby podpiąć je tutaj. Część połączona z ciałem rusza się zawsze z jego kośćmi."
+        : IsAttached ? $"„{ShownPart!.Name}” jest już przy tej kości." : $"Zaznaczona część: „{PartName}”.";
+
+    /// <summary>Zaznaczony na zakładce efekt można przypiąć do zaznaczonej kości.</summary>
+    public bool CanPinEffect => HasBone && ShownEffect is { } effect && effect.Bone != _bone;
+    public string PinEffectText => ShownEffect is { } effect ? $"Przypnij tu efekt „{effect.Name}”" : "";
+
+    public void PinEffectToBone()
+    {
+        if (CanPinEffect)
+            PinEffect(_bone!);
+    }
 
     /// <summary>Kliknięto kość na podglądzie.</summary>
     public void PickBone(int number)
@@ -82,6 +92,11 @@ internal sealed partial class ModelKitModel
             SetMotion(new(KitMotionKind.Bone, bone));
             return;
         }
+        if (IsPickingEffectBone)
+        {
+            PinEffect(bone);
+            return;
+        }
         ChooseBone(bone);
     }
 
@@ -93,14 +108,14 @@ internal sealed partial class ModelKitModel
         Refresh();
     }
 
-    /// <summary>Podpina zaznaczony dodatek do zaznaczonej kości i zakłada go, gdy nie jest założony. Wszystko to jedna zmiana.</summary>
+    /// <summary>Podpina zaznaczoną część do zaznaczonej kości i zakłada dodatek, gdy nie jest założony. Wszystko to jedna zmiana.</summary>
     /// <param name="brings">Czy przenieść go też w miejsce kości.</param>
     public async void Attach(bool brings)
     {
-        if (!CanBring || _workshop is not { } workshop || ShownPart is not { } part)
+        if (!CanBring || _workshop is not { } workshop)
             return;
         EndPlacing();
-        var (motion, kit) = (new KitMotion(KitMotionKind.Bone, _bone), _kit!);
+        var (motion, kit, key) = (new KitMotion(KitMotionKind.Bone, _bone), OpenShown(out var part), ShownKey);
         var attached = part with { Motion = motion };
         try
         {
@@ -112,11 +127,16 @@ internal sealed partial class ModelKitModel
             Fail(e.Message);
             return;
         }
-        if (_workshop != workshop || _kit?.FindPart(part.Id) != part)
+        if (_workshop != workshop || ShownKey != key || ShownPart is not null && ShownPart != part)
             return; // W tym czasie część się zmieniła.
-        _looks.Add(KitWork.Read(_kit));
-        PutWork(KitWork.Read(_kit.WithPart(attached) with { Look = _kit.Look.Additions.Contains(part.Id) ? _kit.Look : _kit.Look.Toggle(part.Id) }));
-        (Result, HasFailed) = ($"„{part.Name}” rusza się teraz z kością: {Bones.First(bone => bone.Id == motion.Bone).Name}.", false);
+        if (ShownPart is null)
+            Edit(copy => copy with { Motion = motion, Place = attached.Place });
+        else
+        {
+            _looks.Add(KitWork.Read(_kit!));
+            PutWork(KitWork.Read(_kit!.WithPart(attached) with { Look = !part.IsAddition || _kit.Look.Additions.Contains(part.Id) ? _kit.Look : _kit.Look.Toggle(part.Id) }));
+        }
+        (Result, HasFailed) = ($"„{PartName}” rusza się teraz z kością: {Bones.First(bone => bone.Id == motion.Bone).Name}.", false);
         Refresh();
     }
 

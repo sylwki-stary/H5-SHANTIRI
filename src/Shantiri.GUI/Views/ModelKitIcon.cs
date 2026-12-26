@@ -53,9 +53,9 @@ internal sealed partial class ModelKitModel
     private bool _isIconing, _isDrawingIcon, _isIconOutdated;
     private IconKey? _drawnIcon; // Null, gdy nie ma nowej ikony.
     private (IconKey Key, KitView View)? _iconModel;
-    private (string Key, AnimationContent Content)? _iconClip;
+    private (KitMove Move, AnimationContent Content)? _iconClip;
     private ModelPose? _iconPose;
-    private (string? Clip, float Time) _iconMoment; // Chwila, w której odtwarzacz był przy ostatniej zmianie ujęcia.
+    private (string? Clip, float Time, KitLoan? Loan) _iconMoment; // Chwila, w której odtwarzacz był przy ostatniej zmianie ujęcia.
 
     public bool HasIcon => IsReady && _units.Icons.Count > 0 && Renderer is not null;
     public BitmapSource? GameIcon { get; private set; }
@@ -81,7 +81,7 @@ internal sealed partial class ModelKitModel
                 if (_kit!.Look.Icon is null)
                 {
                     _iconPose = Player.Pose;
-                    SetLook(_kit.Look with { Icon = KitIcon.Create(FindPortrait()) with { Clip = _iconMoment.Clip, Time = _iconMoment.Time } });
+                    SetLook(_kit.Look with { Icon = KitIcon.Create(FindPortrait()) with { Clip = _iconMoment.Clip, Time = _iconMoment.Time, Loan = _iconMoment.Loan } });
                 }
             }
             _isIconing = value;
@@ -132,7 +132,7 @@ internal sealed partial class ModelKitModel
         _placing.Start();
     }
 
-    private (string? Clip, float Time) FindMoment() => Player.Selected?.Animation is { } animation ? (animation.Key, Player.Time) : (null, 0);
+    private (string? Clip, float Time, KitLoan? Loan) FindMoment() => Player.Selected?.Animation is { } animation ? (animation.Key, Player.Time, _kit!.Look.FindMove(animation.Key).Loan) : (null, 0, null);
 
     /// <summary>Ikona pokazuje chwilę, w której zatrzymano animację.</summary>
     private void FollowPlayer()
@@ -141,7 +141,7 @@ internal sealed partial class ModelKitModel
         if (!IsIconing || Player.IsPlaying || Player.Selected is null || FindMoment() is var moment && moment == _iconMoment)
             return;
         _iconMoment = moment;
-        PutIcon(_kit!.Look.Icon! with { Clip = moment.Clip, Time = moment.Time });
+        PutIcon(_kit!.Look.Icon! with { Clip = moment.Clip, Time = moment.Time, Loan = moment.Loan });
     }
 
     private async void FindUnits()
@@ -212,10 +212,11 @@ internal sealed partial class ModelKitModel
         if (_iconModel is not { } known || known.Key != key)
             _iconModel = known = (key, workshop.Show(kit, kit.Look));
         var icon = kit.Look.Icon!;
-        if (icon.Clip is null || _animations.FirstOrDefault(animation => animation.Key == icon.Clip) is not { } animation || _library is not { } library)
+        if (icon.Clip is null || _animations.FirstOrDefault(animation => animation.Key == icon.Clip) is not { } animation)
             return (known.View, null);
-        if (_iconClip is not { } clip || clip.Key != icon.Clip)
-            _iconClip = clip = (icon.Clip, library.ReadAnimation(animation));
+        var move = new KitMove(icon.Clip) { Loan = icon.Loan };
+        if (_iconClip is not { } clip || clip.Move != move)
+            _iconClip = clip = (move, workshop.ShowMove(kit, new KitLook().WithMove(move), animation));
         return (known.View, _session.Animator?.GetPose(known.View.Model, clip.Content, icon.Time));
     }
 

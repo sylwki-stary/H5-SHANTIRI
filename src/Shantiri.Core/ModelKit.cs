@@ -27,7 +27,7 @@ public sealed record KitPart(string Id, string Name, string? Slot, string File, 
     /// <summary>Poprawka położenia, taka sama w każdym wyglądzie zestawu.</summary>
     public KitPlace Place { get; init; } = KitPlace.Original;
 
-    /// <summary>Z czym rusza się dodatek. Część na miejscu z gry zawsze ma wagi z pliku, bo musi pasować do reszty na linii cięcia.</summary>
+    /// <summary>Z czym rusza się część. Działa tylko tam, gdzie pozwala na to <see cref="ModelKit.CanChooseMotion"/>.</summary>
     public KitMotion Motion { get; init; } = KitMotion.FromFile;
 
     /// <summary>Część jest odbiciem swojego pliku na drugą stronę ciała.</summary>
@@ -44,6 +44,9 @@ public sealed record KitPart(string Id, string Name, string? Slot, string File, 
 
     /// <summary>Zmieniony materiał.</summary>
     public KitFinish Finish { get; init; } = KitFinish.Original;
+
+    /// <summary>Efekty, które ruszają się z częścią.</summary>
+    public IReadOnlyList<KitEffect> Effects { get; init; } = [];
 
     /// <summary>Usunięte trójkąty, po jednym bicie na każdy, tak jak w <see cref="KitOrigin.Triangles"/>. Numeruje je <see cref="PartPiece"/>.</summary>
     public byte[] Removed { get; init; } = [];
@@ -68,7 +71,10 @@ public sealed record KitLook
     /// <summary>Ujęcie dla ikony jednostki albo null, gdy zostaje ikona z gry.</summary>
     public KitIcon? Icon { get; init; }
 
-    /// <summary>Sam model jest taki, jak na początku. Ikona może być nowa.</summary>
+    /// <summary>Zmienione animacje, najwyżej jedna pozycja na każdą.</summary>
+    public IReadOnlyList<KitMove> Moves { get; init; } = [];
+
+    /// <summary>Sam model jest taki, jak na początku. Ikona i ruch mogą być nowe.</summary>
     [JsonIgnore]
     public bool IsOriginal => Choices.Count == 0 && Additions.Count == 0 && Proportions.IsOriginal;
 
@@ -92,7 +98,13 @@ public sealed record KitLook
     };
 
     public bool IsSame(KitLook other) => Choices.Count == other.Choices.Count && Choices.All(choice => other.Choices.GetValueOrDefault(choice.Key) == choice.Value)
-        && Additions.ToHashSet().SetEquals(other.Additions) && Proportions == other.Proportions && Icon == other.Icon;
+        && Additions.ToHashSet().SetEquals(other.Additions) && Proportions == other.Proportions && Icon == other.Icon
+        && Moves.ToHashSet().SetEquals(other.Moves);
+
+    public KitMove FindMove(string clip) => Moves.FirstOrDefault(move => move.Clip == clip) ?? new(clip);
+
+    /// <summary>Zapisuje zmianę animacji. Taka, która niczego nie zmienia, znika z wyglądu.</summary>
+    public KitLook WithMove(KitMove move) => this with { Moves = [.. Moves.Where(known => known.Clip != move.Clip), .. move.IsOriginal ? [] : (KitMove[])[move]] };
 }
 
 /// <summary>Zapisany wygląd jednostki.</summary>
@@ -132,6 +144,9 @@ public sealed record ModelKit(string Name, string Model)
     /// <summary>Nowy wygląd dostaje też jednostka na mapie przygody, gdzie gra ma dla niej osobny, prostszy model.</summary>
     public bool IsOnMap { get; init; } = true;
 
+    /// <summary>Kto dostaje zmienione ruchy, gdy ma je też inna jednostka.</summary>
+    public KitReach Reach { get; init; }
+
     /// <summary>Znaczniki miejsc i grup dodatków, których nie rusza losowanie. Grupy mają przed sobą <see cref="GroupLock"/>.</summary>
     public IReadOnlyList<string> Locked { get; init; } = [];
 
@@ -151,6 +166,11 @@ public sealed record ModelKit(string Name, string Model)
     /// <summary>Ile różnych wyglądów da się złożyć, bez licznia pustych miejsc.</summary>
     [JsonIgnore]
     public double Combinations => Slots.Aggregate(Math.Pow(2, Parts.Count(part => part.IsAddition)), (count, slot) => count * (1 + Parts.Count(part => part.Slot == slot.Id)));
+
+    /// <summary>
+    /// Ruch można wybrać dodatkowi i rzeczy, która nie łączy się z ciałem, na przykład broni. Część przy linii cięcia musi mieć te same wagi co reszta.
+    /// </summary>
+    public bool CanChooseMotion(KitPart part) => part.IsAddition || Slots.Any(slot => slot.Id == part.Slot && slot.IsWhole);
 
     public KitPart? FindPart(string? id) => Parts.FirstOrDefault(part => part.Id == id);
 
@@ -185,6 +205,7 @@ public sealed record ModelKit(string Name, string Model)
                 IsMirrored = !known.IsMirrored,
                 Place = known.Place.Mirror(),
                 Motion = known.Motion.Bone is { } bone ? known.Motion with { Bone = BoneSides.FindPair(bone, bones) } : known.Motion,
+                Effects = [.. known.Effects.Select(effect => effect.Mirror(bones))],
             };
         return this with { Parts = [.. Parts, copy] };
     }

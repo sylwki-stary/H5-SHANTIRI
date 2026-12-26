@@ -205,7 +205,7 @@
         <ColumnDefinition Width="4" />
         <ColumnDefinition MinWidth="340" />
         <ColumnDefinition Width="4" />
-        <ColumnDefinition x:Name="DetailColumn" Width="320" MinWidth="260" />
+        <ColumnDefinition x:Name="DetailColumn" Width="340" MinWidth="260" />
       </Grid.ColumnDefinitions>
 
       <!-- Zestaw i miejsca -->
@@ -330,10 +330,12 @@
                 </DockPanel>
                 <ComboBox x:Name="ChosenBoneBox" ItemsSource="{Binding Bones}" SelectedItem="{Binding BoneInView}" AutomationProperties.Name="Zaznaczona kość" />
                 <TextBlock Text="{Binding BoneText}" Style="{DynamicResource Secondary}" TextWrapping="Wrap" Margin="0,6,0,10" />
+                <Button x:Name="PinEffectButton" Content="{Binding PinEffectText}" Click="PinEffect" Visibility="{Binding CanPinEffect, Converter={StaticResource ShowWhen}}" HorizontalAlignment="Left" Margin="0,0,0,10"
+                        ToolTip="Efekt ląduje przy tej kości i od teraz rusza się z nią. Potem dopasujesz go uchwytami." />
                 <TextBlock Text="{Binding AttachText}" TextWrapping="Wrap" Margin="0,0,0,6" />
                 <WrapPanel>
-                  <Button x:Name="AttachButton" Content="Podepnij" Click="Attach" IsEnabled="{Binding CanAttach}" Margin="0,0,8,8" ToolTip="Dodatek zostaje na swoim miejscu, ale od teraz rusza się z tą kością." />
-                  <Button x:Name="BringButton" Content="Podepnij i przenieś tutaj" Click="Bring" IsEnabled="{Binding CanBring}" Margin="0,0,0,8" ToolTip="Dodatek rusza się z tą kością i ląduje przy niej. Obrót i wielkość zostają." />
+                  <Button x:Name="AttachButton" Content="Podepnij" Click="Attach" IsEnabled="{Binding CanAttach}" Margin="0,0,8,8" ToolTip="Część zostaje na swoim miejscu, ale od teraz rusza się z tą kością." />
+                  <Button x:Name="BringButton" Content="Podepnij i przenieś tutaj" Click="Bring" IsEnabled="{Binding CanBring}" Margin="0,0,0,8" ToolTip="Część rusza się z tą kością i ląduje przy niej. Obrót i wielkość zostają." />
                 </WrapPanel>
                 <Button x:Name="AddToBoneButton" Content="Dodaj tu część z pliku…" Click="AddToBone" IsEnabled="{Binding CanAddFiles}" HorizontalAlignment="Left"
                         ToolTip="Wskaż plik .glb z Blendera. Część będzie dodatkiem przy tej kości." />
@@ -367,32 +369,38 @@
               </WrapPanel>
             </StackPanel>
 
-            <TabControl x:Name="PartTabs" SelectedIndex="{Binding PartTab}" Padding="0" Margin="-6,16,0,12" Visibility="{Binding HasPartTabs, Converter={StaticResource ShowWhen}}">
+            <TabControl x:Name="PartTabs" SelectedIndex="{Binding PartTab}" Padding="0" Margin="-4,16,0,12" Visibility="{Binding HasPartTabs, Converter={StaticResource ShowWhen}}">
               <TabControl.ItemContainerStyle>
                 <Style TargetType="TabItem" BasedOn="{StaticResource {x:Type TabItem}}">
-                  <Setter Property="Padding" Value="6,7" />
+                  <Setter Property="Padding" Value="4,7" />
                 </Style>
               </TabControl.ItemContainerStyle>
               <TabItem Header="Kolory" />
-              <TabItem Header="Ruch" Visibility="{Binding HasAddition, Converter={StaticResource ShowWhen}}" />
-              <TabItem Header="Położenie" Visibility="{Binding HasOwnPart, Converter={StaticResource ShowWhen}}" />
+              <TabItem x:Name="MotionTab" Header="Ruch" Visibility="{Binding CanChooseMotion, Converter={StaticResource ShowWhen}}" />
+              <TabItem Header="Położenie" />
               <TabItem x:Name="MaterialTab" Header="Materiał" />
               <TabItem x:Name="PiecesTab" Header="Kawałki" />
+              <TabItem x:Name="EffectTab" Header="Efekt" />
             </TabControl>
             <StackPanel Visibility="{Binding ShowsMotion, Converter={StaticResource ShowWhen}}">
               <TextBlock Text="Z czym się rusza" Style="{DynamicResource Strong}" Margin="0,0,0,6" />
-              <RadioButton Content="Jak w pliku" IsChecked="{Binding IsFromFile}" GroupName="Motion" Margin="0,0,0,4" />
-              <RadioButton x:Name="BodyMotion" Content="Jak ciało pod spodem" IsChecked="{Binding IsFromBody}" GroupName="Motion" Margin="0,0,0,4" />
+              <RadioButton Content="{Binding FileMotionName}" IsChecked="{Binding IsFromFile}" GroupName="Motion" Margin="0,0,0,4" />
+              <RadioButton x:Name="BodyMotion" Content="Jak ciało pod spodem" IsChecked="{Binding IsFromBody}" GroupName="Motion" Margin="0,0,0,4" Visibility="{Binding HasAddition, Converter={StaticResource ShowWhen}}" />
               <RadioButton x:Name="BoneMotion" Content="Z jedną kością" IsChecked="{Binding IsFromBone}" GroupName="Motion" Margin="0,0,0,4" />
               <DockPanel Visibility="{Binding IsFromBone, Converter={StaticResource ShowWhen}}" Margin="0,4,0,4">
                 <ToggleButton x:Name="BoneToggle" DockPanel.Dock="Right" Content="Wskaż" IsChecked="{Binding IsPickingBone}" MinHeight="30" Margin="8,0,0,0"
                               ToolTip="Kliknij potem na modelu miejsce, z którym ma się ruszać część" />
                 <ComboBox x:Name="BoneBox" ItemsSource="{Binding Bones}" SelectedItem="{Binding SelectedBone}" AutomationProperties.Name="Kość" />
               </DockPanel>
-              <Button x:Name="MoveToBoneButton" Content="Przenieś część do tej kości" Click="MoveToBone" HorizontalAlignment="Left" Margin="0,4,0,6" IsEnabled="{Binding CanSnug}"
-                      Visibility="{Binding IsFromBone, Converter={StaticResource ShowWhen}}" ToolTip="Przesuwa część w nowe miejsce ciała i dosuwa ją do niego. Obrót i wielkość zostają." />
+              <WrapPanel Margin="0,4,0,0" Visibility="{Binding IsFromBone, Converter={StaticResource ShowWhen}}">
+                <Button x:Name="MoveToBoneButton" Content="Przenieś część do tej kości" Click="MoveToBone" Margin="0,0,8,6" IsEnabled="{Binding CanMoveToBone}"
+                        ToolTip="Przesuwa część do wybranej kości. Dodatek dosuwa do ciała, a broń chwyta za to samo miejsce co dotąd. Obrót i wielkość zostają." />
+                <Button x:Name="FitToBoneButton" Content="Dopasuj uchwytami" Click="FitToBone" Margin="0,0,0,6" IsEnabled="{Binding CanMoveToBone}"
+                        ToolTip="Pokazuje na modelu uchwyty do przesuwania, obracania i zmiany wielkości." />
+              </WrapPanel>
               <TextBlock Text="{Binding MotionHint}" Style="{DynamicResource Caption}" TextWrapping="Wrap" />
-              <CheckBox x:Name="HideBox" Content="Ukryj ciało pod spodem" IsChecked="{Binding HidesBody}" Margin="0,12,0,0"
+              <TextBlock Text="{Binding MotionNote}" Style="{StaticResource OptionalText}" Margin="0,8,0,0" />
+              <CheckBox x:Name="HideBox" Content="Ukryj ciało pod spodem" IsChecked="{Binding HidesBody}" Margin="0,12,0,0" Visibility="{Binding HasAddition, Converter={StaticResource ShowWhen}}"
                         ToolTip="Usuwa z modelu te trójkąty ciała, które część całkiem zasłania. Ciało nie przebije jej wtedy w ruchu." />
             </StackPanel>
             <StackPanel Visibility="{Binding HasColors, Converter={StaticResource ShowWhen}}">
@@ -468,12 +476,15 @@
                               ToolTip="Przesuń, obróć, powiększ albo dociśnij część do ciała. Plik części się nie zmieni." />
                 <Button Content="Przybliż" Click="ShowPlaced" Visibility="{Binding IsPlacing, Converter={StaticResource ShowWhen}}" ToolTip="Pokazuje tę część z bliska" />
               </WrapPanel>
+              <TextBlock Text="{Binding PlaceNote}" Style="{StaticResource OptionalText}" Margin="0,8,0,0" />
               <StackPanel Visibility="{Binding IsPlacing, Converter={StaticResource ShowWhen}}" Margin="0,12,0,0">
                 <WrapPanel Margin="0,0,0,8">
                   <RadioButton Content="Przesuń" IsChecked="{Binding IsMoving}" GroupName="PlaceTool" Margin="0,0,16,4" />
                   <RadioButton x:Name="TurnTool" Content="Obróć" IsChecked="{Binding IsTurning}" GroupName="PlaceTool" Margin="0,0,16,4" />
                   <RadioButton Content="Zmień wielkość" IsChecked="{Binding IsSizing}" GroupName="PlaceTool" Margin="0,0,0,4" />
                 </WrapPanel>
+                <CheckBox x:Name="StraightBox" Content="Uchwyty prosto" IsChecked="{Binding HasStraightHandles}" Margin="0,0,0,8" Visibility="{Binding HasFreeHandles, Converter={StaticResource ShowWhen}}"
+                          ToolTip="Strzałki stoją pionowo i poziomo, jakkolwiek obrócona jest w tej chwili kość. Bez tego idą za osiami części i ruszają dokładnie tymi suwakami, które mają ich kolor." />
                 <ItemsControl x:Name="PlaceItems" ItemsSource="{Binding ToolRows}" ItemTemplate="{StaticResource PlaceRow}" Focusable="False" />
                 <TextBlock Text="Procenty to część wysokości modelu." Style="{DynamicResource Caption}" Visibility="{Binding IsMoving, Converter={StaticResource ShowWhen}}" />
                 <StackPanel Visibility="{Binding CanPull, Converter={StaticResource ShowWhen}}" Margin="0,12,0,0">
@@ -555,6 +566,83 @@
               <TextBlock Text="{Binding PiecesNote}" Style="{DynamicResource Caption}" TextWrapping="Wrap" />
             </StackPanel>
 
+            <TextBlock x:Name="EffectHintBlock" Text="{Binding EffectsHint}" Style="{StaticResource OptionalText}" />
+            <StackPanel Visibility="{Binding ShowsEffects, Converter={StaticResource ShowWhen}}">
+              <ListBox x:Name="EffectItems" ItemsSource="{Binding Effects}" SelectedItem="{Binding SelectedEffect}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" Margin="0,0,0,8"
+                       Visibility="{Binding HasEffects, Converter={StaticResource ShowWhen}}" AutomationProperties.Name="Efekty tej części">
+                <ListBox.ItemTemplate>
+                  <DataTemplate>
+                    <StackPanel>
+                      <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Text="{Binding Info}" Style="{DynamicResource Caption}" />
+                    </StackPanel>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+              <WrapPanel>
+                <ToggleButton x:Name="EffectToggle" Content="Dodaj efekt" IsChecked="{Binding IsChoosingEffect}" MinHeight="30" Margin="0,0,8,8"
+                              ToolTip="Pokazuje listę efektów z gry. Wybrany od razu widać na modelu." />
+                <Button x:Name="RemoveEffectButton" Content="Usuń efekt" Click="RemoveEffect" IsEnabled="{Binding HasEffect}" Margin="0,0,0,8" />
+              </WrapPanel>
+              <Border Style="{DynamicResource Card}" Padding="10" Margin="0,0,0,12" Visibility="{Binding IsChoosingEffect, Converter={StaticResource ShowWhen}}">
+                <StackPanel>
+                  <TextBox x:Name="EffectSearch" Text="{Binding EffectBlocks.Text, UpdateSourceTrigger=PropertyChanged, Delay=200}" Tag="Szukaj" Margin="0,0,0,6" AutomationProperties.Name="Szukaj efektu" />
+                  <ItemsControl x:Name="EffectWordItems" ItemsSource="{Binding EffectWords}" ItemsPanel="{StaticResource SamplePanel}" Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Button Content="{Binding Name}" Click="UseEffectWord" Margin="0,0,6,6" AutomationProperties.Name="{Binding Name, StringFormat=Szukaj: {0}}" />
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <ListBox x:Name="EffectBlockItems" ItemsSource="{Binding EffectBlocks.Rows}" SelectedItem="{Binding WantedEffect}" Height="190" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                           VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="Efekty z gry">
+                    <ListBox.ItemTemplate>
+                      <DataTemplate>
+                        <StackPanel ToolTip="{Binding Path}">
+                          <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                          <TextBlock Text="{Binding File.Folder}" Style="{DynamicResource Caption}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                        </StackPanel>
+                      </DataTemplate>
+                    </ListBox.ItemTemplate>
+                  </ListBox>
+                  <TextBlock Text="Nazwy w plikach gry są angielskie. Kliknij efekt, a pojawi się na części. Następny zastąpi poprzedni, dopóki lista jest otwarta." Style="{DynamicResource Caption}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                </StackPanel>
+              </Border>
+              <StackPanel Visibility="{Binding HasEffect, Converter={StaticResource ShowWhen}}">
+                <TextBlock Text="{Binding EffectNote}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="0,0,0,8" />
+                <ItemsControl x:Name="EffectSliders" ItemsSource="{Binding EffectRows}" ItemTemplate="{StaticResource PlaceRow}" Focusable="False" />
+                <TextBlock Text="Do czego przypiąć" Style="{DynamicResource Strong}" Margin="0,8,0,6" />
+                <DockPanel Margin="0,0,0,8">
+                  <ToggleButton x:Name="EffectBoneToggle" DockPanel.Dock="Right" Content="Wskaż kość" IsChecked="{Binding IsPickingEffectBone}" MinHeight="30" Margin="8,0,0,0"
+                                ToolTip="Kliknij potem kość albo miejsce na modelu, do którego przypiąć efekt" />
+                  <ComboBox x:Name="EffectBoneBox" ItemsSource="{Binding EffectBones}" SelectedItem="{Binding SelectedEffectBone}" AutomationProperties.Name="Kość, do której jest przypięty efekt" />
+                </DockPanel>
+                <WrapPanel>
+                  <ToggleButton x:Name="EffectSpotToggle" Content="Miejsce na części" IsChecked="{Binding IsPickingEffect}" MinHeight="30" Margin="0,0,8,8" ToolTip="Kliknij potem na części miejsce dla efektu" />
+                  <Button x:Name="SpreadEffectButton" Content="Na całej części" Click="SpreadEffect" Margin="0,0,0,8" ToolTip="Efekt leży wzdłuż całej części, na przykład na ostrzu miecza" />
+                </WrapPanel>
+                <StackPanel Visibility="{Binding IsWholeEffect, Converter={StaticResource ShowWhen}}">
+                  <ItemsControl x:Name="SpotSliders" ItemsSource="{Binding SpotRows}" ItemTemplate="{StaticResource PlaceRow}" Focusable="False" />
+                  <TextBlock Text="0% to rękojeść albo goły koniec drzewca, a 100% to ostrze albo drugi koniec części." Style="{DynamicResource Caption}" TextWrapping="Wrap" />
+                </StackPanel>
+                <WrapPanel Margin="0,8,0,8">
+                  <ToggleButton x:Name="TuneToggle" Content="Dopasuj położenie" IsChecked="{Binding IsTuningEffect}" MinHeight="30" Margin="0,0,8,0"
+                                ToolTip="Pokazuje na modelu uchwyty do przesuwania i obracania efektu" />
+                  <Button Content="Przybliż" Click="ShowPlaced" Visibility="{Binding IsTuningEffect, Converter={StaticResource ShowWhen}}" ToolTip="Pokazuje to miejsce z bliska" />
+                </WrapPanel>
+                <StackPanel Visibility="{Binding IsTuningEffect, Converter={StaticResource ShowWhen}}">
+                  <WrapPanel>
+                    <RadioButton Content="Przesuń" IsChecked="{Binding IsMovingEffect}" GroupName="EffectTool" Margin="0,0,16,4" />
+                    <RadioButton x:Name="TurnEffectTool" Content="Obróć" IsChecked="{Binding IsTurningEffect}" GroupName="EffectTool" Margin="0,0,0,4" />
+                  </WrapPanel>
+                  <CheckBox Content="Uchwyty prosto" IsChecked="{Binding HasStraightHandles}" Margin="0,0,0,8"
+                            ToolTip="Strzałki stoją pionowo i poziomo, jakkolwiek obrócona jest w tej chwili kość. Bez tego idą za osiami części i ruszają dokładnie tymi suwakami, które mają ich kolor." />
+                  <ItemsControl x:Name="TuneSliders" ItemsSource="{Binding ToolTuneRows}" ItemTemplate="{StaticResource PlaceRow}" Focusable="False" />
+                </StackPanel>
+              </StackPanel>
+              <TextBlock Text="{Binding EffectAbout}" Style="{DynamicResource Caption}" TextWrapping="Wrap" />
+            </StackPanel>
+
             <TextBlock Text="Cały model" Style="{DynamicResource SectionHeading}" Margin="0,20,0,4" />
             <TextBlock Text="{Binding TotalText}" Style="{DynamicResource Secondary}" Margin="0,0,0,8" />
             <StackPanel Visibility="{Binding HasProportions, Converter={StaticResource ShowWhen}}" Margin="0,0,0,12">
@@ -565,6 +653,38 @@
                 <TextBlock Text="Zmienia się cała jednostka razem z założonymi częściami. Broń zostaje taka sama, a kości i animacje są z gry." Style="{DynamicResource Caption}" TextWrapping="Wrap" />
                 <Button x:Name="ResetShapeButton" Content="Wróć do proporcji z gry" Click="ResetProportions" IsEnabled="{Binding CanResetProportions}" HorizontalAlignment="Left" Margin="0,8,0,0" />
               </StackPanel>
+            </StackPanel>
+            <StackPanel Visibility="{Binding HasMoves, Converter={StaticResource ShowWhen}}" Margin="0,0,0,12">
+              <ToggleButton x:Name="MoveToggle" Content="Zmień ruch" IsChecked="{Binding IsRetiming}" HorizontalAlignment="Left" MinHeight="30"
+                            ToolTip="Szybszy cios, wolniejszy marsz albo ruch innej jednostki. Każdy wariant ma własny ruch." />
+              <StackPanel Visibility="{Binding IsRetiming, Converter={StaticResource ShowWhen}}" Margin="0,10,0,0">
+                <TextBlock x:Name="MoveBlock" Text="{Binding MoveName}" Style="{DynamicResource Strong}" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding MoveText}" Style="{StaticResource OptionalText}" Margin="0,2,0,0" />
+                <TextBlock Text="{Binding MoveProblem}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="0,4,0,0" />
+                <StackPanel Visibility="{Binding HasMove, Converter={StaticResource ShowWhen}}" Margin="0,8,0,0">
+                  <ContentControl x:Name="SpeedSlider" Content="{Binding SpeedRow}" ContentTemplate="{StaticResource PlaceRow}" Focusable="False" />
+                  <WrapPanel>
+                    <Button x:Name="SpreadSpeedButton" Content="To tempo wszędzie" Click="SpreadSpeed" IsEnabled="{Binding CanSpreadSpeed}" Margin="0,0,8,8" ToolTip="Daje to samo tempo wszystkim animacjom tej jednostki" />
+                    <ToggleButton x:Name="LendToggle" Content="Weź ruch innej jednostki" IsChecked="{Binding IsLending}" MinHeight="30" Margin="0,0,0,8" />
+                  </WrapPanel>
+                  <Border Style="{DynamicResource Card}" Padding="10" Margin="0,0,0,10" Visibility="{Binding IsLending, Converter={StaticResource ShowWhen}}">
+                    <StackPanel>
+                      <ComboBox x:Name="LoanUnitBox" ItemsSource="{Binding LoanUnits}" SelectedItem="{Binding SelectedLoanUnit}" Margin="0,0,0,6" Visibility="{Binding HasLoanUnits, Converter={StaticResource ShowWhen}}"
+                                AutomationProperties.Name="Jednostka z pasującym szkieletem" />
+                      <TextBlock Text="{Binding LoanText}" Style="{StaticResource OptionalText}" />
+                      <ListBox x:Name="LoanItems" ItemsSource="{Binding Loans}" SelectedItem="{Binding SelectedLoan}" MaxHeight="170" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                               Visibility="{Binding HasLoanUnits, Converter={StaticResource ShowWhen}}" AutomationProperties.Name="Ruchy tej jednostki" />
+                      <TextBlock Text="Kliknij ruch, a zobaczysz go na modelu. Razem z nim przychodzi dźwięk i efekt tamtej jednostki." Style="{DynamicResource Caption}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                    </StackPanel>
+                  </Border>
+                </StackPanel>
+                <TextBlock Text="Chwilę ciosu i prędkość marszu gra liczy z tempa animacji, więc zmieniają się razem z nim. Na mapie przygody jednostka ma zwykle osobne animacje i one zostają." Style="{DynamicResource Caption}" TextWrapping="Wrap" />
+                <WrapPanel Margin="0,8,0,0">
+                  <Button x:Name="ResetMoveButton" Content="Wróć do ruchu z gry" Click="ResetMove" IsEnabled="{Binding CanResetMove}" Margin="0,0,8,8" ToolTip="Dotyczy tylko wybranej animacji" />
+                  <Button x:Name="ResetMovesButton" Content="Cofnij wszystkie" Click="ResetMoves" IsEnabled="{Binding HasChangedMoves}" Margin="0,0,0,8" />
+                </WrapPanel>
+              </StackPanel>
+              <TextBlock Text="{Binding ChangedMoves}" Style="{StaticResource OptionalText}" Margin="0,6,0,0" />
             </StackPanel>
             <StackPanel Visibility="{Binding HasIcon, Converter={StaticResource ShowWhen}}" Margin="0,0,0,12">
               <ToggleButton x:Name="IconToggle" Content="Zrób ikonę" IsChecked="{Binding IsIconing}" HorizontalAlignment="Left" MinHeight="30"
@@ -594,6 +714,11 @@
               <CheckBox x:Name="MapBox" Content="Także na mapie przygody" IsChecked="{Binding IsOnMap}" IsEnabled="{Binding HasMap}" />
               <TextBlock Text="{Binding MapNote}" Style="{DynamicResource Caption}" TextWrapping="Wrap" Margin="0,4,0,0" />
               <TextBlock Text="{Binding MapWarning}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="0,4,0,0" />
+            </StackPanel>
+            <StackPanel x:Name="ReachPanel" Visibility="{Binding HasSharers, Converter={StaticResource ShowWhen}}" Margin="0,0,0,12">
+              <TextBlock Text="{Binding SharersText}" TextWrapping="Wrap" Margin="0,0,0,4" />
+              <RadioButton x:Name="OnlyHereRadio" GroupName="MoveReach" Content="Tylko ta jednostka" IsChecked="{Binding ChangesOnlyHere}" Margin="0,0,0,4" ToolTip="Jednostka dostaje w modzie własne kopie animacji. Pozostałe zostają przy plikach gry." />
+              <RadioButton GroupName="MoveReach" Content="Wszystkie z tymi animacjami" IsChecked="{Binding ChangesEverywhere}" ToolTip="Mod ma zmienione animacje pod tymi samymi ścieżkami co gra." />
             </StackPanel>
             <TextBlock Text="Nazwa moda" Style="{DynamicResource Caption}" Margin="0,0,0,2" />
             <TextBox Text="{Binding ModName, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Nazwa moda" />

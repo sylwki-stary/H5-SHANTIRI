@@ -9,6 +9,9 @@ internal sealed record PlacedPart(ReadyPart Part, Vector3 Center)
 {
     /// <summary>Trójkąty ciała, których pod częścią nie ma.</summary>
     public IReadOnlySet<int> Hidden { get; init; } = new HashSet<int>();
+
+    /// <summary>Kość i miejsce przy niej, za które trzyma się broń. Większa dłoń przesuwa taką część, ale jej nie powiększa. Null dla pozostałych części.</summary>
+    public (int Bone, Vector3 Place)? Grip { get; init; }
 }
 
 /// <summary>

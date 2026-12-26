@@ -19,6 +19,10 @@ public sealed record KitIcon(float X, float Y, float Z, float Distance, float Ya
     /// <summary>Chwila animacji, w sekundach.</summary>
     public float Time { get; init; }
 
+    /// <summary>Ruch innej jednostki, który grał w tej chwili. Ikona nie zmienia pozy, gdy ruch zmieni się później.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public KitLoan? Loan { get; init; }
+
     [JsonIgnore]
     public SceneCamera Camera => new(new(X, Y, Z), Distance, Yaw, Pitch, FieldOfView);
 

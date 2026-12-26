@@ -484,6 +484,16 @@ internal static class StartupSmoke
             if (!await WaitFor(() => session.Kits.Load(out _) is [{ Parts: [{ Place.IsOriginal: true }, { Place.Z: > 0 }] }]))
                 errors.WriteLine("Projektant modeli nie zapamiętał położenia części.");
         }
+        // Widok z przodu, z boku i z góry zmienia tylko kąt kamery, a drugie kliknięcie pokazuje przeciwną stronę.
+        var viewport = Find<ModelViewport>(view).First();
+        var target = viewport.Camera.Target;
+        foreach (var (button, yaw, pitch) in new[] { ("FrontButton", 0f, 0f), ("SideButton", 90f, 0f), ("TopButton", 0f, -89f), ("FrontButton", 0f, 0f), ("FrontButton", 180f, 0f) })
+        {
+            Click(button);
+            if (viewport.Camera is var camera && (camera.Yaw, camera.Pitch, camera.Target) != (yaw, pitch, target))
+                errors.WriteLine($"Podgląd nie pokazał modelu z wybranej strony ({button}).");
+        }
+        viewport.ResetCamera();
         // Dodatek na drugiej stronie ciała to osobna część z tym samym plikiem.
         var rows = Find<ListBox>(view).First(list => list.Name == "SlotItems");
         rows.SelectedIndex = rows.Items.Count - 1;
@@ -500,6 +510,11 @@ internal static class StartupSmoke
         rows.SelectedIndex = 0;
         await Task.Delay(100);
         Find<ListBox>(view).First(list => list.Name == "TileItems").SelectedIndex = 0;
+        // Zakładka zostaje ta sama co przy poprzedniej części, a część z gry też ma położenie. Samo wejście nie robi kopii.
+        var tabs = Find<TabControl>(view).First(control => control.Name == "PartTabs");
+        if (!await WaitFor(() => tabs.SelectedIndex == 2 && Find<ToggleButton>(view).First(button => button.Name == "PlaceToggle").IsVisible))
+            errors.WriteLine("Projektant modeli nie pokazał położenia części z gry.");
+        tabs.SelectedIndex = 0;
         var samples = Find<ItemsControl>(view).First(list => list.Name == "SampleItems");
         if (!await WaitFor(() => samples.IsVisible && Find<Button>(samples).Any()))
             errors.WriteLine("Projektant modeli nie pokazał kolorów części z gry.");
@@ -508,7 +523,6 @@ internal static class StartupSmoke
         if (!await WaitFor(() => session.Kits.Load(out _) is [{ Parts: var parts }] && parts.Count(part => part is { IsPainted: true, Dyes.Count: 1 }) == 1))
             errors.WriteLine("Projektant modeli nie pomalował części z gry.");
         // Gotowy materiał zmienia tę samą kopię, a zakładka kawałków czeka na wskazanie ich na modelu.
-        var tabs = Find<TabControl>(view).First(control => control.Name == "PartTabs");
         tabs.SelectedIndex = 3;
         var finishes = Find<ItemsControl>(view).First(list => list.Name == "FinishItems");
         if (!await WaitFor(() => finishes.IsVisible && Find<Button>(finishes).Any()))
@@ -520,6 +534,10 @@ internal static class StartupSmoke
         tabs.SelectedIndex = 4;
         if (!await WaitFor(() => Find<TextBlock>(view).First(block => block.Name == "MarkBlock").IsVisible) || IsEnabled("RemovePieceButton"))
             errors.WriteLine("Projektant modeli nie pokazał kawałków części.");
+        // Jednostka z testu nie ma szkieletu, więc zakładka efektów tylko wyjaśnia, czego brakuje, a ruchu nie da się zmienić.
+        tabs.SelectedIndex = 5;
+        if (!await WaitFor(() => Find<TextBlock>(view).First(block => block.Name == "EffectHintBlock") is { IsVisible: true, Text.Length: > 0 }) || Find<ToggleButton>(view).First(button => button.Name == "MoveToggle").IsVisible)
+            errors.WriteLine("Projektant modeli pozwala na efekty i ruch bez szkieletu.");
         // Ikona powstaje z tego, co jest w ramce, a po zapisie trafia do moda razem z modelem.
         var icon = Find<ToggleButton>(view).First(button => button.Name == "IconToggle");
         icon.IsChecked = true;

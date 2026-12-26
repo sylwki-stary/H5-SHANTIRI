@@ -196,6 +196,10 @@ public sealed class ModelExchange(IAnimator animator, Func<byte[], TextureImage>
         return files.Count == 0 ? game : game.WithFiles(files);
     }
 
+    /// <summary>Pliki, które dołożyły modele z edytora i których bez nich by nie było. Spis z <see cref="FindOriginal"/> nadal je ma, bo nie ma ich czym zastąpić.</summary>
+    internal static IReadOnlySet<string> FindAdded(ResourceLibrary game) =>
+        FindMods(game).SelectMany(mod => mod.Archive.FindModelFiles().Where(file => file.Before is null)).Select(file => file.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>Pliki, z których składa się obiekt, razem z animacjami.</summary>
     private static HashSet<string> FindFiles(ResourceLibrary library, ResourceFile file)
     {

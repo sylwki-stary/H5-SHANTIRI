@@ -28,6 +28,9 @@
   <Geometry x:Key="IconWires">M3,12 a9,9 0 1 0 18,0 a9,9 0 1 0 -18,0 M8.5,12 a3.5,9 0 1 0 7,0 a3.5,9 0 1 0 -7,0 M4.2,7.5 h15.6 M4.2,16.5 h15.6</Geometry>
   <Geometry x:Key="IconEdges">M12,4 L21,20 H3 z M7.5,12 h9 L12,20 z</Geometry>
   <Geometry x:Key="IconBones">M4,18 a2,2 0 1 0 4,0 a2,2 0 1 0 -4,0 M10,11 a2,2 0 1 0 4,0 a2,2 0 1 0 -4,0 M16,5 a2,2 0 1 0 4,0 a2,2 0 1 0 -4,0 M7.3,16.5 L10.7,12.5 M13.5,9.7 L16.5,6.5</Geometry>
+  <Geometry x:Key="IconFront">M4,8 h12 v12 H4 z M4,8 l4,-4 h12 v12 l-4,4 M16,8 l4,-4 M7,17 l6,-6 M7,13 l2,-2 M11,17 l2,-2</Geometry>
+  <Geometry x:Key="IconSide">M4,8 h12 v12 H4 z M4,8 l4,-4 h12 v12 l-4,4 M16,8 l4,-4 M18,7 v10</Geometry>
+  <Geometry x:Key="IconTop">M4,8 h12 v12 H4 z M4,8 l4,-4 h12 v12 l-4,4 M16,8 l4,-4 M7,6 h10</Geometry>
 
   <!-- Rodzaje zasobów -->
   <Geometry x:Key="IconFolder">M3,6 h7 l2,2 h9 v11 H3 z</Geometry>

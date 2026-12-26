@@ -5,6 +5,10 @@ using Shantiri.Core;
 
 namespace Shantiri.Assets.Mods;
 
+/// <summary>Zmiana w zapisie jednej animacji.</summary>
+/// <param name="Edit">Dostaje plik i miejsce obiektu BasicSkelAnim.</param>
+internal sealed record ClipChange(string Name, Action<XdbText, XmlNode> Edit);
+
 /// <summary>
 /// Składa pliki moda dla obiektu z nowymi efektami. Obiekt zostaje pod swoją ścieżką, bo pod nią szuka go gra. Wszystko po drodze do zmienionej
 /// animacji (zestaw, animacja, efekt) dostaje kopię pod nową ścieżką, więc inne obiekty, które używają tych samych plików, się nie zmieniają.
@@ -14,7 +18,8 @@ internal sealed class ObjectCopier
     private const string CopyFolder = "Shantiri/";
 
     private readonly ResourceLibrary _library;
-    private readonly Dictionary<string, ClipEffect> _effects;
+    private readonly IReadOnlyDictionary<string, ClipChange> _changes;
+    private readonly IReadOnlySet<string> _old = new HashSet<string>();
     private readonly HashSet<string> _done = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<ResourceSource> _sources = [];
     private readonly Dictionary<string, byte[]> _files = new(StringComparer.OrdinalIgnoreCase);
@@ -26,8 +31,12 @@ internal sealed class ObjectCopier
     public ObjectCopier(ResourceLibrary library, IReadOnlyList<ClipEffect> effects)
     {
         _library = library;
-        _effects = effects.ToDictionary(effect => effect.Clip.Key, StringComparer.OrdinalIgnoreCase);
+        _changes = effects.ToDictionary(effect => effect.Clip.Key, effect => new ClipChange(effect.Clip.Name, (text, node) => SetEffect(text, node, effect)), StringComparer.OrdinalIgnoreCase);
     }
+
+    /// <param name="changes">Zmiany według klucza animacji.</param>
+    /// <param name="old">Pliki z poprzedniego zapisu tego samego obiektu. Nowe mogą zająć ich miejsce.</param>
+    public ObjectCopier(ResourceLibrary library, IReadOnlyDictionary<string, ClipChange> changes, IReadOnlySet<string> old) => (_library, _changes, _old) = (library, changes, old);
 
     /// <summary>Gotowe pliki według ścieżki w grze.</summary>
     public IReadOnlyDictionary<string, byte[]> Files => _files;
@@ -40,14 +49,14 @@ internal sealed class ObjectCopier
     /// <exception cref="InvalidDataException">Do którejś animacji nie prowadzi żadna droga od obiektu.</exception>
     public void Copy(ResourceFile file)
     {
-        if (_effects.Count == 0)
+        if (_changes.Count == 0)
             throw new InvalidDataException("Nie ma zmian do zapisania.");
         CopyRoot(file);
         // Model bez własnych animacji bierze je od postaci, więc zmieniają się te postacie.
         if (_done.Count == 0)
             foreach (var owner in new AnimationReader(_library).FindOwners(file).Select(owner => owner.File).Where(owner => owner.ObjectType != "Effect").Distinct())
                 CopyRoot(owner);
-        string[] missing = [.. _effects.Where(effect => !_done.Contains(effect.Key)).Select(effect => effect.Value.Clip.Name)];
+        string[] missing = [.. _changes.Where(change => !_done.Contains(change.Key)).Select(change => change.Value.Name)];
         if (missing.Length > 0)
             throw new InvalidDataException($"Nie znaleziono w plikach obiektu drogi do animacji: {string.Join("; ", missing)}.");
     }
@@ -68,10 +77,10 @@ internal sealed class ObjectCopier
     /// <param name="key">Klucz animacji, gdyby ten obiekt nią był.</param>
     private void Visit(XdbText text, XmlNode node, string key)
     {
-        if (node.Name == "BasicSkelAnim" && _effects.TryGetValue(key, out var effect))
+        if (node.Name == "BasicSkelAnim" && _changes.TryGetValue(key, out var change))
         {
             _done.Add(key);
-            SetEffect(text, node, effect);
+            change.Edit(text, node);
             return;
         }
         foreach (var field in node.Children)
@@ -167,7 +176,7 @@ internal sealed class ObjectCopier
         for (var number = 1; ; number++)
         {
             var path = $"{_folder}/{name[..end]}{(number == 1 ? "" : $"_{number}")}{name[end..]}";
-            if (_library.GetFile(path) is null && !_files.ContainsKey(path))
+            if ((_library.GetFile(path) is null || _old.Contains(path)) && !_files.ContainsKey(path))
                 return path;
         }
     }

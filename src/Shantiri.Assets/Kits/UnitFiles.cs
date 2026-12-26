@@ -30,7 +30,18 @@ internal sealed class UnitFiles(ResourceLibrary game, ResourceLibrary clean, Res
 
     private readonly HashSet<string> _own = new(StringComparer.OrdinalIgnoreCase) { model.Path };
 
-    public KitUnits Found => field ??= Find();
+    /// <summary>Okno pyta o jednostkę i o wspólne ruchy z dwóch wątków, a szukanie zbiera <see cref="_own"/>, więc może trwać tylko jedno.</summary>
+    public KitUnits Found
+    {
+        get
+        {
+            lock (_own)
+                return field ??= Find();
+        }
+    }
+
+    /// <summary>Plik należy do tej jednostki.</summary>
+    public bool IsOwn(string path) => Found is not null && _own.Contains(path);
 
     private KitUnits Find()
     {

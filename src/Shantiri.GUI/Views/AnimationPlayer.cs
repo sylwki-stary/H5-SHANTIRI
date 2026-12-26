@@ -60,6 +60,9 @@ internal sealed class AnimationPlayer : INotifyPropertyChanged
     /// <summary>Podaje klocki, które mają grać zamiast efektu z gry. Null, gdy gra efekt z gry.</summary>
     public Func<ModelAnimation, IReadOnlyList<EffectPart>>? FindParts { get; init; }
 
+    /// <summary>Czyta animację inaczej niż prosto z gry, na przykład z efektami części. Null z tej funkcji oznacza zwykły odczyt.</summary>
+    public Func<ModelAnimation, Func<AnimationContent>?>? FindReader { get; init; }
+
     public IReadOnlyList<AnimationChoice> Choices { get; private set; } = [];
     public bool HasChoices => Choices.Count > 0;
 
@@ -219,10 +222,24 @@ internal sealed class AnimationPlayer : INotifyPropertyChanged
     }
 
     /// <summary>Podmienia model na inny z tym samym szkieletem. Animacja gra dalej bez czytania jej od nowa.</summary>
-    public void Swap(ModelContent model)
+    /// <param name="content">Wybrana animacja po zmianach albo null, gdy zostaje ta sama.</param>
+    public void Swap(ModelContent model, AnimationContent? content = null)
     {
         _model = model;
-        ShowTime();
+        if (content is null || Selected?.Animation is not { } animation)
+        {
+            ShowTime();
+            return;
+        }
+        _load++; // Odczyt, który jeszcze trwa, dotyczy poprzedniego stanu.
+        var isFirst = _content is null;
+        var hasOtherSound = _content?.Sound != content.Sound;
+        Put(content, animation, "", keepsPlace: !isFirst);
+        if (isFirst)
+            SetPlaying(true);
+        if (isFirst || hasOtherSound)
+            StartSound();
+        PropertyChanged?.Invoke(this, new(null));
     }
 
     /// <summary>Zaznacza animację z tego pliku, jeśli jest na liście.</summary>
@@ -266,15 +283,16 @@ internal sealed class AnimationPlayer : INotifyPropertyChanged
             StartSound();
             PropertyChanged?.Invoke(this, new(null));
         }
-        if (choice.Animation is not { } animation || _library is not { } library || _model is not { } model)
+        if (choice.Animation is not { } animation || _library is not { } library || _model is null)
             return;
 
         AnimationContent? content = null;
         var problem = "";
         var parts = FindParts?.Invoke(animation);
+        var read = FindReader?.Invoke(animation) ?? (() => library.ReadAnimation(animation, parts));
         try
         {
-            content = await Task.Run(() => library.ReadAnimation(animation, parts));
+            content = await Task.Run(read);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
         {
@@ -283,6 +301,15 @@ internal sealed class AnimationPlayer : INotifyPropertyChanged
         if (load != _load)
             return; // W tym czasie wybrano co innego albo znowu zmieniono klocki.
 
+        Put(content, animation, problem, keepsPlace);
+        if (!keepsPlace || content is null)
+            SetPlaying(content is not null);
+        StartSound();
+        PropertyChanged?.Invoke(this, new(null));
+    }
+
+    private void Put(AnimationContent? content, ModelAnimation animation, string problem, bool keepsPlace)
+    {
         _content = content;
         if (content is not null)
         {
@@ -296,14 +323,10 @@ internal sealed class AnimationPlayer : INotifyPropertyChanged
                     + string.Join(", ", content.Clip.Markers.Select(marker => $"{marker.Text} {marker.Time:0.00} s"))],
                 .. content.Sound is not { } sound ? [] : (string[])[$"Dźwięk: {sound.Content.Duration:0.00} s{(sound.IsLooped ? ", w pętli" : "")}"],
             ]);
-            problem = string.Join('\n', content.Problems.Concat(content.FindMismatch(model, animation)));
+            problem = string.Join('\n', content.Problems.Concat(content.FindMismatch(_model!, animation)));
         }
         Problem = problem;
         ShowTime();
-        if (!keepsPlace || content is null)
-            SetPlaying(content is not null);
-        StartSound();
-        PropertyChanged?.Invoke(this, new(null));
     }
 
     /// <summary>
