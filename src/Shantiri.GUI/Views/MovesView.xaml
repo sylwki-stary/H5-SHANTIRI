@@ -70,7 +70,7 @@
             <StackPanel DockPanel.Dock="Top">
               <TextBlock Text="Nowy projekt" Style="{DynamicResource SectionHeading}" />
               <TextBlock Text="Projekt zmienia ruchy jednej jednostki. Możesz mieć dla niej kilka projektów z różnymi wersjami, a w modzie jest ta, którą zapiszesz ostatnio." Style="{DynamicResource Secondary}" Margin="0,0,0,12" />
-              <TextBox x:Name="UnitSearch" Text="{Binding Start.Text, UpdateSourceTrigger=PropertyChanged, Delay=200}" Tag="Szukaj" Margin="0,0,0,8" AutomationProperties.Name="Szukaj jednostki" />
+              <TextBox x:Name="UnitSearch" Text="{Binding Start.Picker.Text, UpdateSourceTrigger=PropertyChanged, Delay=200}" Tag="Szukaj" Margin="0,0,0,8" AutomationProperties.Name="Szukaj jednostki" />
             </StackPanel>
             <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
               <TextBlock Text="Nazwa projektu" Style="{DynamicResource Caption}" Margin="0,0,0,2" />
@@ -79,8 +79,8 @@
               <Button x:Name="CreateButton" Content="Utwórz projekt" Style="{DynamicResource PrimaryButton}" HorizontalAlignment="Left" Margin="0,12,0,0" Click="CreateProject" IsEnabled="{Binding Start.CanCreate}" />
             </StackPanel>
             <Grid>
-              <TextBlock Text="{Binding Start.UnitsText}" Style="{StaticResource OptionalText}" Margin="0,4,0,0" />
-                <ListBox x:Name="UnitItems" ItemsSource="{Binding Start.Units}" SelectedItem="{Binding Start.Unit}" SelectionChanged="ShowSelected" MouseDoubleClick="CreateClicked" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+              <TextBlock Text="{Binding Start.Picker.UnitsText}" Style="{StaticResource OptionalText}" Margin="0,4,0,0" />
+                <ListBox x:Name="UnitItems" ItemsSource="{Binding Start.Picker.Units}" SelectedItem="{Binding Start.Picker.Unit}" SelectionChanged="ShowSelected" MouseDoubleClick="CreateClicked" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                          AutomationProperties.Name="Jednostki z gry">
                   <ListBox.ItemTemplate>
                     <DataTemplate>
@@ -227,6 +227,40 @@
             </StackPanel>
             <ScrollViewer x:Name="Page" VerticalScrollBarVisibility="Auto" Focusable="False">
               <StackPanel IsEnabled="{Binding HasMove}" Margin="0,0,8,0">
+                <TextBlock Text="Zacznij od ruchu" Style="{DynamicResource Caption}" Margin="0,0,0,2" />
+                <ComboBox x:Name="BaseBox" PreviewMouseWheel="ScrollPage" ItemsSource="{Binding BaseChoices}" SelectedItem="{Binding Base}" DisplayMemberPath="Name" Margin="0,0,0,8" AutomationProperties.Name="Ruch, od którego zaczyna się ten"
+                          ToolTip="Ten ruch można zastąpić innym, także od innej jednostki. Program dopasuje go do kości i broni tej jednostki, a potem możesz go dalej zmieniać." />
+                <ItemsControl x:Name="DonorItems" ItemsSource="{Binding Donors}" Focusable="False">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <DockPanel Margin="0,0,0,6">
+                        <Button DockPanel.Dock="Right" Content="Usuń" Click="RemoveDonor" IsEnabled="{Binding CanRemove}" ToolTipService.ShowOnDisabled="True" ToolTip="Zabiera ruchy tej jednostki z list. Najpierw żaden zmieniony ruch nie może z nich korzystać."
+                                AutomationProperties.Name="{Binding Name, StringFormat=Usuń jednostkę {0}}" />
+                        <TextBlock Text="{Binding Name, StringFormat=Ruchy od: {0}}" ToolTip="{Binding Path}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                      </DockPanel>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <CheckBox x:Name="BorrowBox" Content="Dodaj ruchy innej jednostki" IsChecked="{Binding IsBorrowing}" Margin="0,0,0,12" ToolTip="Ruchy wybranej jednostki pojawią się na listach: „Zacznij od ruchu”, część ciała i dołączanie na końcu." />
+                <StackPanel x:Name="BorrowPanel" Visibility="{Binding IsBorrowing, Converter={StaticResource ShowWhen}}" Margin="0,0,0,12">
+                  <TextBox x:Name="DonorSearch" Text="{Binding DonorPicker.Text, UpdateSourceTrigger=PropertyChanged, Delay=200}" Tag="Szukaj" Margin="0,0,0,8" AutomationProperties.Name="Szukaj jednostki, od której przyjdą ruchy" />
+                  <Grid Height="170">
+                    <TextBlock Text="{Binding DonorPicker.UnitsText}" Style="{StaticResource OptionalText}" />
+                    <ListBox x:Name="DonorUnits" ItemsSource="{Binding DonorPicker.Units}" SelectedItem="{Binding DonorPicker.Unit}" SelectionChanged="ShowSelected" MouseDoubleClick="AddDonorClicked" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             AutomationProperties.Name="Jednostki, od których można wziąć ruchy">
+                      <ListBox.ItemTemplate>
+                        <DataTemplate>
+                          <StackPanel ToolTip="{Binding File.Path}">
+                            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{Binding Info}" Style="{DynamicResource Caption}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                          </StackPanel>
+                        </DataTemplate>
+                      </ListBox.ItemTemplate>
+                    </ListBox>
+                  </Grid>
+                  <Button x:Name="AddDonorButton" Content="Dodaj jej ruchy" Click="AddDonor" IsEnabled="{Binding CanAddDonor}" HorizontalAlignment="Left" Margin="0,8,0,0" />
+                  <TextBlock Text="{Binding BorrowProblem}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="0,8,0,0" />
+                </StackPanel>
                 <ItemsControl x:Name="MoveSliders" ItemsSource="{Binding Rows}" ItemTemplate="{StaticResource MoveSlider}" Focusable="False" />
                 <CheckBox x:Name="FeetBox" Content="Stopy na ziemi" IsChecked="{Binding HoldsFeet}" IsEnabled="{Binding CanHoldFeet}" Margin="0,2,0,6" ToolTip="Przy innej sile i w Twoich pozach stopy zostają tam, gdzie stawia je gra." />
                 <CheckBox x:Name="WeaponBox" Content="Dłonie na broni" IsChecked="{Binding HoldsWeapon}" IsEnabled="{Binding CanHoldWeapon}" Margin="0,0,0,12" ToolTip="Przy innej sile i w Twoich pozach druga dłoń nie odrywa się od broni." />
@@ -261,8 +295,8 @@
                 <ItemsControl x:Name="TrimSliders" ItemsSource="{Binding TrimRows}" ItemTemplate="{StaticResource MoveSlider}" Focusable="False" />
                 <StackPanel IsEnabled="{Binding CanMix}">
                   <ComboBox x:Name="PartBox" PreviewMouseWheel="ScrollPage" ItemsSource="{x:Static views:PartChoice.All}" SelectedItem="{Binding Part}" DisplayMemberPath="Name" Margin="0,0,0,8" AutomationProperties.Name="Część ciała z innego ruchu"
-                            ToolTip="Jedna część ciała może grać inny ruch tej samej jednostki, na przykład ręce cios, a nogi marsz." />
-                  <ComboBox x:Name="LayerBox" PreviewMouseWheel="ScrollPage" ItemsSource="{Binding Moves}" SelectedItem="{Binding LayerMove}" DisplayMemberPath="Name" Margin="0,0,0,8" AutomationProperties.Name="Ruch dla tej części ciała"
+                            ToolTip="Jedna część ciała może grać inny ruch, na przykład ręce cios, a nogi marsz." />
+                  <ComboBox x:Name="LayerBox" PreviewMouseWheel="ScrollPage" ItemsSource="{Binding Sources}" SelectedItem="{Binding LayerMove}" DisplayMemberPath="Title" Margin="0,0,0,8" AutomationProperties.Name="Ruch dla tej części ciała"
                             Visibility="{Binding HasLayer, Converter={StaticResource ShowWhen}}" />
                 </StackPanel>
                 <ItemsControl x:Name="JoinedItems" ItemsSource="{Binding Joined}" Focusable="False">
@@ -276,7 +310,7 @@
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>
                 <TextBlock Text="Dołącz na końcu" Style="{DynamicResource Caption}" Margin="0,0,0,2" />
-                <ComboBox x:Name="NextBox" PreviewMouseWheel="ScrollPage" ItemsSource="{Binding Moves}" SelectionChanged="Join" DisplayMemberPath="Name" IsEnabled="{Binding CanJoin}" Margin="0,0,0,12" AutomationProperties.Name="Ruch dołączany na końcu"
+                <ComboBox x:Name="NextBox" PreviewMouseWheel="ScrollPage" ItemsSource="{Binding Sources}" SelectionChanged="Join" DisplayMemberPath="Title" IsEnabled="{Binding CanJoin}" Margin="0,0,0,12" AutomationProperties.Name="Ruch dołączany na końcu"
                           ToolTip="Wybrany ruch zagra zaraz po tym, z płynnym przejściem. Możesz dołączyć kilka." />
                 <StackPanel x:Name="ScorePanel" Visibility="{Binding HasScore, Converter={StaticResource ShowWhen}}">
                   <TextBlock Text="Dźwięk i efekt" Style="{DynamicResource SectionHeading}" Margin="0,4,0,6" />

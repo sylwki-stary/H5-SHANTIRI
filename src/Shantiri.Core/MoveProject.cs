@@ -8,6 +8,9 @@ public sealed record MoveProject(string Id, string Name, UnitMoveEdits Edits) : 
     /// <summary>Ruchy z tego projektu, które są teraz w modzie, albo null, gdy ich tam nie ma.</summary>
     public UnitMoveEdits? Saved { get; init; }
 
+    /// <summary>Pliki postaci, których ruchy są pod ręką w tym projekcie.</summary>
+    public IReadOnlyList<string> Donors { get; init; } = [];
+
     /// <summary>Projekt ma zmiany, których nie ma w modzie.</summary>
     [JsonIgnore]
     public bool IsChanged => Saved is null ? Edits.Moves.Count > 0 : Saved != Edits;
@@ -27,6 +30,9 @@ public sealed record MoveProjects : ProjectList<MoveProjects, MoveProject>
 
     /// <summary>Dodaje projekt z zakładką na wierzchu. Zajęta nazwa dostaje numer.</summary>
     public MoveProjects Add(string name, UnitMoveEdits edits) => Add(new MoveProject(CreateId(), FindFreeName(name), edits));
+
+    /// <summary>Dodaje drugi projekt z tymi samymi zmianami.</summary>
+    public MoveProjects Copy(MoveProject project) => Add(project with { Id = CreateId(), Name = FindFreeName(project.Name), Saved = null });
 
     /// <summary>Projekt tej jednostki, do którego najpewniej chce wrócić użytkownik: ten na wierzchu, potem z zakładką, potem najnowszy.</summary>
     public MoveProject? FindFor(string path) => Items.Reverse().Where(project => project.IsAbout(path)).OrderByDescending(project => project.Id == CurrentId).ThenByDescending(project => project.IsOpen).FirstOrDefault();

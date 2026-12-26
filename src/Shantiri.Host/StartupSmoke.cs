@@ -283,6 +283,21 @@ internal static class StartupSmoke
         if (!await WaitFor(() => timeline.Timing is { Duration: > 59 and < 60 } && Find<ItemsControl>(view).First(list => list.Name == "JoinedItems").Items.Count == 1))
             errors.WriteLine($"Drugi ruch nie dołączył się do pierwszego. {ReadTexts()}");
         await CheckPoses();
+        // Druga postać próby nie ma szkieletu, więc nie da się pożyczyć jej ruchu, a powód ma być widoczny.
+        Find<CheckBox>(view).First(box => box.Name == "BorrowBox").IsChecked = true;
+        var donors = Find<ListBox>(view).First(list => list.Name == "DonorUnits");
+        if (!await WaitFor(() => donors is { IsVisible: true, Items.Count: > 1 }))
+            errors.WriteLine($"Nie ma jednostek, od których można pożyczyć ruch. {ReadTexts()}");
+        foreach (var donor in donors.Items.Cast<object>().ToArray())
+        {
+            donors.SelectedItem = donor;
+            if (await WaitFor(() => IsEnabled("AddDonorButton")))
+                break;
+        }
+        Click("AddDonorButton");
+        if (!await WaitFor(() => ReadTexts().Contains("nie ma w nim ruchu", StringComparison.Ordinal)))
+            errors.WriteLine($"Zakładka nie wyjaśniła, czemu nie da się pożyczyć ruchu. {ReadTexts()}");
+        Find<CheckBox>(view).First(box => box.Name == "BorrowBox").IsChecked = false;
         // Drugi projekt tej samej jednostki zaczyna od ruchów z gry, a pierwszy zostaje przy swoich.
         Find<ListBox>(view).First(list => list.Name == "Tabs").SelectedIndex = 0;
         await Task.Delay(100);

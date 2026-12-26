@@ -162,6 +162,30 @@ public sealed class MoveTests : IDisposable
         Assert.Equal(("Peasant", true, null, null), (old.Items[0].Name, old.Items[0].IsOpen, old.CurrentId, old.Units));
     }
 
+    [Fact]
+    public void Borrowed_moves_and_their_units_are_remembered()
+    {
+        const string archer = "Characters/Archer.(Character).xdb", footman = "Characters/Footman.(Character).xdb";
+        var (strike, walk) = (new BorrowedMove(archer, "a/attack.xdb#1").ToString(), new BorrowedMove(footman, "f/move.xdb").ToString());
+        Assert.Equal(new(archer, "a/attack.xdb#1"), BorrowedMove.Parse(strike));
+        Assert.Null(BorrowedMove.Parse("a/attack.xdb#1"));
+
+        var edits = Create().Set("attack", new() { Mix = new() { Base = strike, Layer = new(walk, MovePart.Legs), Next = ["hit", strike] } });
+        Assert.Equal([archer, footman], edits.FindDonors());
+        Assert.False(edits.Find("attack").IsOriginal);
+        Assert.NotEqual(edits, Create().Set("attack", new() { Mix = new() { Layer = new(walk, MovePart.Legs), Next = ["hit", strike] } }));
+
+        var session = CreateSession();
+        var projects = session.Moves.Add("Chłop", edits);
+        session.Moves = projects.Update(projects.CurrentId!, project => project with { Donors = [archer], Saved = edits });
+        var read = CreateSession().Moves;
+        Assert.Equal(edits, read.Items.Single().Edits);
+        // Samo dodanie jednostki nie zmienia ruchów, a kopia projektu ma je pod ręką tak samo.
+        Assert.False(read.Items[0].IsChanged);
+        var copy = read.Copy(read.Items[0]).Items[1];
+        Assert.Equal(("Chłop 2", archer, null), (copy.Name, Assert.Single(copy.Donors), copy.Saved));
+    }
+
     private static ClipContent CreateClip(float duration, params (float Time, string Text)[] markers) =>
         new("ruch", duration, 0.04f, [new("Root", Empty, Empty, Empty)], [], [.. markers.Select(marker => new ClipMarker(marker.Time, marker.Text))]);
 

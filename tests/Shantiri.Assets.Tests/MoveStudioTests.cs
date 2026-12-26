@@ -166,10 +166,37 @@ public sealed class MoveStudioTests : IDisposable
         Assert.Equal([0.2f, 2.2f], shown.Effect!.Lights.Select(light => light.Timing.Offset));
     }
 
-    /// <summary>Dźwięk z jednym stuknięciem po 0,1 s i światło po 0,2 s.</summary>
-    private void AddSoundAndEffect()
+    [Fact]
+    public void Borrowed_move_brings_its_sound_but_not_its_effect()
     {
-        _game.AddText(Attack, $"""
+        AddSoundAndEffect();
+        const string donor = "Units/Donor.(Character).xdb";
+        _game.AddText(donor, $"<Character><Model href=\"Hero.(Model).xdb#xpointer(/Model)\"/><ArenaAnimSet href=\"Donor.(AnimSet).xdb#xpointer(/AnimSet)\"/></Character>");
+        _game.AddText("Units/Donor.(AnimSet).xdb", "<AnimSet><animations><Item><Kind>cast</Kind><Anim href=\"Anims/cast.xdb#xpointer(/BasicSkelAnim)\"/></Item></animations></AnimSet>");
+        AddSoundAndEffect("Units/Anims/cast.xdb");
+        var (library, unit) = Open();
+        var cast = new BorrowedMove(donor, _studio.OpenDonor(library, unit, donor).Animations.Single().Key).ToString();
+        var edit = new MoveEdit { Mix = new() { Next = [cast] } };
+
+        var shown = _studio.Show(library, unit, Find(unit, "attack00"), edit).Content;
+
+        Assert.Equal([100, 2100], shown.Sound!.Content.Samples.Index().Where(sample => sample.Item > 1000).Select(sample => sample.Index));
+        Assert.Equal(0.2f, Assert.Single(shown.Effect!.Lights).Timing.Offset);
+        var edits = Create(KitReach.OnlyHere).Set(Key(unit, "attack00"), edit);
+        _studio.Save(library, unit, edits, _game.Mod);
+        (library, unit) = Open();
+        Assert.True(_studio.Check(library, unit, edits).IsInGame);
+        Assert.Equal((4, 0), Play(library, "attack00"));
+        Assert.Single(Read(library, "attack00").Effect!.Lights);
+
+        // Zniknął dawca, więc jest powód zamiast błędu.
+        Assert.Contains("Nobody", Assert.Throws<InvalidDataException>(() => _studio.OpenDonor(library, unit, "Units/Nobody.(Character).xdb")).Message);
+    }
+
+    /// <summary>Dźwięk z jednym stuknięciem po 0,1 s i światło po 0,2 s.</summary>
+    private void AddSoundAndEffect(string animation = Attack)
+    {
+        _game.AddText(animation, $"""
             <BasicSkelAnim><uid>{Id}4</uid>
               <Sound href="hit.(Sound).xdb#xpointer(/Sound)"/>
               <Effect href="#n:inline(Effect)" id="effect"><Effect><Lights><Item href="#n:inline(LightInstance)" id="light"><LightInstance>
@@ -215,6 +242,8 @@ public sealed class MoveStudioTests : IDisposable
     private sealed class FastShaper : IMoveShaper
     {
         public MoveAbilities Check(ModelContent model) => new(true, true, true, true);
+
+        public AnimationContent Transfer(ModelContent model, AnimationContent stance, ModelContent donor, AnimationContent donorStance, string name, AnimationContent content) => content;
 
         public IReadOnlyList<PoseBone> FindPoseBones(ModelContent model) => [];
 

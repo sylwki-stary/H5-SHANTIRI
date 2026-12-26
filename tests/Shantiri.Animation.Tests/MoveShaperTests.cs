@@ -240,6 +240,83 @@ public sealed class MoveShaperTests
         Assert.Equal([new("Spear", true)], bones);
     }
 
+    [Fact]
+    public void Borrowed_strike_keeps_the_bones_and_the_weapon_of_the_unit()
+    {
+        var (giant, stance) = (CreateGiant(), CreateStance());
+        var bend = CreateBend().Clip.Tracks[0];
+        // Olbrzym pochyla się z rękami rozłożonymi na boki i bez broni.
+        var strike = stance with { Clip = stance.Clip with { Markers = [new(0.4f, MoveTiming.Hit)], Tracks = [bend with { Position = new(1, [0, 1], [0, 0, 0.8f, 0, 0, 0.8f]) }] } };
+
+        var borrowed = _shaper.Transfer(Model, stance, giant, stance, "attack00", strike);
+
+        Assert.Equal((1, 0.4f), (borrowed.Clip.Duration, Assert.Single(borrowed.Clip.Markers).Time));
+        Compare(Places, Pose(borrowed, 0), 0.001f);
+        Compare(Places, Pose(borrowed, 1), 0.001f);
+        foreach (var time in new[] { 0.1f, 0.3f, 0.5f, 0.9f })
+        {
+            var pose = Pose(borrowed, time);
+            for (var bone = 1; bone < Names.Length - 1; bone++)
+                Assert.Equal(Vector3.Distance(Places[bone], Places[Parents[bone]]), Vector3.Distance(pose[bone], pose[Parents[bone]]), 0.002f);
+            foreach (var foot in new[] { Array.IndexOf(Names, "L_Foot"), Array.IndexOf(Names, "R_Foot") })
+                Assert.InRange(Vector3.Distance(Places[foot], pose[foot]), 0, 0.01f);
+            Assert.InRange(Vector3.Distance(pose[Spear], pose[RightHand]), 0, 0.01f);
+        }
+        // Ręce są rozłożone i pochylone razem z tułowiem, tak jak u olbrzyma.
+        var middle = Pose(borrowed, 0.5f);
+        Assert.True(middle[LeftHand].X > 0.65f && middle[RightHand].X < -0.65f, $"{middle[LeftHand]} {middle[RightHand]}");
+        Assert.True(middle[LeftHand].Y < Places[2].Y - 0.03f, $"{middle[LeftHand]}");
+    }
+
+    [Fact]
+    public void Borrowed_march_takes_steps_that_fit_the_legs()
+    {
+        var walk = CreateWalk();
+        // Olbrzym ma nogi dwa razy dłuższe, więc ten sam krok przenosi go dwa razy dalej.
+        var steps = walk with { MovementSpeed = 6, Clip = walk.Clip with { Tracks = [.. walk.Clip.Tracks.Select(track => track with { Position = track.Position with { Points = [.. track.Position.Points.Select(value => value * 2)] } })] } };
+
+        var borrowed = _shaper.Transfer(Model, CreateStance(), CreateModel(Names, Places, 2), CreateStance(), "move", steps);
+
+        Assert.Equal(3, borrowed.MovementSpeed, 1e-3f);
+        foreach (var time in new[] { 0, 0.125f, 0.3f })
+            Compare(Pose(walk, time), Pose(borrowed, time), 0.02f);
+        var replaced = _shaper.Compose(Model, Key("move"), walk with { SpeedFactor = 2 }, new() { Base = "giant>move" }, _ => ("move", borrowed));
+        Assert.Equal(replaced.Base, replaced.Content);
+        Assert.Throws<InvalidDataException>(() => _shaper.Compose(Model, Key("attack00"), CreateBend(), new() { Base = "giant>move" }, _ => ("move", borrowed)));
+    }
+
+    [Fact]
+    public void Replaced_move_keeps_its_own_hit_for_the_sound()
+    {
+        var (own, other) = (CreateBend(), CreateBend());
+        other = other with { Clip = other.Clip with { Duration = 1, Markers = [new(0.8f, MoveTiming.Hit)] } };
+
+        var mixed = _shaper.Compose(Model, Key("attack00"), own, new() { Base = "giant>attack00", Next = ["attack01"] }, key => (key, key == "attack01" ? own : other));
+
+        Assert.Equal(1, mixed.Base!.Clip.Duration);
+        Assert.Equal([0.8f, 1.3f], mixed.Content.Clip.Markers.Select(marker => marker.Time), (a, b) => Math.Abs(a - b) < 1e-4f);
+        Assert.Equal([0.5f, 0.5f], mixed.Segments.Select(segment => segment.Hit!.Value.Time));
+    }
+
+    [Fact]
+    public void Move_cannot_come_from_a_unit_without_arms()
+    {
+        var snake = CreateModel(Names[..3], Places[..3], 1);
+        Assert.Throws<InvalidDataException>(() => _shaper.Transfer(Model, CreateStance(), snake, CreateStance(), "attack00", CreateStance()));
+    }
+
+    /// <summary>Dwa razy większy człowiek z rękami na boki, bez włóczni i z innymi nazwami tułowia.</summary>
+    private static ModelContent CreateGiant()
+    {
+        Vector3[] places = [.. Places[..^1]];
+        foreach (var (first, side) in new[] { (3, 1), (6, -1) })
+            (places[first + 1], places[first + 2]) = (places[first] + new Vector3(0.3f * side, 0, 0), places[first] + new Vector3(0.6f * side, 0, 0));
+        return CreateModel([.. Names[..^1].Select(name => name == "Hip" ? "Pelvis" : name)], places, 2);
+    }
+
+    /// <summary>Bez ścieżek w klipie każda kość stoi tam, gdzie w siatce.</summary>
+    private static AnimationContent CreateStance() => new(new("idle00", 1, 0.05f, [], [], []), 1, 0, []);
+
     private static MovePose Turn(float time, string bone, Vector3 axis, float angle) => new(time, [new PosedBone(bone) { Turn = Quaternion.CreateFromAxisAngle(axis, angle) }]);
 
     private static ModelAnimation Key(string name) => new(name, "", new("", name, []));
@@ -284,4 +361,10 @@ public sealed class MoveShaperTests
         var skin = vertices.Select(_ => new SkinWeights(Vector4.UnitX, 255, (uint)Names.Length - 1)).ToArray();
         return new("Czlowiek", [new(new(vertices, [0, 1, 2], skin), new()) { MeshName = "Spear" }], default, default, []) { Skeleton = Skeleton };
     }
+
+    private static ModelContent CreateModel(string[] names, Vector3[] places, float size) => new("Dawca", [], default, default, [])
+    {
+        Skeleton = new("Dawca", [.. names.Select((name, i) => new Bone(name, Parents[i],
+            new((Parents[i] < 0 ? places[i] : places[i] - places[Parents[i]]) * size, Quaternion.Identity, Matrix4x4.Identity), Matrix4x4.CreateTranslation(-places[i] * size)))]),
+    };
 }

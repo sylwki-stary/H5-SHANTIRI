@@ -90,6 +90,10 @@ public sealed record UnitMoveEdits(string Path, IReadOnlyDictionary<string, Move
         Moves = Moves.Where(move => move.Key != key).Concat(edit.IsOriginal ? [] : [new(key, edit)]).ToDictionary(),
     };
 
+    /// <summary>Pliki postaci, od których są pożyczone ruchy.</summary>
+    public IReadOnlyList<string> FindDonors() =>
+        [.. Moves.Values.SelectMany(edit => edit.Mix.FindMoves()).Select(BorrowedMove.Parse).OfType<BorrowedMove>().Select(move => move.Unit).Distinct(StringComparer.OrdinalIgnoreCase)];
+
     public bool Equals(UnitMoveEdits? other) => other is not null && Path == other.Path && Reach == other.Reach
         && Moves.Count == other.Moves.Count && Moves.All(move => other.Moves.TryGetValue(move.Key, out var edit) && edit == move.Value);
 

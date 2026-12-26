@@ -31,6 +31,11 @@ public static class BoneNames
     /// <summary>Czy po nazwie widać, że kość trzyma broń, strzałę albo tarczę, a nie część ciała.</summary>
     public static bool IsWeapon(string bone) => Words.FirstOrDefault(known => bone.Contains(known.Word, StringComparison.OrdinalIgnoreCase)).Name is "broń" or "strzała" or "tarcza";
 
+    /// <summary>Ta sama część ciała w różnych szkieletach, na przykład L_Clavicle i L_Clavice. Null, gdy nazwa nic nie mówi.</summary>
+    /// <param name="all">Nazwy wszystkich kości szkieletu.</param>
+    public static string? FindRole(string bone, IReadOnlyCollection<string> all) => Words.FirstOrDefault(known => bone.Contains(known.Word, StringComparison.OrdinalIgnoreCase)) is not { Word: not null } found ? null
+        : $"{found.Name}|{BoneSides.IsLeft(bone, all)}|{new string([.. bone.Where(char.IsAsciiDigit)]).TrimStart('0')}|{bone.Contains("twist", StringComparison.OrdinalIgnoreCase)}";
+
     /// <summary>Polska nazwa razem z nazwą z gry, na przykład „Lewe przedramię (L_ForeArm)”. Nieznana kość ma tylko nazwę z gry.</summary>
     /// <param name="all">Nazwy wszystkich kości szkieletu.</param>
     public static string Describe(string bone, IReadOnlyCollection<string> all)
