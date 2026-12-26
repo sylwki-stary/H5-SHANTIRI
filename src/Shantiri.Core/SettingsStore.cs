@@ -17,12 +17,13 @@ public sealed record AppSettings
     public Workspace Workspace { get; init; } = new();
 }
 
-/// <summary>Zapisuje ustawienia w pliku settings.json, a projekty w projects.json, w katalogu danych programu.</summary>
+/// <summary>Zapisuje ustawienia w pliku settings.json, projekty obiektów mapy w projects.json, a projekty ruchów w moves.json, w katalogu danych programu.</summary>
 public sealed class SettingsStore(string dataDirectory)
 {
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
     private readonly string _path = Path.Combine(dataDirectory, "settings.json");
     private readonly string _projectsPath = Path.Combine(dataDirectory, "projects.json");
+    private readonly string _movesPath = Path.Combine(dataDirectory, "moves.json");
 
     /// <summary>Każdy projekt ma w tym folderze swój własny.</summary>
     public string ProjectsFolder { get; } = Path.GetFullPath(Path.Combine(dataDirectory, "Projects"));
@@ -37,20 +38,25 @@ public sealed class SettingsStore(string dataDirectory)
     public AppSettings Load(out string? error) => Read<AppSettings>(_path, out error);
 
     /// <summary>Projekty obiektów mapy. Nieczytelny plik zostaje pod inną nazwą, żeby następny zapis go nie zniszczył.</summary>
-    public MapObjectProjects LoadProjects(out string? error)
+    public MapObjectProjects LoadProjects(out string? error) => ReadWork<MapObjectProjects>(_projectsPath, out error);
+
+    /// <summary>Projekty ruchów. Nieczytelny plik też zostaje pod inną nazwą.</summary>
+    public MoveProjects LoadMoves(out string? error) => ReadWork<MoveProjects>(_movesPath, out error).Upgrade();
+
+    private static T ReadWork<T>(string path, out string? error) where T : new()
     {
-        var projects = Read<MapObjectProjects>(_projectsPath, out error);
+        var work = Read<T>(path, out error);
         if (error is null)
-            return projects;
+            return work;
         try
         {
-            File.Copy(_projectsPath, Path.Combine(dataDirectory, "projects.damaged.json"), overwrite: true);
+            File.Copy(path, Path.ChangeExtension(path, ".damaged.json"), overwrite: true);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             error += $" {e.Message}";
         }
-        return projects;
+        return work;
     }
 
     /// <summary>Zwraca przyczynę niepowodzenia albo null.</summary>
@@ -58,6 +64,9 @@ public sealed class SettingsStore(string dataDirectory)
 
     /// <summary>Zwraca przyczynę niepowodzenia albo null.</summary>
     public string? Save(MapObjectProjects projects) => Write(_projectsPath, projects);
+
+    /// <summary>Zwraca przyczynę niepowodzenia albo null.</summary>
+    public string? Save(MoveProjects moves) => Write(_movesPath, moves);
 
     private static T Read<T>(string path, out string? error) where T : new()
     {

@@ -12,24 +12,9 @@ using Shantiri.Core;
 
 namespace Shantiri.GUI.Views;
 
-/// <summary>Zakładka projektu, a bez znacznika ekran startowy.</summary>
-internal sealed record ProjectTab(string? Id, string Name, bool IsChanged)
-{
-    public bool IsProject => Id is not null;
-    public string Icon => IsProject ? "IconMapObject" : "IconStart";
-
-    /// <summary>Gwiazdka znaczy, że projekt ma zmiany, których nie ma w modzie.</summary>
-    public string Title => IsChanged ? $"{Name} *" : Name;
-    public string About => !IsProject ? "Nowy projekt, istniejące obiekty i lista twoich projektów" : IsChanged ? $"{Name}. Projekt ma zmiany, których nie ma jeszcze w modzie." : Name;
-
-    /// <summary>Tekst dla czytników ekranu.</summary>
-    public override string ToString() => Title;
-}
-
 /// <summary>Składa własne obiekty mapy z klocków, każdy w osobnym projekcie. Stan jest w <see cref="MapObjectModel"/>.</summary>
 public partial class MapObjectView : UserControl, IResourceView, IPlaceView, IStateView
 {
-    private bool _isShowingTabs;
     private Window? _window;
 
     public MapObjectView()
@@ -47,6 +32,8 @@ public partial class MapObjectView : UserControl, IResourceView, IPlaceView, ISt
             Model.Moved += () => Moved?.Invoke();
             ShowTabs();
         };
+        ProjectTabs.Chosen += id => Model.Go(id);
+        ProjectTabs.Closed += id => Model.Close(id);
         IsVisibleChanged += (_, _) =>
         {
             if (Designer.DataContext is not MapObjectModel model)
@@ -99,53 +86,10 @@ public partial class MapObjectView : UserControl, IResourceView, IPlaceView, ISt
         PanelSizes.Save(Session, ("mapobject.templates", ProjectColumn.ActualWidth), ("mapobject.block", BlockColumn.ActualWidth));
     }
 
-    private void ShowTabs()
-    {
-        ProjectTab[] tabs = [new(null, "Projekty", false), .. Session.Projects.Open.Select(project => new ProjectTab(project.Id, project.Name, project.Design is not null))];
-        _isShowingTabs = true;
-        if (Tabs.ItemsSource is not ProjectTab[] shown || !shown.SequenceEqual(tabs))
-            Tabs.ItemsSource = tabs;
-        Tabs.SelectedItem = tabs.FirstOrDefault(tab => tab.Id == Session.Projects.CurrentId);
-        _isShowingTabs = false;
-    }
+    private void ShowTabs() => ProjectTabs.Show(Session.Projects.Open.Select(project => new ProjectTab(project.Id, project.Name, "IconMapObject", project.Design is not null)), Session.Projects.CurrentId);
 
-    private void ShowSelectedTab(object sender, SelectionChangedEventArgs e)
-    {
-        if (!_isShowingTabs && Tabs.SelectedItem is ProjectTab tab)
-            Model.Go(tab.Id);
-    }
-
-    private void CloseTab(object sender, RoutedEventArgs e)
-    {
-        if (((FrameworkElement)sender).DataContext is ProjectTab { Id: { } id })
-            Model.Close(id);
-    }
-
-    private void CloseWithMiddleButton(object sender, MouseButtonEventArgs e)
-    {
-        if (e.ChangedButton != MouseButton.Middle)
-            return;
-        CloseTab(sender, e);
-        e.Handled = true;
-    }
-
-    /// <summary>Klawisze zakładek, te same co w widoku Obiekt. Woła je okno.</summary>
-    internal void HandleKeys(KeyEventArgs e)
-    {
-        if ((Keyboard.Modifiers & ModifierKeys.Control) == 0 || Tabs.ItemsSource is not ProjectTab[] tabs)
-            return;
-        var id = Session.Projects.CurrentId;
-        if (e.Key == Key.W && id is not null)
-            Model.Close(id);
-        else if (e.Key == Key.Tab)
-        {
-            var step = (Keyboard.Modifiers & ModifierKeys.Shift) == 0 ? 1 : tabs.Length - 1;
-            Model.Go(tabs[(Array.FindIndex(tabs, tab => tab.Id == id) + step) % tabs.Length].Id);
-        }
-        else
-            return;
-        e.Handled = true;
-    }
+    /// <summary>Klawisze zakładek. Woła je okno.</summary>
+    internal void HandleKeys(KeyEventArgs e) => ProjectTabs.HandleKeys(e);
 
     private void CreateProject(object sender, RoutedEventArgs e) => Model.Start.Create();
 

@@ -158,7 +158,7 @@ public sealed class ModelExchange(IAnimator animator, Func<byte[], TextureImage>
     }
 
     /// <summary>Mody, które utworzył program.</summary>
-    private static IEnumerable<(string Path, ModArchive Archive)> FindMods(ResourceLibrary library)
+    internal static IEnumerable<(string Path, ModArchive Archive)> FindMods(ResourceLibrary library)
     {
         foreach (var path in library.GetFile(ModArchive.Marker)?.Versions.Select(version => version.Source.Path) ?? [])
         {
@@ -316,7 +316,7 @@ public sealed class ModelExchange(IAnimator animator, Func<byte[], TextureImage>
         static InvalidDataException Failed(string reason) => new($"Program sprawdził gotowe pliki i coś się nie zgadza: {reason}. Mod się nie zmienił.");
     }
 
-    private static void CheckSaved(string modPath, IReadOnlyDictionary<string, byte[]> files)
+    internal static void CheckSaved(string modPath, IReadOnlyDictionary<string, byte[]> files)
     {
         var entries = ZipArchiveReader.ReadEntries(modPath).ToDictionary(entry => entry.Name, StringComparer.OrdinalIgnoreCase);
         foreach (var (path, content) in files)

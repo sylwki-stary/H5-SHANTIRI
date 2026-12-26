@@ -411,24 +411,46 @@ internal sealed class ModelImporter
                 ? $"{content.Duration:0.##} s zamiast {clip.Content.Duration:0.##} s" : $"ruch kości: {Join(bones)}"));
         }
         if (importer is not null)
-            foreach (var animation in _scene.Animations.Where(animation => animation.Tracks.Count > 0 && !used.Contains(animation)))
-                AddClip(animation, importer);
+            AddClips(_scene.Animations.Where(animation => animation.Tracks.Count > 0 && !used.Contains(animation)), importer);
 
         void Write(SourceClip clip, ClipContent content) =>
             _edits.SetFile(clip.Data, GrannyWriter.WriteClip(_source.Library.Read(clip.Data, bytes => bytes), content, _skeleton!.Bones[0].Name));
     }
 
-    /// <summary>Animacja o nazwie, której obiekt nie ma, trafia do jego zestawów animacji.</summary>
-    private void AddClip(GltfAnimation animation, ClipImporter importer)
+    /// <summary>Animacje o nazwach, których obiekt nie ma, trafiają do jego zestawów animacji.</summary>
+    private void AddClips(IEnumerable<GltfAnimation> animations, ClipImporter importer)
     {
         var sets = FindSets();
-        if (sets.Count == 0)
+        var added = new List<(string Name, string Item)>();
+        foreach (var animation in animations)
+            if (sets.Count == 0)
+                _notes.Add(new($"Animacja „{animation.Name}” została pominięta, bo obiekt nie ma zestawu animacji, do którego mogłaby trafić.", false));
+            else if (AddClip(animation, importer) is { } clip)
+                added.Add(clip);
+        if (added.Count == 0)
+            return;
+        // Lista zestawu zapisuje się w całości, więc wszystkie nowe animacje muszą trafić do niej naraz.
+        foreach (var set in sets)
         {
-            _notes.Add(new($"Animacja „{animation.Name}” została pominięta, bo obiekt nie ma zestawu animacji, do którego mogłaby trafić.", false));
-            return;
+            var text = _edits.Find(set);
+            var items = text.CopyItems("animations").ToList();
+            // Zestaw może znać tę nazwę, choć pliku z ruchem gra nie ma.
+            var names = text.Find("animations")?.Children.Select(child => child.Children.FirstOrDefault(kind => kind.Name == "Kind")?.Text.Trim()).ToList() ?? [];
+            foreach (var (name, item) in added)
+                if (names.IndexOf(name) is >= 0 and var known)
+                    items[known] = item;
+                else
+                    items.Add(item);
+            text.SetItems("animations", items);
         }
+    }
+
+    /// <summary>Zapisuje plik z ruchem i jego opis.</summary>
+    /// <returns>Nazwa animacji i element, który ma trafić do zestawu.</returns>
+    private (string Name, string Item)? AddClip(GltfAnimation animation, ClipImporter importer)
+    {
         if (importer.Import(animation, null, out _) is not { } content)
-            return;
+            return null;
         var name = ModelEdits.Clean(animation.Name);
         var id = _edits.AddBinary("Animations", name, GrannyWriter.WriteClip(null, content, _skeleton!.Bones[0].Name));
         // Pola i ich kolejność jak w animacjach z gry.
@@ -451,21 +473,9 @@ internal sealed class ModelImporter
             </BasicSkelAnim>
 
             """.ReplaceLineEndings("\r\n")));
-        var item = $"<Item><Kind>{name}</Kind>{ObjectText.CreateLink("Anim", path, "BasicSkelAnim")}</Item>";
-        foreach (var set in sets)
-        {
-            var text = _edits.Find(set);
-            var items = text.CopyItems("animations").ToList();
-            // Zestaw może znać tę nazwę, choć pliku z ruchem gra nie ma.
-            var known = text.Find("animations")?.Children.ToList().FindIndex(child => child.Children.Any(kind => kind.Name == "Kind" && kind.Text.Trim() == name)) ?? -1;
-            if (known >= 0)
-                items[known] = item;
-            else
-                items.Add(item);
-            text.SetItems("animations", items);
-        }
         _changes.Add(new(ModelChangeKind.Animation, animation.Name, ModelChangeState.New, $"{content.Duration:0.##} s"));
         _notes.Add(new($"Gra odtwarza animacje po nazwach, które zna. „{animation.Name}” zobaczysz w niej tylko wtedy, gdy to jedna z nich, na przykład idle00 albo stir00.", false));
+        return (name, $"<Item><Kind>{name}</Kind>{ObjectText.CreateLink("Anim", path, "BasicSkelAnim")}</Item>");
     }
 
     /// <summary>Zestawy animacji obiektu: osobne pliki i zapisane w środku postaci.</summary>

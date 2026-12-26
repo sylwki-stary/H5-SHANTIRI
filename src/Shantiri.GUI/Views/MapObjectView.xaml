@@ -76,27 +76,7 @@
   </UserControl.Resources>
 
   <DockPanel x:Name="Designer">
-    <Border DockPanel.Dock="Top" Background="{DynamicResource FrameBackground}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1">
-      <ListBox x:Name="Tabs" Style="{DynamicResource FileTabs}" ItemContainerStyle="{DynamicResource FileTab}" SelectionMode="Single"
-               SelectionChanged="ShowSelectedTab" AutomationProperties.Name="Otwarte projekty">
-        <ListBox.ItemsPanel>
-          <ItemsPanelTemplate>
-            <WrapPanel />
-          </ItemsPanelTemplate>
-        </ListBox.ItemsPanel>
-        <ListBox.ItemTemplate>
-          <DataTemplate>
-            <DockPanel ToolTip="{Binding About}" Background="Transparent" MouseDown="CloseWithMiddleButton">
-              <Button DockPanel.Dock="Right" Style="{DynamicResource TabClose}" Margin="8,0,0,0" Click="CloseTab" Focusable="False"
-                      Visibility="{Binding IsProject, Converter={StaticResource ShowWhen}}"
-                      ToolTip="Zamknij (Ctrl+W albo środkowy przycisk myszy). Projekt zostaje na liście w zakładce Projekty." AutomationProperties.Name="Zamknij zakładkę" />
-              <ContentPresenter ContentTemplate="{StaticResource ItemIcon}" Content="{Binding}" Margin="0,0,6,0" />
-              <TextBlock Text="{Binding Title}" MaxWidth="220" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-            </DockPanel>
-          </DataTemplate>
-        </ListBox.ItemTemplate>
-      </ListBox>
-    </Border>
+    <views:ProjectTabs x:Name="ProjectTabs" DockPanel.Dock="Top" />
 
     <Grid>
       <!-- Ekran startowy -->

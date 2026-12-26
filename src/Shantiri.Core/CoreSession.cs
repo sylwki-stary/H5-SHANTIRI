@@ -9,12 +9,13 @@ public sealed class CoreSession : INotifyPropertyChanged
     private readonly IResourceReader? _reader;
     private AppSettings _settings;
     private MapObjectProjects _projects;
+    private MoveProjects _moves;
     private CancellationTokenSource _loading = new();
     private readonly Dictionary<string, ProjectFolder> _folders = [];
     private readonly Dictionary<string, ResourceVersion> _versions = new(StringComparer.OrdinalIgnoreCase);
 
     public CoreSession(IEnumerable<IShantiriModule> modules, SettingsStore store, IResourceReader? reader = null, IModelRenderer? renderer = null,
-        IAnimator? animator = null, ISoundPlayer? sounds = null, IModelExchange? exchange = null, IModelDesigner? modelDesigner = null)
+        IAnimator? animator = null, ISoundPlayer? sounds = null, IModelExchange? exchange = null, IModelDesigner? modelDesigner = null, IMoveStudio? moveStudio = null)
     {
         Modules = [.. modules];
         var duplicate = Modules.GroupBy(m => m.Name, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
@@ -23,7 +24,7 @@ public sealed class CoreSession : INotifyPropertyChanged
 
         _store = store;
         _reader = reader;
-        (Renderer, Animator, Sounds, Exchange, ModelDesigner) = (renderer, animator, sounds, exchange, modelDesigner);
+        (Renderer, Animator, Sounds, Exchange, ModelDesigner, MoveStudio) = (renderer, animator, sounds, exchange, modelDesigner, moveStudio);
         Kits = new(store.KitsFolder);
         PartLibrary = new(store.LibraryFolder);
         _settings = store.Load(out var error);
@@ -35,6 +36,9 @@ public sealed class CoreSession : INotifyPropertyChanged
         _projects = store.LoadProjects(out var damage);
         if (damage is not null)
             Messages.Report("projects", new Message(MessageSeverity.Warning, $"Nie odczytano projektów. Plik został obok jako projects.damaged.json. {damage}", ViewIds.MapObject));
+        _moves = store.LoadMoves(out var loss);
+        if (loss is not null)
+            Messages.Report("moves", new Message(MessageSeverity.Warning, $"Nie odczytano projektów ruchów. Plik został obok jako moves.damaged.json. {loss}", ViewIds.Moves));
         ApplyGameFolder();
     }
 
@@ -61,6 +65,9 @@ public sealed class CoreSession : INotifyPropertyChanged
 
     /// <summary>Tnie modele na części i składa z nich nowe. Null w testach, które tego nie potrzebują.</summary>
     public IModelDesigner? ModelDesigner { get; }
+
+    /// <summary>Zmienia ruchy jednostek i zapisuje je w modach. Null w testach, które tego nie potrzebują.</summary>
+    public IMoveStudio? MoveStudio { get; }
 
     /// <summary>Zestawy części na dysku.</summary>
     public ModelKitStore Kits { get; }
@@ -210,6 +217,22 @@ public sealed class CoreSession : INotifyPropertyChanged
                 Messages.Report("projects", new Message(MessageSeverity.Warning, $"Nie zapisano projektów. {error}", ViewIds.MapObject));
             else
                 Messages.Report("projects");
+        }
+    }
+
+    /// <summary>Projekty ruchów jednostek. Zapisują się przy każdej zmianie.</summary>
+    public MoveProjects Moves
+    {
+        get => _moves;
+        set
+        {
+            if (value == _moves)
+                return;
+            _moves = value;
+            if (_store.Save(value) is { } error)
+                Messages.Report("moves", new Message(MessageSeverity.Warning, $"Nie zapisano projektów ruchów. {error}", ViewIds.Moves));
+            else
+                Messages.Report("moves");
         }
     }
 

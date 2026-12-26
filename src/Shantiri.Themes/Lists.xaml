@@ -234,6 +234,9 @@
     </Setter>
   </Style>
   <Style x:Key="FileTab" TargetType="ListBoxItem">
+    <!-- Styl WPF szuka tych wartości w liście, a zakładka właśnie z niej wyjęta już ich nie znajduje i zgłasza błąd. -->
+    <Setter Property="HorizontalContentAlignment" Value="Left" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="Foreground" Value="{DynamicResource SecondaryText}" />
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="Padding" Value="12,6,8,6" />

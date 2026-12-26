@@ -549,6 +549,9 @@ internal sealed class ObjectModel : INotifyPropertyChanged
     /// <summary>Efekt jest w projektancie klockiem, a nie obiektem.</summary>
     public string DesignerText => Roots is [{ File: { } file }] && BlockPalette.IsBlock(file) ? "Dodaj do projektanta efektów" : "Składaj w projektancie efektów";
 
+    /// <summary>Postać z gry, której ruchy da się zmienić w zakładce Animacje.</summary>
+    public bool HasMoves => Roots is [{ File.ObjectType: "Character" }];
+
     /// <summary>Obiekt mapy, z którego można zrobić własny.</summary>
     public bool IsTemplate => Roots is [{ File: { } file }] && MapObjectType.Find(file.ObjectType) is not null;
 

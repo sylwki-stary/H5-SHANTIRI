@@ -54,6 +54,9 @@ internal sealed class ModArchive
     /// <summary>Pliki, które zapisał model tego obiektu. Puste, gdy mod go nie ma.</summary>
     public IReadOnlyCollection<string> GetModelFiles(string root) => _models.GetValueOrDefault(root)?.Keys ?? (IReadOnlyCollection<string>)[];
 
+    /// <summary>Wpisy, z których pochodzi obecna postać pliku.</summary>
+    public IEnumerable<string> FindOwners(string name) => _models.Where(model => model.Value.TryGetValue(name, out var crc) && IsUnchanged(name, crc)).Select(model => model.Key);
+
     /// <summary>Zapisuje pliki modelu z edytora i pamięta, że należą do niego.</summary>
     /// <param name="isKept">Czy plik z poprzedniego zapisu tego modelu, którego nie ma wśród nowych, ma zostać.</param>
     public void SetModel(string root, IReadOnlyDictionary<string, byte[]> files, Func<string, byte[], bool> isKept)

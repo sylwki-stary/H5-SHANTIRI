@@ -1,0 +1,268 @@
+<!-- Projekty w zakładkach. Pierwsza to ekran startowy, a w pozostałych są ruchy jednostki, podgląd z osią czasu i ustawienia zaznaczonego ruchu. -->
+<UserControl x:Class="Shantiri.GUI.Views.MovesView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:views="clr-namespace:Shantiri.GUI.Views">
+  <UserControl.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="Shared.xaml" />
+      </ResourceDictionary.MergedDictionaries>
+      <DataTemplate x:Key="MoveSlider">
+        <StackPanel Margin="0,0,0,6">
+          <TextBlock Text="{Binding Name}" Style="{DynamicResource Caption}" />
+          <DockPanel>
+            <TextBlock DockPanel.Dock="Right" Text="{Binding Unit}" Width="14" Style="{DynamicResource Secondary}" VerticalAlignment="Center" Margin="4,0,0,0" />
+            <TextBox DockPanel.Dock="Right" Text="{Binding Text}" Width="58" KeyDown="UseOnEnter" Margin="8,0,0,0" AutomationProperties.Name="{Binding Name, StringFormat={}{0}: wartość}" />
+            <Slider Minimum="{Binding Minimum}" Maximum="{Binding Maximum}" Value="{Binding Value}" SmallChange="{Binding Step}" LargeChange="{Binding LargeStep}" TickFrequency="{Binding Step}" IsSnapToTickEnabled="True"
+                    IsMoveToPointEnabled="True" VerticalAlignment="Center" AutomationProperties.Name="{Binding Name}" Thumb.DragCompleted="EndSliding" />
+          </DockPanel>
+        </StackPanel>
+      </DataTemplate>
+      <Style x:Key="ResultText" TargetType="TextBlock" BasedOn="{StaticResource OptionalText}">
+        <Setter Property="Foreground" Value="{DynamicResource SuccessText}" />
+        <Style.Triggers>
+          <DataTrigger Binding="{Binding HasFailed}" Value="True">
+            <Setter Property="Foreground" Value="{DynamicResource ErrorText}" />
+          </DataTrigger>
+        </Style.Triggers>
+      </Style>
+    </ResourceDictionary>
+  </UserControl.Resources>
+
+  <DockPanel x:Name="Designer">
+    <views:ProjectTabs x:Name="ProjectTabs" DockPanel.Dock="Top" />
+    <Grid>
+      <!-- Ekran startowy -->
+      <Grid Margin="24,20" Visibility="{Binding IsStart, Converter={StaticResource ShowWhen}}">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" MinWidth="280" MaxWidth="460" />
+          <ColumnDefinition Width="16" />
+          <ColumnDefinition Width="*" MinWidth="280" MaxWidth="620" />
+        </Grid.ColumnDefinitions>
+        <Border Style="{DynamicResource Card}">
+          <DockPanel>
+            <TextBlock DockPanel.Dock="Top" Text="Twoje projekty" Style="{DynamicResource SectionHeading}" />
+            <WrapPanel DockPanel.Dock="Bottom" Margin="0,8,0,0" Visibility="{Binding Start.HasProjects, Converter={StaticResource ShowWhen}}">
+              <Button Content="Otwórz" Click="OpenProject" IsEnabled="{Binding Start.HasSelected}" Margin="0,0,8,0" />
+              <Button x:Name="CopyButton" Content="Powiel" Click="CopyProject" IsEnabled="{Binding Start.HasSelected}" Margin="0,0,8,0" ToolTip="Tworzy drugi projekt z tymi samymi zmianami, żeby spróbować innej wersji" />
+              <Button Content="Usuń projekt" Click="RemoveProject" IsEnabled="{Binding Start.HasSelected}" ToolTip="Usuwa projekt z programu. Ruchy zapisane w modzie zostają." />
+            </WrapPanel>
+            <Grid>
+              <TextBlock Text="{Binding Start.ProjectsText}" Style="{StaticResource OptionalText}" />
+              <ListBox x:Name="ProjectItems" ItemsSource="{Binding Start.Projects}" SelectedItem="{Binding Start.Selected}" MouseDoubleClick="OpenClicked"
+                       ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Twoje projekty">
+                <ListBox.ItemTemplate>
+                  <DataTemplate>
+                    <StackPanel ToolTip="{Binding Info}">
+                      <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Text="{Binding Info}" Style="{DynamicResource Caption}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                    </StackPanel>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+            </Grid>
+          </DockPanel>
+        </Border>
+
+        <Border Grid.Column="2" Style="{DynamicResource Card}">
+          <DockPanel>
+            <StackPanel DockPanel.Dock="Top">
+              <TextBlock Text="Nowy projekt" Style="{DynamicResource SectionHeading}" />
+              <TextBlock Text="Projekt zmienia ruchy jednej jednostki. Możesz mieć dla niej kilka projektów z różnymi wersjami, a w modzie jest ta, którą zapiszesz ostatnio." Style="{DynamicResource Secondary}" Margin="0,0,0,12" />
+              <TextBox x:Name="UnitSearch" Text="{Binding Start.Text, UpdateSourceTrigger=PropertyChanged, Delay=200}" Tag="Szukaj" Margin="0,0,0,8" AutomationProperties.Name="Szukaj jednostki" />
+            </StackPanel>
+            <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+              <TextBlock Text="Nazwa projektu" Style="{DynamicResource Caption}" Margin="0,0,0,2" />
+              <TextBox x:Name="NewNameBox" Text="{Binding Start.Name, UpdateSourceTrigger=PropertyChanged}" KeyDown="CreateOnEnter" AutomationProperties.Name="Nazwa nowego projektu" />
+              <TextBlock Text="{Binding Start.NameHint}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="0,4,0,0" />
+              <Button x:Name="CreateButton" Content="Utwórz projekt" Style="{DynamicResource PrimaryButton}" HorizontalAlignment="Left" Margin="0,12,0,0" Click="CreateProject" IsEnabled="{Binding Start.CanCreate}" />
+            </StackPanel>
+            <Grid>
+              <TextBlock Text="{Binding Start.UnitsText}" Style="{StaticResource OptionalText}" Margin="0,4,0,0" />
+                <ListBox x:Name="UnitItems" ItemsSource="{Binding Start.Units}" SelectedItem="{Binding Start.Unit}" SelectionChanged="ShowSelected" MouseDoubleClick="CreateClicked" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         AutomationProperties.Name="Jednostki z gry">
+                  <ListBox.ItemTemplate>
+                    <DataTemplate>
+                      <StackPanel ToolTip="{Binding File.Path}">
+                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding Info}" Style="{DynamicResource Caption}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                      </StackPanel>
+                    </DataTemplate>
+                  </ListBox.ItemTemplate>
+                </ListBox>
+            </Grid>
+          </DockPanel>
+        </Border>
+      </Grid>
+
+      <Grid Visibility="{Binding IsProject, Converter={StaticResource ShowWhen}}">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="230" MinWidth="160" />
+          <ColumnDefinition Width="4" />
+          <ColumnDefinition MinWidth="320" />
+          <ColumnDefinition Width="4" />
+          <ColumnDefinition Width="300" MinWidth="240" />
+        </Grid.ColumnDefinitions>
+
+        <HeaderedContentControl Header="Projekt" Style="{DynamicResource Panel}">
+          <DockPanel>
+            <StackPanel DockPanel.Dock="Top">
+              <TextBox x:Name="ProjectNameBox" Text="{Binding ProjectName, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Nazwa projektu" ToolTip="Nazwa zakładki" />
+              <TextBlock Text="{Binding ProjectNameHint}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="0,4,0,0" />
+              <TextBlock Text="{Binding UnitText}" Style="{StaticResource OptionalText}" Margin="0,8,0,0" />
+              <TextBlock Text="Ruchy" Style="{DynamicResource Strong}" Margin="0,16,0,6" />
+            </StackPanel>
+            <TextBlock DockPanel.Dock="Bottom" Text="{Binding AddedText}" Style="{StaticResource OptionalText}" Margin="0,8,0,0" />
+            <ListBox x:Name="MoveItems" ItemsSource="{Binding Moves}" SelectedItem="{Binding SelectedMove}" SelectionChanged="ShowSelected" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     AutomationProperties.Name="Ruchy jednostki">
+              <ListBox.ItemTemplate>
+                <DataTemplate>
+                  <StackPanel>
+                    <TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock x:Name="Info" Text="{Binding Info}" Style="{DynamicResource Caption}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                  </StackPanel>
+                  <DataTemplate.Triggers>
+                    <DataTrigger Binding="{Binding IsChanged}" Value="True">
+                      <Setter TargetName="Info" Property="Foreground" Value="{DynamicResource Accent}" />
+                    </DataTrigger>
+                  </DataTemplate.Triggers>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </DockPanel>
+        </HeaderedContentControl>
+        <GridSplitter Grid.Column="1" />
+
+        <HeaderedContentControl Grid.Column="2" Header="{Binding Title}" Style="{DynamicResource Panel}" Background="{DynamicResource FrameBackground}">
+          <Grid>
+            <TextBlock Text="{Binding EmptyText}" Style="{StaticResource OptionalText}" MaxWidth="460" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <DockPanel Visibility="{Binding IsReady, Converter={StaticResource ShowWhen}}">
+              <StackPanel DockPanel.Dock="Bottom">
+                <views:MoveTimeline x:Name="Timeline" Timing="{Binding Timing}" Place="{Binding Player.Time}" Margin="0,8,0,0" TrackBrush="{DynamicResource ButtonBackground}" StrikeBrush="{DynamicResource Selection}"
+                                    MarkerBrush="{DynamicResource SecondaryText}" HitBrush="{DynamicResource Accent}" PlaceBrush="{DynamicResource PrimaryText}" AutomationProperties.Name="Oś czasu ruchu"
+                                    ToolTip="Kliknij oś, żeby przejść do tej chwili. Przeciągnij znacznik, żeby przenieść go do innej pozy. „Trafienie” to chwila, w której cel dostaje cios. „Wejście” i „wyjście” to miejsca, w których gra łączy ten ruch z sąsiednimi." />
+                <DockPanel Margin="0,8,0,0">
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <CheckBox x:Name="CompareBox" Content="Oryginał obok" IsChecked="{Binding IsComparing}" VerticalAlignment="Center" Margin="12,0,0,0" ToolTip="Ruch z gry, w swoim tempie i od tej samej chwili" />
+                    <Button Style="{DynamicResource IconButton}" Tag="{DynamicResource IconFit}" Margin="8,0,0,0" Click="ResetCamera" ToolTip="Pokaż cały model (dwuklik w podgląd)" AutomationProperties.Name="Pokaż cały model" />
+                  </StackPanel>
+                  <WrapPanel DataContext="{Binding Player}">
+                    <Button x:Name="PlayButton" Content="{Binding PlayText}" MinWidth="88" Click="TogglePlaying" IsEnabled="{Binding CanPlay}" Margin="0,0,8,0" />
+                    <ComboBox ItemsSource="{x:Static views:SpeedChoice.All}" SelectedItem="{Binding Speed}" Width="72" Margin="0,0,12,0" AutomationProperties.Name="Tempo podglądu" ToolTip="Tempo samego podglądu. Nie zmienia ruchu." />
+                    <CheckBox Content="W pętli" IsChecked="{Binding IsLooped}" VerticalAlignment="Center" Margin="0,0,12,0" />
+                    <CheckBox Content="Dźwięk" IsChecked="{Binding PlaysSound}" VerticalAlignment="Center" Margin="0,0,12,0" Visibility="{Binding HasSound, Converter={StaticResource ShowWhen}}" />
+                    <TextBlock Text="{Binding TimeText}" Style="{DynamicResource Secondary}" VerticalAlignment="Center" />
+                  </WrapPanel>
+                </DockPanel>
+              </StackPanel>
+              <Grid MinHeight="120">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition>
+                    <ColumnDefinition.Style>
+                      <Style TargetType="ColumnDefinition">
+                        <Setter Property="Width" Value="0" />
+                        <Style.Triggers>
+                          <DataTrigger Binding="{Binding IsComparing}" Value="True">
+                            <Setter Property="Width" Value="*" />
+                          </DataTrigger>
+                        </Style.Triggers>
+                      </Style>
+                    </ColumnDefinition.Style>
+                  </ColumnDefinition>
+                  <ColumnDefinition />
+                </Grid.ColumnDefinitions>
+                <views:ModelViewport x:Name="Viewport" Grid.Column="1" Subject="{Binding Title, Mode=OneWay}" Model="{Binding Model, Mode=OneWay}" Pose="{Binding Player.Pose, Mode=OneWay}" Light="{Binding Lighting.Light}"
+                                     Options="{Binding Preview, Mode=OneWay}" SharpTextures="{Binding SharpTextures, Mode=OneWay}" Renderer="{Binding Renderer}" Background="{DynamicResource FrameBackground}"
+                                     AutomationProperties.Name="Zmieniony ruch" FocusVisualStyle="{DynamicResource FocusFrameInside}" />
+                <views:PreviewBar Grid.Column="1" Viewport="{Binding ElementName=Viewport}" />
+                <views:ModelViewport x:Name="OriginalViewport" Leader="{Binding ElementName=Viewport}" Model="{Binding OriginalModel, Mode=OneWay}" Pose="{Binding OriginalPose, Mode=OneWay}" Light="{Binding Lighting.Light}"
+                                     Options="{Binding Preview, Mode=OneWay}" SharpTextures="{Binding SharpTextures, Mode=OneWay}" Renderer="{Binding Renderer}" Background="{DynamicResource FrameBackground}"
+                                     Visibility="{Binding IsComparing, Converter={StaticResource ShowWhen}}" AutomationProperties.Name="Ruch z gry" FocusVisualStyle="{DynamicResource FocusFrameInside}" />
+                <Border Width="1" Background="{DynamicResource Line}" HorizontalAlignment="Right" Visibility="{Binding IsComparing, Converter={StaticResource ShowWhen}}" />
+                <TextBlock Text="Ruch z gry" Style="{DynamicResource Secondary}" VerticalAlignment="Bottom" Margin="12" IsHitTestVisible="False" Visibility="{Binding IsComparing, Converter={StaticResource ShowWhen}}" />
+                <TextBlock Grid.Column="1" Text="Po zmianach" Style="{DynamicResource Secondary}" VerticalAlignment="Bottom" Margin="12" IsHitTestVisible="False" Visibility="{Binding IsComparing, Converter={StaticResource ShowWhen}}" />
+                <StackPanel Grid.Column="1" Margin="12,12,12,34" IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Bottom">
+                  <TextBlock Text="{Binding Problem}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" />
+                  <TextBlock Text="{Binding Player.Problem}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" />
+                  <TextBlock Text="{Binding Problem, ElementName=Viewport}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" />
+                </StackPanel>
+              </Grid>
+            </DockPanel>
+          </Grid>
+        </HeaderedContentControl>
+        <GridSplitter Grid.Column="3" />
+
+        <HeaderedContentControl Grid.Column="4" Header="Zmiana ruchu" Style="{DynamicResource Panel}">
+          <DockPanel Visibility="{Binding IsReady, Converter={StaticResource ShowWhen}}">
+            <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+              <TextBlock Text="{Binding BlockedText}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource ErrorText}" Margin="0,0,0,8" />
+              <TextBlock Text="{Binding ReplacedText}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="0,0,0,8" />
+              <TextBlock x:Name="OtherProjectBlock" Text="{Binding OtherProjectText}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="0,0,0,8" />
+              <StackPanel x:Name="ReachPanel" Visibility="{Binding CanChooseReach, Converter={StaticResource ShowWhen}}" Margin="0,0,0,8">
+                <TextBlock x:Name="SharersBlock" Text="{Binding SharersText}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="0,0,0,4" />
+                <RadioButton x:Name="OnlyHereRadio" GroupName="MoveReach" Content="Tylko ta jednostka" IsChecked="{Binding ChangesOnlyHere}" Margin="0,0,0,4"
+                             ToolTip="Mod dostaje nowe pliki tylko dla tej jednostki: klip, opis animacji i zestaw. Pozostałe jednostki zostają przy plikach gry." />
+                <RadioButton x:Name="EverywhereRadio" GroupName="MoveReach" Content="Wszystkie z tymi ruchami" IsChecked="{Binding ChangesEverywhere}"
+                             ToolTip="Mod ma zmienione klipy pod tymi samymi ścieżkami co gra, więc zastępują oryginał u każdej jednostki, która ich używa." />
+              </StackPanel>
+              <!-- Teksty są nad przyciskami, żeby przyciski nie uciekały spod myszy. -->
+              <TextBlock x:Name="ResultBlock" Text="{Binding Result}" Style="{StaticResource ResultText}" TextWrapping="Wrap" Margin="0,0,0,8" AutomationProperties.LiveSetting="Polite" />
+              <TextBlock x:Name="SaveHintBlock" Text="{Binding SaveHint}" Style="{StaticResource OptionalText}" Margin="0,0,0,8" />
+              <TextBlock Text="Nazwa moda" Style="{DynamicResource Caption}" Margin="0,0,0,2" />
+              <TextBox Text="{Binding ModName, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Nazwa moda" Margin="0,0,0,8" />
+              <WrapPanel>
+                <Button x:Name="SaveButton" Content="Zapisz do moda" Style="{DynamicResource PrimaryButton}" Click="Save" IsEnabled="{Binding CanSave}" Margin="0,0,8,0"
+                        ToolTip="Zapisuje wszystkie zmienione ruchy tej jednostki w katalogu UserMODs. Pliki gry pozostają bez zmian." />
+                <Button x:Name="RestoreButton" Content="Przywróć ruchy z gry" Click="Restore" IsEnabled="{Binding CanRestore}" Margin="0,8,0,0" ToolTip="Usuwa z modów ruchy tej jednostki zapisane w tej zakładce" />
+              </WrapPanel>
+            </StackPanel>
+            <StackPanel DockPanel.Dock="Top" IsEnabled="{Binding HasMove}">
+              <WrapPanel Margin="0,0,0,4">
+                <Button x:Name="UndoButton" Content="Cofnij" Click="Undo" IsEnabled="{Binding CanUndo}" Margin="0,0,8,8" />
+                <Button x:Name="ResetButton" Content="Wyczyść zmiany ruchu" Click="ResetMove" IsEnabled="{Binding CanReset}" Margin="0,0,0,8" />
+              </WrapPanel>
+              <TextBlock x:Name="LengthBlock" Text="{Binding LengthText}" Style="{StaticResource OptionalText}" Margin="0,0,0,8" />
+            </StackPanel>
+            <ScrollViewer x:Name="Page" VerticalScrollBarVisibility="Auto" Focusable="False">
+              <StackPanel IsEnabled="{Binding HasMove}" Margin="0,0,8,0">
+                <ItemsControl x:Name="MoveSliders" ItemsSource="{Binding Rows}" ItemTemplate="{StaticResource MoveSlider}" Focusable="False" />
+                <CheckBox x:Name="FeetBox" Content="Stopy na ziemi" IsChecked="{Binding HoldsFeet}" IsEnabled="{Binding CanHoldFeet}" Margin="0,2,0,6" ToolTip="Przy innej sile stopy zostają tam, gdzie stawia je gra." />
+                <CheckBox x:Name="WeaponBox" Content="Dłonie na broni" IsChecked="{Binding HoldsWeapon}" IsEnabled="{Binding CanHoldWeapon}" Margin="0,0,0,12" ToolTip="Przy innej sile druga dłoń nie odrywa się od broni." />
+                <CheckBox x:Name="MirrorBox" Content="Lustro" IsChecked="{Binding IsMirrored}" IsEnabled="{Binding CanMirror}" Margin="0,0,0,6" ToolTip="Lewa strona robi to, co prawa. Broń przechodzi do drugiej ręki." />
+                <CheckBox x:Name="ReverseBox" Content="Od tyłu" IsChecked="{Binding IsReversed}" Margin="0,0,0,12" ToolTip="Ruch gra od końca do początku." />
+                <TextBlock Text="Składanie" Style="{DynamicResource SectionHeading}" Margin="0,4,0,6" />
+                <ItemsControl x:Name="TrimSliders" ItemsSource="{Binding TrimRows}" ItemTemplate="{StaticResource MoveSlider}" Focusable="False" />
+                <StackPanel IsEnabled="{Binding CanMix}">
+                  <ComboBox x:Name="PartBox" PreviewMouseWheel="ScrollPage" ItemsSource="{x:Static views:PartChoice.All}" SelectedItem="{Binding Part}" DisplayMemberPath="Name" Margin="0,0,0,8" AutomationProperties.Name="Część ciała z innego ruchu"
+                            ToolTip="Jedna część ciała może grać inny ruch tej samej jednostki, na przykład ręce cios, a nogi marsz." />
+                  <ComboBox x:Name="LayerBox" PreviewMouseWheel="ScrollPage" ItemsSource="{Binding Moves}" SelectedItem="{Binding LayerMove}" DisplayMemberPath="Name" Margin="0,0,0,8" AutomationProperties.Name="Ruch dla tej części ciała"
+                            Visibility="{Binding HasLayer, Converter={StaticResource ShowWhen}}" />
+                </StackPanel>
+                <ItemsControl x:Name="JoinedItems" ItemsSource="{Binding Joined}" Focusable="False">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <DockPanel Margin="0,0,0,6">
+                        <Button DockPanel.Dock="Right" Content="Usuń" Click="RemoveJoined" AutomationProperties.Name="{Binding Name, StringFormat=Usuń dołączony ruch {0}}" />
+                        <TextBlock Text="{Binding Name, StringFormat=potem {0}}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                      </DockPanel>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Text="Dołącz na końcu" Style="{DynamicResource Caption}" Margin="0,0,0,2" />
+                <ComboBox x:Name="NextBox" PreviewMouseWheel="ScrollPage" ItemsSource="{Binding Moves}" SelectionChanged="Join" DisplayMemberPath="Name" IsEnabled="{Binding CanJoin}" Margin="0,0,0,12" AutomationProperties.Name="Ruch dołączany na końcu"
+                          ToolTip="Wybrany ruch zagra zaraz po tym, z płynnym przejściem. Możesz dołączyć kilka." />
+                <StackPanel x:Name="ScorePanel" Visibility="{Binding HasScore, Converter={StaticResource ShowWhen}}">
+                  <TextBlock Text="Dźwięk i efekt" Style="{DynamicResource SectionHeading}" Margin="0,4,0,6" />
+                  <CheckBox x:Name="FollowBox" Content="Razem z trafieniem" IsChecked="{Binding FollowsHit}" Margin="0,0,0,8" ToolTip="Gdy trafienie wypada wcześniej albo później niż w grze, dźwięk i efekt przesuwają się razem z nim." />
+                  <ItemsControl x:Name="ScoreSliders" ItemsSource="{Binding ScoreRows}" ItemTemplate="{StaticResource MoveSlider}" Focusable="False" />
+                </StackPanel>
+                <TextBlock Text="{Binding MoveNote}" Style="{StaticResource OptionalText}" />
+              </StackPanel>
+            </ScrollViewer>
+          </DockPanel>
+        </HeaderedContentControl>
+      </Grid>
+    </Grid>
+  </DockPanel>
+</UserControl>

@@ -6,8 +6,6 @@ namespace Shantiri.GUI.Views;
 /// <summary>Projekt na liście ekranu startowego.</summary>
 internal sealed record ProjectRow(string Id, string Name, string Info)
 {
-    public string Icon => "IconMapObject";
-
     /// <summary>Tekst dla czytników ekranu.</summary>
     public override string ToString() => $"{Name}, {Info}";
 }

@@ -24,6 +24,9 @@ internal sealed class PlaceRow(string name, string? color, string unit, double m
     public double Step { get; } = step;
     public double LargeStep { get; } = step * 10;
 
+    /// <summary>Ile miejsc po przecinku pokazuje pole z liczbą.</summary>
+    public int Digits { get; init; } = 1;
+
     public double Value
     {
         get => read();
@@ -37,11 +40,11 @@ internal sealed class PlaceRow(string name, string? color, string unit, double m
 
     public string Text
     {
-        get => (Math.Round(read(), 1) + 0.0).ToString("0.#", CultureInfo.CurrentCulture);
+        get => (Math.Round(read(), Digits) + 0.0).ToString(Digits > 1 ? "0.##" : "0.#", CultureInfo.CurrentCulture);
         set
         {
             // Po samym wejściu w pole i wyjściu z niego wartość ma zostać dokładna.
-            if (value != Text && double.TryParse(value.Replace(',', '.').Trim('%', '°', ' '), NumberStyles.Float, CultureInfo.InvariantCulture, out var number))
+            if (value != Text && double.TryParse(value.Replace(',', '.').Trim('%', '°', 's', ' '), NumberStyles.Float, CultureInfo.InvariantCulture, out var number))
                 Value = number;
             Refresh();
         }

@@ -2,10 +2,12 @@ using System.IO;
 using System.Windows;
 using Shantiri.Animation;
 using Shantiri.Animation.Clips;
+using Shantiri.Animation.Moves;
 using Shantiri.Assets;
 using Shantiri.Assets.Exchange;
 using Shantiri.Assets.Files;
 using Shantiri.Assets.Kits;
+using Shantiri.Assets.Moves;
 using Shantiri.Core;
 using Shantiri.GUI;
 using Shantiri.Render;
@@ -53,7 +55,7 @@ public partial class App : Application
         new AnimationModule(),
         new RenderModule(),
     ], new SettingsStore(dataDirectory), new GameFileReader(), Renderer, new ClipAnimator(), Sounds, CreateExchange(),
-        new ModelDesigner(new ClipAnimator(), PictureReader.Read));
+        new ModelDesigner(new ClipAnimator(), PictureReader.Read), new MoveStudio(new MoveShaper()));
 
     private static ModelExchange CreateExchange() => new(new ClipAnimator(), PictureReader.Read);
 }
