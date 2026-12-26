@@ -1,0 +1,578 @@
+using System.ComponentModel;
+using System.IO;
+using System.Windows.Threading;
+using Shantiri.Core;
+
+namespace Shantiri.GUI.Views;
+
+/// <summary>Ruch jednostki na liście.</summary>
+internal sealed class MoveRow(ModelAnimation animation) : INotifyPropertyChanged
+{
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public ModelAnimation Animation { get; } = animation;
+    public string Name => Animation.Name;
+    public bool IsChanged { get; private set; }
+    public string Info => string.Join(", ", ((string[])[.. Name.Split(", ").Select(Describe), IsChanged ? "zmieniony" : ""]).Where(text => text.Length > 0).Distinct());
+
+    public void Mark(bool isChanged)
+    {
+        if (isChanged == IsChanged)
+            return;
+        IsChanged = isChanged;
+        PropertyChanged?.Invoke(this, new(null));
+    }
+
+    /// <summary>Tekst dla czytników ekranu.</summary>
+    public override string ToString() => $"{Name}, {Info}";
+
+    /// <summary>Kiedy gra używa ruchu o tej nazwie.</summary>
+    // H5-Render: docs/engine/07-animation.md
+    private static string Describe(string name) => name.TrimEnd("0123456789".ToCharArray()).ToLowerInvariant() switch
+    {
+        "attack" => "atak wręcz",
+        "rangeattack" => "strzał",
+        "hit" => "otrzymanie ciosu",
+        "death" => "śmierć",
+        "idle" => "postawa",
+        "stir" => "ożywienie postawy",
+        "move" => "marsz",
+        "happy" => "radość",
+        "victory" => "zwycięstwo",
+        "cast" => "czar",
+        "specability" => "umiejętność",
+        "defend" or "defence" => "obrona",
+        _ => "",
+    };
+}
+
+/// <summary>Stan widoku Animacje: wybrana jednostka, jej ruchy, przepis na każdy z nich, podgląd i zapis do moda. Pliki gry pozostają bez zmian.</summary>
+internal sealed class MovesModel : INotifyPropertyChanged
+{
+    private const double SlowestPercent = 25, FastestPercent = 300;
+    private static readonly (double, double) TempoLimit = (10, 1000);
+
+    private readonly CoreSession _session;
+    private readonly DispatcherTimer _settling = new() { Interval = TimeSpan.FromSeconds(0.7) }; // Ruch suwaka to jedna zmiana.
+    private readonly PlaceRow _tempo, _windup, _strike, _back, _power;
+    private readonly Dictionary<string, Stack<UnitMoveEdits>> _histories = new(StringComparer.OrdinalIgnoreCase);
+
+    private TemplateRow[] _all = [];
+    private IResourceLibrary? _library;
+    private MoveUnit? _unit;
+    private IResourceLibrary? _unitLibrary; // Spis, z którego otwarto jednostkę.
+    private string? _path;
+    private UnitMoveEdits _edits = new("", new Dictionary<string, MoveEdit>());
+    private MoveCheck? _check;
+    private (ModelAnimation Animation, AnimationContent Content)? _original;
+    private (string Key, string Field)? _lastEdit;
+    private int _opening, _checking;
+    private bool _isShaping, _isStale, _isSaving, _isFilling;
+
+    public MovesModel(CoreSession session)
+    {
+        _session = session;
+        _tempo = CreateTempo("Tempo całego ruchu", edit => edit.Tempo, (edit, value) => edit with { Tempo = value });
+        _windup = CreateTempo("Tempo zamachu", edit => edit.Windup, (edit, value) => edit with { Windup = value });
+        _strike = CreateTempo("Tempo uderzenia", edit => edit.Strike, (edit, value) => edit with { Strike = value });
+        _back = CreateTempo("Tempo powrotu", edit => edit.Back, (edit, value) => edit with { Back = value });
+        _power = CreateRow("Siła ruchu", 0, 200, (0, 300), edit => edit.Power, (edit, value) => edit with { Power = value });
+        Player = new(session) { FindReader = FindReader };
+        Player.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(AnimationPlayer.Pose))
+                PropertyChanged?.Invoke(this, new(nameof(OriginalPose)));
+            else if (e.PropertyName is null)
+                ShowMove();
+        };
+        _settling.Tick += (_, _) => Settle();
+        session.PropertyChanged += (_, _) =>
+        {
+            PropertyChanged?.Invoke(this, new(nameof(SharpTextures)));
+            if (_library != _session.Library)
+                FollowLibrary();
+        };
+        FollowLibrary();
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public AnimationPlayer Player { get; }
+    public SceneLighting Lighting { get; } = new();
+    public IModelRenderer? Renderer => _session.Renderer;
+    public PreviewOptions Preview => _session.Preview;
+    public bool SharpTextures => _session.SharpTextures;
+
+    /// <summary>Szukany tekst w nazwach jednostek.</summary>
+    public string Text
+    {
+        get;
+        set
+        {
+            field = value;
+            Filter();
+        }
+    } = "";
+
+    public IReadOnlyList<TemplateRow> Units { get; private set; } = [];
+    public string UnitsText { get; private set; } = "";
+
+    public TemplateRow? SelectedUnit
+    {
+        get => _isFilling ? null : Units.FirstOrDefault(row => row.File.Path == _path);
+        set
+        {
+            if (value is not null && value.File.Path != _path)
+                Open(value.File.Path);
+        }
+    }
+
+    public IReadOnlyList<MoveRow> Moves { get; private set; } = [];
+
+    public MoveRow? SelectedMove
+    {
+        get => _isFilling ? null : Moves.FirstOrDefault(row => row.Animation == Player.Selected?.Animation);
+        set
+        {
+            if (value is null || value.Animation == Player.Selected?.Animation)
+                return;
+            _lastEdit = null;
+            Player.SelectKey(value.Animation.Key);
+            ShowMove();
+        }
+    }
+
+    public ModelContent? Model => _unit?.Model;
+    public bool IsReady => _unit is not null;
+    public bool IsEmpty => !IsReady;
+    public string EmptyText { get; private set; } = "";
+    public string Title => _path is null ? "Podgląd" : _unit?.File.ShortName ?? _path[(_path.LastIndexOf('/') + 1)..];
+
+    /// <summary>Ruchy, które są tylko w modzie. Tutaj da się zmieniać te z gry.</summary>
+    public string AddedText => _unit is { Added: { Count: > 0 } added } ? $"Tylko w modzie, bez zmian w tej zakładce: {string.Join(", ", added)}." : "";
+
+    /// <summary>Przepis zaznaczonego ruchu.</summary>
+    private MoveEdit Edit => SelectedKey is { } key ? _edits.Find(key) : new();
+    private string? SelectedKey => _unit is null ? null : Player.Selected?.Animation?.Key;
+
+    /// <summary>Klip z gry, od którego liczy się zmiana.</summary>
+    private AnimationContent? Original => _original is { } original && original.Animation == Player.Selected?.Animation ? original.Content : null;
+
+    public bool HasMove => IsReady && Original is not null;
+    public MoveTiming? Timing { get; private set; }
+
+    /// <summary>Suwaki. Zamach, uderzenie i powrót ma tylko ruch, w którym gra zapisała chwilę trafienia.</summary>
+    public IReadOnlyList<PlaceRow> Rows { get; private set; } = [];
+    public bool CanMirror => _unit?.Abilities.Mirror == true;
+    public bool CanHoldFeet => _unit?.Abilities.Feet == true && Edit.Power != 1;
+    public bool CanHoldWeapon => _unit?.Abilities.Weapon == true && Edit.Power != 1;
+
+    public bool IsMirrored
+    {
+        get => Edit.IsMirrored;
+        set => Change("", edit => edit with { IsMirrored = value });
+    }
+
+    public bool IsReversed
+    {
+        get => Edit.IsReversed;
+        set => Change("", edit => edit with { IsReversed = value });
+    }
+
+    public bool HoldsFeet
+    {
+        get => Edit.HoldsFeet;
+        set => Change("", edit => edit with { HoldsFeet = value });
+    }
+
+    public bool HoldsWeapon
+    {
+        get => Edit.HoldsWeapon;
+        set => Change("", edit => edit with { HoldsWeapon = value });
+    }
+
+    public string LengthText => Timing is not { } timing || Original is not { } original ? ""
+        : Math.Abs(timing.Duration - original.Clip.Duration) < 0.005 ? $"Trwa {timing.Duration:0.00} s, tyle co w grze." : $"Trwa {timing.Duration:0.00} s, a w grze {original.Clip.Duration:0.00} s.";
+
+    /// <summary>Czego ta zmiana nie obejmuje.</summary>
+    public string MoveNote
+    {
+        get
+        {
+            if (Timing is not { } timing || Original is not { } original)
+                return "";
+            var edit = Edit;
+            return string.Join('\n',
+            [
+                .. timing.HasHit ? [] : (string[])["Ten klip nie ma znacznika trafienia, więc zamach, uderzenie i powrót nie mają osobnego tempa."],
+                // H5-Render: docs/pseudocode/sound.md §11, VA 00B1A260
+                .. (original.Sound is not null || original.Effect is not null) && (edit.IsReversed || Math.Abs(timing.Duration - original.Clip.Duration) >= 0.005)
+                    ? (string[])["Dźwięk i efekt zaczynają się razem z ruchem i grają w swoim tempie. Po zmianie długości mogą się rozminąć z uderzeniem."] : [],
+                .. edit.IsMirrored ? (string[])["Pozostałe ruchy dalej zaczynają się w zwykłej postawie, więc przejście może być widoczne. Najlepiej odbić też postawę i marsz."] : [],
+            ]);
+        }
+    }
+
+    public bool CanReset => HasMove && !Edit.IsOriginal;
+    public bool CanUndo => IsReady && _histories.TryGetValue(_path!, out var history) && history.Count > 0;
+
+    /// <summary>Widać oryginał obok zmienionego ruchu.</summary>
+    public bool IsComparing
+    {
+        get => field && IsReady;
+        set
+        {
+            field = value;
+            PropertyChanged?.Invoke(this, new(null));
+        }
+    }
+
+    public ModelContent? OriginalModel => IsComparing ? Model : null;
+
+    /// <summary>Oryginał gra w swoim tempie od tej samej chwili, więc od razu widać różnicę.</summary>
+    public ModelPose? OriginalPose
+    {
+        get
+        {
+            if (OriginalModel is not { } model || Original is not { Clip.Duration: > 0 } content)
+                return null;
+            var time = Player.Elapsed * content.SpeedFactor;
+            var repeats = MathF.Floor(time / content.Clip.Duration);
+            return _session.Animator?.GetPose(model, content, time - repeats * content.Clip.Duration, repeats * content.Clip.Duration);
+        }
+    }
+
+    public string ModName
+    {
+        get => _session.ModName;
+        set
+        {
+            _session.ModName = value;
+            PropertyChanged?.Invoke(this, new(nameof(CanSave)));
+            PropertyChanged?.Invoke(this, new(nameof(SaveHint)));
+        }
+    }
+
+    public string Problem { get; private set; } = "";
+    public bool CanSave => IsReady && SaveHint.Length == 0;
+    public bool CanRestore => IsReady && !_isSaving && _library is { HasLinks: true } && _check is { IsSaved: true };
+
+    /// <summary>Dlaczego nie można teraz zapisać. Pusty tekst, gdy można.</summary>
+    public string SaveHint => _isSaving ? "Zapisywanie…"
+        : _session.GameFolder is not { IsReady: true } game ? "Najpierw wskaż folder gry."
+        : game.FindModPath(ModName) is null ? "Wpisz nazwę moda, która może być nazwą pliku."
+        : !IsReady ? ""
+        : _edits.Moves.Count == 0 ? "Żaden ruch tej jednostki nie jest jeszcze zmieniony."
+        : _library is not { HasLinks: true } || _check is null ? "Sprawdzam zmiany…"
+        : _check.Blocked.Count > 0 ? "Najpierw popraw to, co jest wyżej na czerwono."
+        : _check.IsInGame ? "Gra ma już te ruchy."
+        : "";
+
+    public string BlockedText => _check is { } check ? string.Join('\n', check.Blocked) : "";
+
+    /// <summary>Kogo jeszcze dotyczy zapis.</summary>
+    public string SharersText => _check is not { } check ? "" : string.Join('\n',
+    [
+        .. check.Sharers.Count == 0 ? [] : (string[])[$"Tych samych ruchów używa też: {ShortenList(check.Sharers)}. Zmiana obejmie wszystkich."],
+        .. check.Replaced.Count == 0 ? [] : (string[])[$"Zapis zastąpi ruchy z pliku .glb: {string.Join(", ", check.Replaced)}."],
+    ]);
+
+    /// <summary>Wynik ostatniego zapisu.</summary>
+    public string Result { get; private set; } = "";
+    public bool HasFailed { get; private set; }
+
+    public async void Open(string path)
+    {
+        var opening = ++_opening;
+        Settle();
+        if (path != _path)
+        {
+            (_unit, _check, _original, Timing, _lastEdit, Result, Problem, HasFailed) = (null, null, null, null, null, "", "", false);
+            _path = path;
+            _edits = _session.Moves.Find(path);
+            (Moves, EmptyText) = ([], "Wczytywanie…");
+            Player.Show(_library, null, [], null);
+            PropertyChanged?.Invoke(this, new(null));
+        }
+        if (_library is not { } library)
+            return;
+        if (library.GetFile(path) is not { } file || _session.MoveStudio is not { } studio)
+        {
+            Fail($"Gra nie ma już pliku {path}.");
+            return;
+        }
+        MoveUnit unit;
+        try
+        {
+            unit = await Task.Run(() => studio.Open(library, file));
+        }
+        catch (Exception e) when (IsDiskProblem(e))
+        {
+            // Pełny spis przyjdzie za chwilę i otworzy jednostkę jeszcze raz.
+            if (opening == _opening)
+                Fail(library.HasLinks ? e.Message : "Czekam na odczyt powiązań między plikami…");
+            return;
+        }
+        if (opening != _opening)
+            return; // W tym czasie otwarto co innego.
+        var shown = Player.Selected;
+        var isSame = _unit is not null;
+        (_unit, _unitLibrary, EmptyText) = (unit, library, "");
+        _original = null;
+        _isFilling = true;
+        PropertyChanged?.Invoke(this, new(nameof(SelectedMove)));
+        Moves = [.. unit.Animations.Select(animation => new MoveRow(animation))];
+        MarkMoves();
+        PropertyChanged?.Invoke(this, new(nameof(Moves)));
+        _isFilling = false;
+        var first = unit.Animations.FirstOrDefault(animation => animation.Name.StartsWith("attack", StringComparison.OrdinalIgnoreCase)) ?? unit.Animations[0];
+        Player.Show(library, unit.Model, unit.Animations, isSame && shown?.Animation is not null ? shown : new(first), isSame);
+        PropertyChanged?.Invoke(this, new(null));
+        Check();
+
+        void Fail(string text)
+        {
+            if (_unit is not null)
+                return;
+            EmptyText = text;
+            PropertyChanged?.Invoke(this, new(null));
+        }
+    }
+
+    /// <summary>Widok zniknął z ekranu albo program się zamyka, więc zmiana nie może czekać.</summary>
+    public void Settle()
+    {
+        if (!_settling.IsEnabled)
+            return;
+        _settling.Stop();
+        _session.Moves = _session.Moves.Set(_edits);
+        Check();
+    }
+
+    public void MoveMarker(int index, float time) => Change($"znacznik {index}", edit => edit.MoveMarker(index, time));
+
+    public void Reset() => Change("", _ => new());
+
+    public void Undo()
+    {
+        if (!CanUndo)
+            return;
+        _lastEdit = null;
+        Put(_histories[_path!].Pop());
+    }
+
+    /// <summary>Kolejne ruchy tego samego suwaka po puszczeniu myszy cofają się osobno.</summary>
+    public void EndEdit() => _lastEdit = null;
+
+    public async void Save()
+    {
+        if (!CanSave || _unit is not { } unit || _library is not { } library)
+            return;
+        Settle();
+        var (edits, mod) = (_edits, _session.GameFolder!.FindModPath(ModName)!);
+        await Write(() => _session.MoveStudio!.Save(library, unit, edits, mod),
+            files => $"Zapisano w UserMODs/{Path.GetFileName(mod)}: {ResourceText.Count(edits.Moves.Count, "ruch", "ruchy", "ruchów")}, {ResourceText.Count(files.Count, "plik", "pliki", "plików")}. Gra pokaże je po ponownym uruchomieniu.");
+    }
+
+    /// <summary>Zdejmuje ruchy tej jednostki z modów. Przepisy też znikają, ale „Cofnij” je przywraca.</summary>
+    public async void Restore()
+    {
+        if (!CanRestore || _unit is not { } unit || _library is not { } library)
+            return;
+        var isDone = await Write(() => _session.MoveStudio!.Restore(library, unit), _ => "Gra ma znowu oryginalne ruchy tej jednostki.");
+        if (isDone && _unit == unit && _edits.Moves.Count > 0)
+        {
+            Remember();
+            Put(_edits with { Moves = new Dictionary<string, MoveEdit>() });
+        }
+    }
+
+    private async Task<bool> Write(Func<IReadOnlyList<string>> write, Func<IReadOnlyList<string>, string> describe)
+    {
+        (_isSaving, Result, HasFailed) = (true, "", false);
+        PropertyChanged?.Invoke(this, new(null));
+        try
+        {
+            Result = describe(await Task.Run(write));
+        }
+        catch (Exception e) when (IsDiskProblem(e))
+        {
+            (Result, HasFailed) = ($"Nie zapisano moda. {e.Message}", true);
+        }
+        _isSaving = false;
+        if (!HasFailed)
+        {
+            _check = null; // Policzy je od nowa świeży spis.
+            _session.RefreshGameFolder();
+        }
+        PropertyChanged?.Invoke(this, new(null));
+        return !HasFailed;
+    }
+
+    private void FollowLibrary()
+    {
+        _library = _session.Library;
+        Lighting.Find(_library);
+        // Podczas odświeżania typy nie są jeszcze znane, więc lista zostaje.
+        if (_library is null or { HasLinks: true } || _all.Length == 0)
+            _all = [.. (_library?.Files ?? []).Where(file => file.ObjectType == "Character").Select(file => new TemplateRow(file, file.ShortName, file.Folder))
+                .OrderBy(row => row.Name, StringComparer.CurrentCultureIgnoreCase)];
+        Filter();
+        if (_library is null)
+            (_unit, _original, Timing, _check, Moves) = (null, null, null, null, []);
+        EmptyText = _path is null ? "Wybierz jednostkę z listy. Zobaczysz jej ruchy i zmienisz tempo, siłę, stronę i chwilę trafienia." : EmptyText;
+        if (_path is not null)
+            Open(_path);
+        else
+            PropertyChanged?.Invoke(this, new(null));
+    }
+
+    private void Filter()
+    {
+        var words = Text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        // Lista gubi na stałe zaznaczenie, które dostała, zanim ma jego pozycję. Dlatego najpierw je oddaje, a dostaje na końcu.
+        _isFilling = true;
+        PropertyChanged?.Invoke(this, new(nameof(SelectedUnit)));
+        Units = [.. _all.Where(row => words.All(word => row.File.Path.Contains(word, StringComparison.OrdinalIgnoreCase)))];
+        PropertyChanged?.Invoke(this, new(nameof(Units)));
+        _isFilling = false;
+        UnitsText = Units.Count > 0 ? "" : _library is { HasLinks: true } ? "Brak jednostek o tej nazwie." : "Jednostki pojawią się, gdy skończy się odczyt powiązań między plikami.";
+        PropertyChanged?.Invoke(this, new(nameof(UnitsText)));
+        PropertyChanged?.Invoke(this, new(nameof(SelectedUnit)));
+    }
+
+    /// <param name="field">Kolejne zmiany tego samego pola cofa się razem. Pusty tekst to zawsze osobna zmiana.</param>
+    private void Change(string field, Func<MoveEdit, MoveEdit> change)
+    {
+        if (SelectedKey is not { } key || !HasMove)
+            return;
+        var (before, after) = (Edit, change(Edit));
+        if (after == before)
+            return;
+        if (field.Length == 0 || _lastEdit != (key, field))
+            Remember();
+        _lastEdit = field.Length == 0 ? null : (key, field);
+        // Sam wybór „stopy na ziemi” przy zwykłej sile nic nie zmienia, więc taki przepis znika.
+        Put(_edits.Set(key, after));
+    }
+
+    private void Remember()
+    {
+        if (!_histories.TryGetValue(_path!, out var history))
+            _histories[_path!] = history = [];
+        history.Push(_edits);
+    }
+
+    private void Put(UnitMoveEdits edits)
+    {
+        (_edits, _check, Result, HasFailed) = (edits, null, "", false);
+        MarkMoves();
+        _checking++; // Sprawdzenie, które jeszcze trwa, dotyczy poprzedniego stanu.
+        _settling.Stop();
+        _settling.Start();
+        ShowMove();
+        Reshape();
+    }
+
+    private void MarkMoves()
+    {
+        foreach (var row in Moves)
+            row.Mark(_edits.Moves.ContainsKey(row.Animation.Key));
+    }
+
+    private void ShowMove()
+    {
+        var previous = Timing;
+        Timing = Original is { } original ? new(original.Clip, Edit) : null;
+        // Zatrzymany podgląd zostaje przy tej samej pozie, choć po zmianie tempa wypada ona w innej chwili.
+        if (previous is not null && Timing is not null && previous != Timing && !Player.IsPlaying && !Player.IsHeld && _lastEdit is not null)
+            _keptPose = previous.ToSource(Player.Time);
+        PlaceRow[] rows = Timing is null ? [] : Timing.HasHit ? [_tempo, _windup, _strike, _back, _power] : [_tempo, _power];
+        // Nowa lista zabrałaby suwak spod myszy.
+        if (!rows.SequenceEqual(Rows))
+            Rows = rows;
+        foreach (var row in rows)
+            row.Refresh();
+        PropertyChanged?.Invoke(this, new(null));
+    }
+
+    private float? _keptPose;
+
+    /// <summary>Liczy zaznaczony ruch od nowa. Gdy suwak jest szybszy niż obliczenia, liczy tylko ostatni stan.</summary>
+    private async void Reshape()
+    {
+        _isStale = true;
+        if (_isShaping)
+            return;
+        _isShaping = true;
+        while (_isStale)
+        {
+            _isStale = false;
+            if (_unit is not { } unit || _unitLibrary is not { } library || Player.Selected?.Animation is not { } animation)
+                break;
+            var edit = _edits.Find(animation.Key);
+            try
+            {
+                var content = await Task.Run(() => _session.MoveStudio!.Show(library, unit, animation, edit));
+                if (_unit != unit || Player.Selected?.Animation != animation)
+                    continue;
+                Problem = "";
+                Player.Swap(unit.Model, content);
+                if (_keptPose is { } pose && Timing is { } timing && !_isStale)
+                    (_keptPose, Player.Time) = (null, timing.ToNew(pose));
+            }
+            catch (Exception e) when (IsDiskProblem(e))
+            {
+                Problem = $"Nie da się pokazać tego ruchu. {e.Message}";
+                PropertyChanged?.Invoke(this, new(nameof(Problem)));
+            }
+        }
+        _isShaping = false;
+    }
+
+    private Func<AnimationContent>? FindReader(ModelAnimation animation)
+    {
+        if (_unit is not { } unit || _unitLibrary is not { } library || _session.MoveStudio is not { } studio)
+            return null;
+        var edit = _edits.Find(animation.Key);
+        return () =>
+        {
+            var original = studio.Show(library, unit, animation, new());
+            var content = studio.Show(library, unit, animation, edit);
+            _original = (animation, original);
+            return content;
+        };
+    }
+
+    /// <summary>Sprawdza w tle, kogo dotyczy zapis i czy gra ma już te ruchy.</summary>
+    private async void Check()
+    {
+        if (_unit is not { } unit || _library is not { HasLinks: true } library || library != _unitLibrary)
+            return;
+        var checking = ++_checking;
+        var edits = _edits;
+        MoveCheck? check = null;
+        var problem = "";
+        try
+        {
+            check = await Task.Run(() => _session.MoveStudio!.Check(library, unit, edits));
+        }
+        catch (Exception e) when (IsDiskProblem(e))
+        {
+            problem = $"Nie da się sprawdzić zmian. {e.Message}";
+        }
+        if (checking != _checking)
+            return;
+        (_check, Problem) = (check, problem);
+        PropertyChanged?.Invoke(this, new(null));
+    }
+
+    private PlaceRow CreateTempo(string name, Func<MoveEdit, float> read, Func<MoveEdit, float, MoveEdit> write) => CreateRow(name, SlowestPercent, FastestPercent, TempoLimit, read, write);
+
+    private PlaceRow CreateRow(string name, double minimum, double maximum, (double, double) limit, Func<MoveEdit, float> read, Func<MoveEdit, float, MoveEdit> write) =>
+        new(name, null, "%", minimum, maximum, 5, limit, () => Math.Round(read(Edit) * 100, 1), value => Change(name, edit => write(edit, (float)Math.Round(value / 100, 2))));
+
+    private static string ShortenList(IReadOnlyList<string> names) => names.Count <= 6 ? string.Join(", ", names) : $"{string.Join(", ", names.Take(6))} i jeszcze {names.Count - 6}";
+
+    private static bool IsDiskProblem(Exception e) => e is IOException or UnauthorizedAccessException or InvalidDataException;
+}

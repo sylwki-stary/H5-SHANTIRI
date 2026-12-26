@@ -146,6 +146,7 @@ internal static class StartupSmoke
                 await CheckModelKit(window, session, Path.Combine(work, "Czesc.glb"), errors);
                 await CheckSettings(window, session, errors);
                 await CheckLibrary(window, session, Path.Combine(work, "Czesc.glb"), errors);
+                await CheckMoves(window, session, game, errors);
                 window.Shell.Show(ViewIds.Assets, TestTexture);
                 await Task.Delay(200);
                 var tiles = Find<ToggleButton>(window).First(button => button.Name == "TilesToggle");
@@ -226,6 +227,60 @@ internal static class StartupSmoke
             errors.WriteLine($"Podgląd 3D nie działa z najwyższą jakością. {Find<ModelViewport>(window).FirstOrDefault()?.Problem}");
         session.Graphics = new();
         session.Cache = CacheSize.Automatic;
+    }
+
+    /// <summary>Dokłada do gry jednostkę ze szkieletem, zmienia tempo jej ruchu, zapisuje je w modzie, przywraca oryginał i cofa.</summary>
+    private static async Task CheckMoves(MainWindow window, CoreSession session, string game, StringWriter errors)
+    {
+        const string unit = "Characters/Moving.(Character).xdb";
+        using (var archive = ZipFile.Open(Path.Combine(game, "data", "moves.pak"), ZipArchiveMode.Create))
+        {
+            Add(unit, "<Character><Model href=\"Moving.(Model).xdb#xpointer(/Model)\"/><ArenaAnimSet href=\"Moving.(AnimSet).xdb#xpointer(/AnimSet)\"/></Character>"u8.ToArray());
+            Add("Characters/Moving.(Model).xdb", """
+                <Model>
+                  <Geometry href="#n:inline(Geometry)" id="g"><Geometry><uid>00000000-0000-0000-0000-000000000001</uid><NumMeshes>1</NumMeshes></Geometry></Geometry>
+                  <Skeleton href="#n:inline(Skeleton)" id="s"><Skeleton><uid>00000000-0000-0000-0000-000000000005</uid></Skeleton></Skeleton>
+                </Model>
+                """u8.ToArray());
+            Add("Characters/Moving.(AnimSet).xdb", "<AnimSet><animations><Item><Kind>attack00</Kind><Anim href=\"Moving.(BasicSkelAnim).xdb#xpointer(/BasicSkelAnim)\"/></Item></animations></AnimSet>"u8.ToArray());
+            Add("Characters/Moving.(BasicSkelAnim).xdb", "<BasicSkelAnim><uid>00000000-0000-0000-0000-000000000002</uid></BasicSkelAnim>"u8.ToArray());
+            Add("bin/Skeletons/00000000-0000-0000-0000-000000000005", CreateSkeleton());
+
+            void Add(string name, byte[] content)
+            {
+                using var file = archive.CreateEntry(name).Open();
+                file.Write(content);
+            }
+        }
+        session.RefreshGameFolder();
+        await session.LibraryLoading;
+        window.Shell.Show(ViewIds.Moves, unit);
+        await Task.Delay(100);
+        var view = Find<MovesView>(window).Single();
+        var timeline = Find<MoveTimeline>(view).Single();
+        if (!await WaitFor(() => timeline.Timing is { Duration: 60 } && Find<ModelViewport>(view).First(known => known.Name == "Viewport") is { HasImage: true, Pose: not null }))
+        {
+            errors.WriteLine($"Zakładka Animacje nie pokazała ruchu jednostki. {ReadTexts()}");
+            return;
+        }
+        Find<Slider>(view).First(slider => slider.Maximum == 300).Value = 200;
+        if (!await WaitFor(() => timeline.Timing is { Duration: 30 } && IsEnabled("SaveButton")))
+            errors.WriteLine($"Zmienionego tempa nie da się zapisać. {ReadTexts()}");
+        Click("SaveButton");
+        if (!await WaitFor(() => IsEnabled("RestoreButton") && !IsEnabled("SaveButton")))
+            errors.WriteLine($"Zapisany ruch nie wrócił z gry. {ReadTexts()}");
+        Click("RestoreButton");
+        if (!await WaitFor(() => timeline.Timing is { Duration: 60 } && !IsEnabled("RestoreButton") && session.Moves.Units.Count == 0))
+            errors.WriteLine("Oryginalny ruch nie wrócił.");
+        Click("UndoButton");
+        if (!await WaitFor(() => timeline.Timing is { Duration: 30 }))
+            errors.WriteLine("„Cofnij” nie przywróciło zmienionego ruchu.");
+
+        string ReadTexts() => string.Join(' ', Find<TextBlock>(view).Where(text => text.IsVisible).Select(text => text.Text));
+
+        bool IsEnabled(string name) => Find<Button>(view).First(button => button.Name == name).IsEnabled;
+
+        void Click(string name) => Find<Button>(view).First(button => button.Name == name).RaiseEvent(new(ButtonBase.ClickEvent));
     }
 
     private static async Task CheckAnimation(MainWindow window, StringWriter errors)
@@ -846,14 +901,33 @@ internal static class StartupSmoke
     /// <summary>Plik Granny z minutowym klipem bez ruchu kości, w jednej niespakowanej sekcji.</summary>
     private static byte[] CreateClip()
     {
-        const int table = 40, start = 32 + table + 44;
-        var data = new byte[0x100];
+        var data = new byte[0x140];
         BitConverter.TryWriteBytes(data.AsSpan(0x4C), 1); // jedna animacja
         BitConverter.TryWriteBytes(data.AsSpan(0x68), 60f);
         BitConverter.TryWriteBytes(data.AsSpan(0x6C), 0.04f);
+        BitConverter.TryWriteBytes(data.AsSpan(0x74), 1); // Jedna pusta grupa ścieżek, żeby program miał gdzie zapisać zmieniony ruch.
+        return CreateGranny(data, [0x50, 0, 0x60, 0x60, 0, 0x64, 0x78, 0, 0x80, 0x80, 0, 0x90]);
+    }
+
+    /// <summary>Szkielet z jedną kością w środku modelu.</summary>
+    private static byte[] CreateSkeleton()
+    {
+        var data = new byte[0x140];
+        foreach (var (at, value) in new[] { (0x3C, 1), (0x74, 1), (0x84, -1) }) // Jeden model, jedna kość, bez nadrzędnej.
+            BitConverter.TryWriteBytes(data.AsSpan(at), value);
+        foreach (var at in new[] { 0xA4, 0xCC, 0xE0, 0xF4, 0x108 }) // Obrót i macierz bez zmian.
+            BitConverter.TryWriteBytes(data.AsSpan(at), 1f);
+        "Root"u8.CopyTo(data.AsSpan(0x120));
+        return CreateGranny(data, [0x40, 0, 0x60, 0x60, 0, 0x64, 0x68, 0, 0x70, 0x78, 0, 0x80, 0x80, 0, 0x120]);
+    }
+
+    /// <summary>Plik Granny z jedną sekcją.</summary>
+    /// <param name="links">Wskaźniki po trzy liczby: miejsce, sekcja i cel.</param>
+    private static byte[] CreateGranny(byte[] data, int[] links)
+    {
+        const int table = 40, start = 32 + table + 44;
         int[] header = [6, 0, 0, table, 1, 0, 0, 0, 0, unchecked((int)0x80000013)];
-        int[] section = [0, start, data.Length, data.Length, 4, 0, 0, start + data.Length, 2, 0, 0];
-        int[] links = [0x50, 0, 0x60, 0x60, 0, 0x64];
+        int[] section = [0, start, data.Length, data.Length, 4, 0, 0, start + data.Length, links.Length / 3, 0, 0];
         return
         [
             .. Convert.FromHexString("b867b0caf86db10f84728c7e5e19001e"), .. new byte[16],

@@ -29,8 +29,12 @@ public sealed class MoveShaper : IMoveShaper
             return original;
         var clip = original.Clip;
         var timing = new MoveTiming(clip, edit);
-        var count = Math.Max(2, (int)MathF.Ceiling(timing.Duration / Math.Clamp(clip.TimeStep, 1 / 120f, LongestStep) - 1e-3f) + 1);
-        float[] times = [.. Enumerable.Range(0, count).Select(frame => timing.Duration * frame / (count - 1))];
+        var steps = Math.Max(2, (int)MathF.Ceiling(timing.Duration / Math.Clamp(clip.TimeStep, 1 / 120f, LongestStep) - 1e-3f) + 1);
+        // Poza trafienia ma własną klatkę, żeby szybkie uderzenie nie traciło swojego szczytu między dwiema innymi.
+        float[] times = [.. Enumerable.Range(0, steps).Select(frame => timing.Duration * frame / (steps - 1))];
+        times = [.. times, .. timing.Markers.Select(marker => marker.Marker.Time).Where(time => time < timing.Duration && times.All(other => Math.Abs(other - time) > 1e-3f)).Distinct()];
+        Array.Sort(times);
+        var count = times.Length;
         float[] sources = [.. times.Select(timing.ToSource)];
 
         var shaper = new Frames(new(model), clip, original.MovementSpeed, IsLooped(name), edit);
@@ -46,7 +50,7 @@ public sealed class MoveShaper : IMoveShaper
             Clip = clip with
             {
                 Duration = timing.Duration,
-                TimeStep = timing.Duration / (count - 1),
+                TimeStep = timing.Duration / (steps - 1),
                 Tracks =
                 [
                     .. bones.Index().Select(bone => CreateTrack(bone.Item.Name, times, [.. poses.Select(pose => pose[bone.Index])])),

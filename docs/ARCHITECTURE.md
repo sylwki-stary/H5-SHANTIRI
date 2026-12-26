@@ -113,6 +113,16 @@ Mniejsze tematy są folderami w module, na przykład `Render/Lighting`, a nie os
 - **Wierzchołki liczy procesor** w `Render/Models/Skinning.cs`. Wygląd materiału się przez to nie zmienia.
 - **Chód w miejscu.** Klip chodu sam przesuwa model, a gra to znosi, bo przesuwa cały obiekt. Podgląd robi to samo według `MovementSpeed`.
 
+### Zmiana ruchu
+
+- **Przepis, a nie klip.** `MoveEdit` z `Core` trzyma same ustawienia jednego ruchu. Zmiana liczy się zawsze od klipu z gry, więc kolejne zapisy się nie nakładają. Przepisy są w `Data/moves.json` i zapisują się same.
+- **Czas** liczy `MoveTiming`: uderzenie zaczyna się 0,14 s przed pierwszym znacznikiem `action` i kończy 0,1 s po ostatnim (to założenie, bo gra tej granicy nie zapisuje), a zamach i powrót to reszta klipu. Znacznik trafienia przesuwa się razem z pozą. Z tej samej klasy korzysta oś czasu w oknie.
+- **Podział.** `MoveShaper` z `Animation` liczy pozy, a `MoveStudio` z `Assets` czyta i zapisuje pliki. Łączy je kontrakt `IMoveShaper` i `Host`.
+- **Klip klatka po klatce.** Gra nie zna siły ruchu ani lustra i nie miesza dwóch klipów, więc wynik jest gotowym klipem. Ma tę samą ścieżkę i ten sam numer co w grze.
+- **Role kości** (stopy, dłonie, broń, lewa i prawa strona) `MoveRig` zgaduje z nazw, wag i kształtu siatki. To pomoc edytora, a nie zachowanie gry.
+- **Broń** ma w grze własną kość obok ciała, a w dłoni trzyma ją sam klip. `MoveShaper` poznaje po ruchu, kto ją w danej chwili trzyma, i po zmianie prowadzi ją za tą samą dłonią albo za tułowiem.
+- **Kogo dotyczy.** Klip może należeć do kilku jednostek, a zmiana obejmuje je wszystkie. Okno wymienia je przed zapisem.
+
 ## Efekty
 
 - **Kontrakt** jest w `Core/EffectContent.cs`. `EffectReader` z `Assets` czyta nagrania i obrazki, `EffectAnimator` z `Animation` liczy z nich cząsteczki i światła jednej chwili, a `Render` je rysuje. Wynik trafia do `ModelPose`.

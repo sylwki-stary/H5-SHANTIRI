@@ -289,6 +289,9 @@
             <Button Content="Zrób własny obiekt" HorizontalAlignment="Left" Margin="0,8,0,0" Click="UseAsTemplate"
                     ToolTip="Zaczyna od tego obiektu mapy nowy projekt w projektancie obiektów"
                     Visibility="{Binding DataContext.IsTemplate, ElementName=Editor, Converter={StaticResource ShowWhen}}" />
+            <Button Content="Zmień ruchy" HorizontalAlignment="Left" Margin="0,8,0,0" Click="OpenMoves"
+                    ToolTip="Otwiera tę postać w zakładce Animacje: tempo, siła, lustro i chwila trafienia"
+                    Visibility="{Binding DataContext.HasMoves, ElementName=Editor, Converter={StaticResource ShowWhen}}" />
             <Button Content="{Binding DataContext.DesignerText, ElementName=Editor}" HorizontalAlignment="Left" Margin="0,8,0,0" Click="OpenDesigner"
                     ToolTip="Postać i jej efekty otwierają się jako klocki, a sam efekt trafia do obiektu, który jest w projektancie"
                     Visibility="{Binding DataContext.Player.TakesEffects, ElementName=Editor, Converter={StaticResource ShowWhen}}" />
