@@ -7,7 +7,8 @@ namespace Shantiri.Assets.Mods;
 
 /// <summary>Zapisuje klocki jako jeden plik z obiektem Effect. Każdy klocek jest w środku, więc plik nie zależy od efektów, z których powstał.</summary>
 // H5-Render: docs/pseudocode/xdb.md §11 (układ pliku) i §7 (obiekt w środku pliku), VA 00B9CE00 i 00C47F10.
-internal sealed class EffectWriter(ResourceLibrary library)
+/// <param name="path">Ścieżka pliku. Z nią ten sam efekt zawsze ma takie same identyfikatory, a bez niej są nowe.</param>
+internal sealed class EffectWriter(ResourceLibrary library, string? path = null)
 {
     // Chroni przed obiektami, które zawierają się w kółko.
     private const int MaxDepth = 32;
@@ -18,6 +19,7 @@ internal sealed class EffectWriter(ResourceLibrary library)
     private static readonly (string Name, string Missing)[] WholeEffectFields = [("WindAffected", "false"), ("WindPower", "1"), ("Duration", "2.5")];
 
     private readonly StringBuilder _text = new();
+    private int _inlines;
 
     /// <param name="old">Dotychczasowy efekt animacji albo null.</param>
     public byte[] Write(IReadOnlyList<EffectPart> parts, ResourceObject? old)
@@ -69,7 +71,7 @@ internal sealed class EffectWriter(ResourceLibrary library)
             return; // Gra nie ma takich pól.
         if (FindInline(field) is { } inline)
         {
-            Line(depth, $"<{field.Name} href=\"#n:inline({inline.Type})\" id=\"item_{Guid.NewGuid().ToString("D").ToUpperInvariant()}\">");
+            Line(depth, $"<{field.Name} href=\"#n:inline({inline.Type})\" id=\"item_{CreateId()}\">");
             Line(depth + 1, $"<{inline.Type}>");
             foreach (var child in inline.Fields)
                 WriteField(depth + 2, child);
@@ -95,6 +97,8 @@ internal sealed class EffectWriter(ResourceLibrary library)
         }
         Line(depth, $"</{field.Name}>");
     }
+
+    private string CreateId() => path is null ? Guid.NewGuid().ToString("D").ToUpperInvariant() : Exchange.ModelEdits.CreateId($"{path}|{_inlines++}");
 
     // Przy odczycie w tle gra szuka obiektu o identyfikatorze tylko w pliku, który właśnie czyta (H5-Render: docs/pseudocode/xdb.md §7,
     // VA 009D45A0), dlatego taki obiekt trafia w całości do nowego pliku.

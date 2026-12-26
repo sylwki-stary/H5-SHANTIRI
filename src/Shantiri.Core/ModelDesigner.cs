@@ -174,6 +174,30 @@ public interface IModelWorkshop
     /// </summary>
     KitUnits FindUnits();
 
+    /// <summary>Animacje jednostki takie, jak w grze, bez zmian z wcześniejszych zapisów.</summary>
+    IReadOnlyList<ModelAnimation> Animations { get; }
+
+    /// <summary>Model ma animacje, które można zmienić. Bez nich nie ma też do czego przypiąć efektu.</summary>
+    bool CanMove { get; }
+
+    /// <summary>Animacja z efektami części, tempem i ruchem z tego wyglądu, taka sama jak po zapisie.</summary>
+    /// <param name="animation">Jedna z <see cref="Animations"/>.</param>
+    AnimationContent ShowMove(ModelKit kit, KitLook look, ModelAnimation animation);
+
+    /// <summary>Ruchy innego modelu, które można pożyczyć.</summary>
+    /// <param name="model">Ścieżka modelu w grze.</param>
+    IReadOnlyList<KitLoan> FindLoans(string model);
+
+    /// <summary>Pliki innych obiektów, które mają te same animacje, co zmienione w tym wyglądzie. Spis musi znać powiązania.</summary>
+    IReadOnlyList<string> FindSharers(ModelKit kit, KitLook look);
+
+    /// <summary>Efekt dopasowany do wielkości i kształtu części. Długa część, na przykład miecz, dostaje go w kilku miejscach.</summary>
+    /// <param name="effect">Plik z obiektem Effect.</param>
+    KitEffect CreateEffect(ModelKit kit, string part, ResourceFile effect);
+
+    /// <summary>Co jest w efekcie z gry.</summary>
+    KitEffectFacts CheckEffect(string file);
+
     /// <summary>Głowa z ramionami albo null, gdy szkielet nie ma kości głowy.</summary>
     /// <param name="pose">Poza, w której stoi model, albo null.</param>
     KitPortrait? FindPortrait(KitView view, ModelPose? pose);

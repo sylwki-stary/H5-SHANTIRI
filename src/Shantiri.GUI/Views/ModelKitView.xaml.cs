@@ -200,6 +200,18 @@ public partial class ModelKitView : UserControl, IResourceView, IStateView
             Explore($"/select,\"{path}\"", path);
     }
 
+    private void UseEffectWord(object sender, RoutedEventArgs e) => Model.UseWord((EffectWord)((FrameworkElement)sender).DataContext);
+
+    private void SpreadEffect(object sender, RoutedEventArgs e) => Model.SpreadEffect();
+
+    private void RemoveEffect(object sender, RoutedEventArgs e) => Model.RemoveEffect();
+
+    private void SpreadSpeed(object sender, RoutedEventArgs e) => Model.SpreadSpeed();
+
+    private void ResetMove(object sender, RoutedEventArgs e) => Model.ResetMove();
+
+    private void ResetMoves(object sender, RoutedEventArgs e) => Model.ResetMoves();
+
     private void ResetProportions(object sender, RoutedEventArgs e) => Model.ResetProportions();
 
     private void ShowHead(object sender, RoutedEventArgs e) => Model.ShowHead();

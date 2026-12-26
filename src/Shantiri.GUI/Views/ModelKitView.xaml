@@ -378,6 +378,7 @@
               <TabItem Header="Położenie" Visibility="{Binding HasOwnPart, Converter={StaticResource ShowWhen}}" />
               <TabItem x:Name="MaterialTab" Header="Materiał" />
               <TabItem x:Name="PiecesTab" Header="Kawałki" />
+              <TabItem x:Name="EffectTab" Header="Efekt" />
             </TabControl>
             <StackPanel Visibility="{Binding ShowsMotion, Converter={StaticResource ShowWhen}}">
               <TextBlock Text="Z czym się rusza" Style="{DynamicResource Strong}" Margin="0,0,0,6" />
@@ -555,6 +556,66 @@
               <TextBlock Text="{Binding PiecesNote}" Style="{DynamicResource Caption}" TextWrapping="Wrap" />
             </StackPanel>
 
+            <TextBlock x:Name="EffectHintBlock" Text="{Binding EffectsHint}" Style="{StaticResource OptionalText}" />
+            <StackPanel Visibility="{Binding ShowsEffects, Converter={StaticResource ShowWhen}}">
+              <ListBox x:Name="EffectItems" ItemsSource="{Binding Effects}" SelectedItem="{Binding SelectedEffect}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" Margin="0,0,0,8"
+                       Visibility="{Binding HasEffects, Converter={StaticResource ShowWhen}}" AutomationProperties.Name="Efekty tej części">
+                <ListBox.ItemTemplate>
+                  <DataTemplate>
+                    <StackPanel>
+                      <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Text="{Binding Info}" Style="{DynamicResource Caption}" />
+                    </StackPanel>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+              <WrapPanel>
+                <ToggleButton x:Name="EffectToggle" Content="Dodaj efekt" IsChecked="{Binding IsChoosingEffect}" MinHeight="30" Margin="0,0,8,8"
+                              ToolTip="Pokazuje listę efektów z gry. Wybrany od razu widać na modelu." />
+                <Button x:Name="RemoveEffectButton" Content="Usuń efekt" Click="RemoveEffect" IsEnabled="{Binding HasEffect}" Margin="0,0,0,8" />
+              </WrapPanel>
+              <Border Style="{DynamicResource Card}" Padding="10" Margin="0,0,0,12" Visibility="{Binding IsChoosingEffect, Converter={StaticResource ShowWhen}}">
+                <StackPanel>
+                  <TextBox x:Name="EffectSearch" Text="{Binding EffectBlocks.Text, UpdateSourceTrigger=PropertyChanged, Delay=200}" Tag="Szukaj" Margin="0,0,0,6" AutomationProperties.Name="Szukaj efektu" />
+                  <ItemsControl x:Name="EffectWordItems" ItemsSource="{Binding EffectWords}" ItemsPanel="{StaticResource SamplePanel}" Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Button Content="{Binding Name}" Click="UseEffectWord" Margin="0,0,6,6" AutomationProperties.Name="{Binding Name, StringFormat=Szukaj: {0}}" />
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <ListBox x:Name="EffectBlockItems" ItemsSource="{Binding EffectBlocks.Rows}" SelectedItem="{Binding WantedEffect}" Height="190" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                           VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="Efekty z gry">
+                    <ListBox.ItemTemplate>
+                      <DataTemplate>
+                        <StackPanel ToolTip="{Binding Path}">
+                          <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                          <TextBlock Text="{Binding File.Folder}" Style="{DynamicResource Caption}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                        </StackPanel>
+                      </DataTemplate>
+                    </ListBox.ItemTemplate>
+                  </ListBox>
+                  <TextBlock Text="Nazwy w plikach gry są angielskie. Kliknij efekt, a pojawi się na części. Następny zastąpi poprzedni, dopóki lista jest otwarta." Style="{DynamicResource Caption}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                </StackPanel>
+              </Border>
+              <StackPanel Visibility="{Binding HasEffect, Converter={StaticResource ShowWhen}}">
+                <TextBlock Text="{Binding EffectNote}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="0,0,0,8" />
+                <ItemsControl x:Name="EffectSliders" ItemsSource="{Binding EffectRows}" ItemTemplate="{StaticResource PlaceRow}" Focusable="False" />
+                <TextBlock Text="Gdzie na części" Style="{DynamicResource Strong}" Margin="0,8,0,6" />
+                <WrapPanel>
+                  <ToggleButton x:Name="EffectSpotToggle" Content="Wskaż miejsce" IsChecked="{Binding IsPickingEffect}" MinHeight="30" Margin="0,0,8,8" ToolTip="Kliknij potem na części miejsce dla efektu" />
+                  <Button x:Name="SpreadEffectButton" Content="Na całej części" Click="SpreadEffect" Margin="0,0,0,8" ToolTip="Efekt leży wzdłuż całej części, na przykład na ostrzu miecza" />
+                </WrapPanel>
+                <StackPanel Visibility="{Binding IsWholeEffect, Converter={StaticResource ShowWhen}}">
+                  <ItemsControl x:Name="SpotSliders" ItemsSource="{Binding SpotRows}" ItemTemplate="{StaticResource PlaceRow}" Focusable="False" />
+                  <TextBlock Text="0% to rękojeść albo goły koniec drzewca, a 100% to ostrze albo drugi koniec części." Style="{DynamicResource Caption}" TextWrapping="Wrap" />
+                </StackPanel>
+                <ToggleButton x:Name="TuneToggle" Content="Przesuń i obróć" IsChecked="{Binding IsTuningEffect}" HorizontalAlignment="Left" MinHeight="30" Margin="0,8,0,8" />
+                <ItemsControl ItemsSource="{Binding TuneRows}" ItemTemplate="{StaticResource PlaceRow}" Focusable="False" Visibility="{Binding IsTuningEffect, Converter={StaticResource ShowWhen}}" />
+              </StackPanel>
+              <TextBlock Text="{Binding EffectAbout}" Style="{DynamicResource Caption}" TextWrapping="Wrap" />
+            </StackPanel>
+
             <TextBlock Text="Cały model" Style="{DynamicResource SectionHeading}" Margin="0,20,0,4" />
             <TextBlock Text="{Binding TotalText}" Style="{DynamicResource Secondary}" Margin="0,0,0,8" />
             <StackPanel Visibility="{Binding HasProportions, Converter={StaticResource ShowWhen}}" Margin="0,0,0,12">
@@ -565,6 +626,38 @@
                 <TextBlock Text="Zmienia się cała jednostka razem z założonymi częściami. Broń zostaje taka sama, a kości i animacje są z gry." Style="{DynamicResource Caption}" TextWrapping="Wrap" />
                 <Button x:Name="ResetShapeButton" Content="Wróć do proporcji z gry" Click="ResetProportions" IsEnabled="{Binding CanResetProportions}" HorizontalAlignment="Left" Margin="0,8,0,0" />
               </StackPanel>
+            </StackPanel>
+            <StackPanel Visibility="{Binding HasMoves, Converter={StaticResource ShowWhen}}" Margin="0,0,0,12">
+              <ToggleButton x:Name="MoveToggle" Content="Zmień ruch" IsChecked="{Binding IsRetiming}" HorizontalAlignment="Left" MinHeight="30"
+                            ToolTip="Szybszy cios, wolniejszy marsz albo ruch innej jednostki. Każdy wariant ma własny ruch." />
+              <StackPanel Visibility="{Binding IsRetiming, Converter={StaticResource ShowWhen}}" Margin="0,10,0,0">
+                <TextBlock x:Name="MoveBlock" Text="{Binding MoveName}" Style="{DynamicResource Strong}" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding MoveText}" Style="{StaticResource OptionalText}" Margin="0,2,0,0" />
+                <TextBlock Text="{Binding MoveProblem}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="0,4,0,0" />
+                <StackPanel Visibility="{Binding HasMove, Converter={StaticResource ShowWhen}}" Margin="0,8,0,0">
+                  <ContentControl x:Name="SpeedSlider" Content="{Binding SpeedRow}" ContentTemplate="{StaticResource PlaceRow}" Focusable="False" />
+                  <WrapPanel>
+                    <Button x:Name="SpreadSpeedButton" Content="To tempo wszędzie" Click="SpreadSpeed" IsEnabled="{Binding CanSpreadSpeed}" Margin="0,0,8,8" ToolTip="Daje to samo tempo wszystkim animacjom tej jednostki" />
+                    <ToggleButton x:Name="LendToggle" Content="Weź ruch innej jednostki" IsChecked="{Binding IsLending}" MinHeight="30" Margin="0,0,0,8" />
+                  </WrapPanel>
+                  <Border Style="{DynamicResource Card}" Padding="10" Margin="0,0,0,10" Visibility="{Binding IsLending, Converter={StaticResource ShowWhen}}">
+                    <StackPanel>
+                      <ComboBox x:Name="LoanUnitBox" ItemsSource="{Binding LoanUnits}" SelectedItem="{Binding SelectedLoanUnit}" Margin="0,0,0,6" Visibility="{Binding HasLoanUnits, Converter={StaticResource ShowWhen}}"
+                                AutomationProperties.Name="Jednostka z pasującym szkieletem" />
+                      <TextBlock Text="{Binding LoanText}" Style="{StaticResource OptionalText}" />
+                      <ListBox x:Name="LoanItems" ItemsSource="{Binding Loans}" SelectedItem="{Binding SelectedLoan}" MaxHeight="170" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                               Visibility="{Binding HasLoanUnits, Converter={StaticResource ShowWhen}}" AutomationProperties.Name="Ruchy tej jednostki" />
+                      <TextBlock Text="Kliknij ruch, a zobaczysz go na modelu. Razem z nim przychodzi dźwięk i efekt tamtej jednostki." Style="{DynamicResource Caption}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                    </StackPanel>
+                  </Border>
+                </StackPanel>
+                <TextBlock Text="Chwilę ciosu i prędkość marszu gra liczy z tempa animacji, więc zmieniają się razem z nim. Na mapie przygody jednostka ma zwykle osobne animacje i one zostają." Style="{DynamicResource Caption}" TextWrapping="Wrap" />
+                <WrapPanel Margin="0,8,0,0">
+                  <Button x:Name="ResetMoveButton" Content="Wróć do ruchu z gry" Click="ResetMove" IsEnabled="{Binding CanResetMove}" Margin="0,0,8,8" ToolTip="Dotyczy tylko wybranej animacji" />
+                  <Button x:Name="ResetMovesButton" Content="Cofnij wszystkie" Click="ResetMoves" IsEnabled="{Binding HasChangedMoves}" Margin="0,0,0,8" />
+                </WrapPanel>
+              </StackPanel>
+              <TextBlock Text="{Binding ChangedMoves}" Style="{StaticResource OptionalText}" Margin="0,6,0,0" />
             </StackPanel>
             <StackPanel Visibility="{Binding HasIcon, Converter={StaticResource ShowWhen}}" Margin="0,0,0,12">
               <ToggleButton x:Name="IconToggle" Content="Zrób ikonę" IsChecked="{Binding IsIconing}" HorizontalAlignment="Left" MinHeight="30"
@@ -594,6 +687,11 @@
               <CheckBox x:Name="MapBox" Content="Także na mapie przygody" IsChecked="{Binding IsOnMap}" IsEnabled="{Binding HasMap}" />
               <TextBlock Text="{Binding MapNote}" Style="{DynamicResource Caption}" TextWrapping="Wrap" Margin="0,4,0,0" />
               <TextBlock Text="{Binding MapWarning}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="0,4,0,0" />
+            </StackPanel>
+            <StackPanel x:Name="ReachPanel" Visibility="{Binding HasSharers, Converter={StaticResource ShowWhen}}" Margin="0,0,0,12">
+              <TextBlock Text="{Binding SharersText}" TextWrapping="Wrap" Margin="0,0,0,4" />
+              <RadioButton x:Name="OnlyHereRadio" GroupName="MoveReach" Content="Tylko ta jednostka" IsChecked="{Binding ChangesOnlyHere}" Margin="0,0,0,4" ToolTip="Jednostka dostaje w modzie własne kopie animacji. Pozostałe zostają przy plikach gry." />
+              <RadioButton GroupName="MoveReach" Content="Wszystkie z tymi animacjami" IsChecked="{Binding ChangesEverywhere}" ToolTip="Mod ma zmienione animacje pod tymi samymi ścieżkami co gra." />
             </StackPanel>
             <TextBlock Text="Nazwa moda" Style="{DynamicResource Caption}" Margin="0,0,0,2" />
             <TextBox Text="{Binding ModName, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Nazwa moda" />

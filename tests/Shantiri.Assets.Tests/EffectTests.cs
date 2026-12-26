@@ -288,7 +288,7 @@ public sealed class EffectTests : IDisposable
     private void AddText(string path, string content) => _game.AddLoose(path, content, GameFixture.New);
 
     /// <summary>Nagranie z jedną cząsteczką. Położenia kluczy liczą się od czwartego bajtu pliku.</summary>
-    private static byte[] CreateParticles()
+    internal static byte[] CreateParticles()
     {
         byte[][] keys =
         [

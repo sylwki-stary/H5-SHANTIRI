@@ -520,6 +520,10 @@ internal static class StartupSmoke
         tabs.SelectedIndex = 4;
         if (!await WaitFor(() => Find<TextBlock>(view).First(block => block.Name == "MarkBlock").IsVisible) || IsEnabled("RemovePieceButton"))
             errors.WriteLine("Projektant modeli nie pokazał kawałków części.");
+        // Jednostka z testu nie ma szkieletu, więc zakładka efektów tylko wyjaśnia, czego brakuje, a ruchu nie da się zmienić.
+        tabs.SelectedIndex = 5;
+        if (!await WaitFor(() => Find<TextBlock>(view).First(block => block.Name == "EffectHintBlock") is { IsVisible: true, Text.Length: > 0 }) || Find<ToggleButton>(view).First(button => button.Name == "MoveToggle").IsVisible)
+            errors.WriteLine("Projektant modeli pozwala na efekty i ruch bez szkieletu.");
         // Ikona powstaje z tego, co jest w ramce, a po zapisie trafia do moda razem z modelem.
         var icon = Find<ToggleButton>(view).First(button => button.Name == "IconToggle");
         icon.IsChecked = true;

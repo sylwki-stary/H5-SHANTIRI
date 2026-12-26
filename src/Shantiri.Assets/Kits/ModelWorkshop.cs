@@ -42,6 +42,7 @@ internal sealed class ModelWorkshop : IModelWorkshop
     private readonly Lazy<ImportedVertex[][]> _vertices;
     private readonly Lazy<BodyShape> _shape;
     private readonly Lazy<UnitFiles> _units;
+    private readonly Lazy<UnitMoves> _moves;
     private (ReadyPart? Source, ReadyPart Part, Dictionary<int, TextureMap> Maps) _textures = (null, null!, []);
     private (ReadyPart? Part, byte[]? Removed, PieceFinder? Finder) _pieces;
 
@@ -61,6 +62,7 @@ internal sealed class ModelWorkshop : IModelWorkshop
         _tools = new(CreateTools);
         _shape = new(() => new(_source.Skeleton, _size));
         _units = new(() => new(game, _clean, Model));
+        _moves = new(() => new(game, _clean, Model, _source.Skeleton, animator, _units.Value));
         _vertices = new(() => [.. _source.Parts.Select(part => GamePiece.ReadVertices(part).ToArray())]);
         _scene = new(() => new ModelExporter(_source, animator).Export().Scene);
     }
@@ -397,7 +399,39 @@ internal sealed class ModelWorkshop : IModelWorkshop
         // Siatka, z której nic nie zostało, znika z modelu. Animacje zostają z gry.
         var answers = _source.Parts.ToDictionary(part => $"part:{part.Name}/{_source.Materials[part.Material].Name}", _ => 0);
         var importer = new ModelImporter(_source, scene with { Nodes = nodes, Meshes = meshes, Materials = materials, Images = images, Animations = [] }, _animator, _decode, answers, isExact: true);
-        return _units.Value.AddTo(ModelExchange.CreateImport(_game, _clean, Model, _original, importer, _copied), kit.IsOnMap, drawIcon);
+        var import = _units.Value.AddTo(ModelExchange.CreateImport(_game, _clean, Model, _original, importer, _copied), kit.IsOnMap, drawIcon);
+        return _moves.Value.AddTo(import, kit, look, FindEffects(kit, look));
+    }
+
+    // Efekty i ruch
+
+    public IReadOnlyList<ModelAnimation> Animations => _moves.Value.Animations;
+    public bool CanMove => _moves.Value.CanChange;
+
+    public AnimationContent ShowMove(ModelKit kit, KitLook look, ModelAnimation animation)
+    {
+        CheckShape(kit);
+        return _moves.Value.Show(animation, look.FindMove(animation.Key), FindEffects(kit, look));
+    }
+
+    public IReadOnlyList<KitLoan> FindLoans(string model) => _moves.Value.FindLoans(model);
+    public IReadOnlyList<string> FindSharers(ModelKit kit, KitLook look) => _moves.Value.FindSharers(kit, look, FindOwn(kit, look).Any(own => kit.FindPart(own.Part)!.Effects.Count > 0));
+    public KitEffectFacts CheckEffect(string file) => _moves.Value.Check(file);
+
+    public KitEffect CreateEffect(ModelKit kit, string part, ResourceFile effect) =>
+        _moves.Value.Placer.Fit(Place(kit, part).Part, new(ModelKit.CreateId(), effect.ShortName, effect.Path, 1), _moves.Value.FindShape(effect.Path).Height);
+
+    /// <summary>Efekty wszystkich części wyglądu. Proporcje ciała przesuwają je razem z częścią.</summary>
+    private List<PlacedEffect> FindEffects(ModelKit kit, KitLook look)
+    {
+        var found = new List<PlacedEffect>();
+        foreach (var (_, id) in FindOwn(kit, look))
+            if (kit.FindPart(id) is { Effects.Count: > 0 } known)
+            {
+                var part = Reshape(Place(kit, id), look.Proportions).Part;
+                found.AddRange(known.Effects.Select(effect => new PlacedEffect(effect, _moves.Value.Placer.Find(part, effect))));
+            }
+        return found;
     }
 
     public KitUnits FindUnits() => _units.Value.Found;
@@ -759,6 +793,8 @@ internal sealed class ModelWorkshop : IModelWorkshop
             Slot = null,
             Triangles = source.Meshes.Sum(mesh => mesh.Numbers.Count(triangles.Contains)),
             Removed = [],
+            // Efekt z wybranego miejsca idzie za nim, a ten z całej części zostaje na niej.
+            Effects = [.. known.Effects.Where(IsTaken)],
         };
         if (known.File.Length > 0)
             addition = addition with { Removed = KitOrigin.Pack([.. source.Meshes.SelectMany(mesh => mesh.Numbers).Where(number => !triangles.Contains(number))]) };
@@ -781,7 +817,9 @@ internal sealed class ModelWorkshop : IModelWorkshop
         addition = addition with { Place = Recenter(changed, id, known.Place, center) };
         changed = changed.WithPart(addition);
         addition = addition with { Group = GuessGroup(changed, id) };
-        return RemovePiece(changed.WithPart(addition), part, triangles);
+        return RemovePiece(changed.WithPart(addition).WithPart(known with { Effects = [.. known.Effects.Where(effect => !IsTaken(effect))] }), part, triangles);
+
+        bool IsTaken(KitEffect effect) => effect.Triangle is { } triangle && triangles.Contains(triangle);
     }
 
     /// <summary>Położenie, przy którym to, co zostało z części, leży tam gdzie przedtem, chociaż jej środek jest już gdzie indziej.</summary>

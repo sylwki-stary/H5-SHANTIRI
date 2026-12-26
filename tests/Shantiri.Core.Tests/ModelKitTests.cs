@@ -169,7 +169,8 @@ public sealed class ModelKitTests : IDisposable
         var texture = store.AddTexture(kit, "Skóra", [4, 5, 6]);
         Assert.True(KitTexture.IsNameOf(texture.File));
         Assert.False(KitTexture.IsNameOf(part.File));
-        var changed = part with { Textures = [texture], Finish = new(Gloss: 0.5f, IsGlowing: true), Removed = KitOrigin.Pack([1, 9]), Motion = new(KitMotionKind.Bone, "Head"), IsMirrored = true, HidesBody = true, Group = KitGroup.Head, Dyes = [new("#14506e", "#701f1a")] };
+        var changed = part with { Textures = [texture], Finish = new(Gloss: 0.5f, IsGlowing: true), Removed = KitOrigin.Pack([1, 9]), Motion = new(KitMotionKind.Bone, "Head"), IsMirrored = true, HidesBody = true, Group = KitGroup.Head, Dyes = [new("#14506e", "#701f1a")],
+            Effects = [new("ogien", "Ogień", "Fx/Fire.(Effect).xdb", 0.5f) { Triangle = 7, Spots = 3, From = 0.4f, Speed = 2, X = 1, TurnZ = 90 }] };
         store.Save(kit.WithPart(changed));
 
         Assert.Equal(("Kaptur 2", "head", "Kaptur 2.glb", 7), (part.Name, part.Slot, part.File, part.Triangles));
@@ -178,9 +179,10 @@ public sealed class ModelKitTests : IDisposable
         Assert.Equal(changed.Dyes, loaded.Dyes);
         Assert.Equal(changed.Textures, loaded.Textures);
         Assert.Equal([1, 9], Enumerable.Range(0, 20).Where(triangle => KitOrigin.Has(loaded.Removed, triangle)));
-        Assert.Equal(changed, loaded with { Dyes = changed.Dyes, Textures = changed.Textures, Removed = changed.Removed });
+        Assert.Equal(changed.Effects, loaded.Effects);
+        Assert.Equal(changed, loaded with { Effects = changed.Effects, Dyes = changed.Dyes, Textures = changed.Textures, Removed = changed.Removed });
         // Ten sam plik drugi raz już jest, ale na innym miejscu to inna część.
-        Assert.Equal(part, store.FindSame(kit, "head", [1, 2, 3]));
+        Assert.Equal(part.Id, store.FindSame(kit, "head", [1, 2, 3])?.Id);
         Assert.Null(store.FindSame(kit, null, [1, 2, 3]));
         Assert.Null(store.FindSame(kit, "head", [1, 2, 4]));
     }
@@ -228,5 +230,31 @@ public sealed class ModelKitTests : IDisposable
         Assert.Equal("Dobry", Assert.Single(store.Load(out var problems)).Name);
         Assert.Contains("Chłop", Assert.Single(problems), StringComparison.Ordinal);
         Assert.Equal("{", File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void Changed_motion_belongs_to_the_look()
+    {
+        var loan = new KitLoan("attack00", "Units/Giant/attack.xdb", "Units/Giant.(Model).xdb");
+        var look = new KitLook().WithMove(new("a#") { Speed = 1.5f }).WithMove(new("b#") { Loan = loan });
+
+        Assert.Equal((1.5f, null, loan), (look.FindMove("a#").Speed, look.FindMove("a#").Loan, look.FindMove("b#").Loan));
+        Assert.True(look.FindMove("c#").IsOriginal);
+        // Kolejność zmian nic nie znaczy, a wrócenie do ruchu z gry nie zostawia śladu.
+        Assert.True(look.IsSame(new KitLook().WithMove(new("b#") { Loan = loan }).WithMove(new("a#") { Speed = 1.5f })));
+        Assert.False(look.IsSame(new()));
+        Assert.True(look.WithMove(new("a#")).WithMove(new("b#")).IsSame(new()));
+        Assert.True(look.IsOriginal);
+    }
+
+    [Fact]
+    public void Mirrored_copy_has_its_effect_on_the_other_side()
+    {
+        var kit = new ModelKit("Rycerz", "a.xdb") { Parts = [new("bark", "Bark", null, "bark.glb", 1) { Effects = [new("e", "Blask", "glow.xdb", 1) { X = 2, Y = 3, TurnX = 10, TurnZ = 40, Size = 1.5f }] }] };
+
+        kit.WithCopy("bark", isMirrored: true, [], out var copy);
+
+        var effect = Assert.Single(copy.Effects);
+        Assert.Equal((-2f, 3f, 10f, -40f, 1.5f), (effect.X, effect.Y, effect.TurnX, effect.TurnZ, effect.Size));
     }
 }
