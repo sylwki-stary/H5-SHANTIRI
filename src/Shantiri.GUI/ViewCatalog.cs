@@ -20,6 +20,7 @@ public static class ViewCatalog
         new(ViewIds.GameObject, "Obiekt", "IconObject", () => new ObjectTabsView()),
         new(ViewIds.MapObject, "Projektant obiektów", "IconMapObject", () => new MapObjectView()),
         new(ViewIds.ModelKit, "Projektant modeli", "IconModelKit", () => new ModelKitView()),
+        new(ViewIds.Library, "Biblioteka", "IconLibrary", () => new LibraryView(), NeedsGame: false),
         new(ViewIds.Designer, "Projektant efektów", "IconDesigner", () => new DesignerView()),
         new(ViewIds.Settings, "Ustawienia", "IconSettings", () => new SettingsView(), NeedsGame: false, AtBottom: true),
     ];

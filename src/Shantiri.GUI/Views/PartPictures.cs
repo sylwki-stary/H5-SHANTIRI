@@ -71,7 +71,7 @@ internal sealed class PartPictures(IModelRenderer? renderer)
             try
             {
                 view = read();
-                return (renderer is null || view.Triangles == 0 ? null : Draw(renderer, view.Model, light, background), view, "");
+                return (renderer is null || view.Triangles == 0 ? null : Draw(renderer, view.Model, light, background, Size), view, "");
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or RenderException or ObjectDisposedException)
             {
@@ -82,10 +82,11 @@ internal sealed class PartPictures(IModelRenderer? renderer)
             picture.Show(image, view, problem);
     }
 
-    private static BitmapSource Draw(IModelRenderer renderer, ModelContent model, SceneLight light, Vector3 background)
+    /// <param name="size">Bok obrazka w pikselach.</param>
+    public static BitmapSource Draw(IModelRenderer renderer, ModelContent model, SceneLight light, Vector3 background, int size)
     {
         var radius = Math.Max(Vector3.Distance(model.Min, model.Max) / 2, 0.001f);
         var camera = new SceneCamera((model.Min + model.Max) / 2, radius / MathF.Sin(FieldOfView * MathF.PI / 360), Yaw, Pitch, FieldOfView);
-        return ContentPreview.CreateImage(renderer.Draw(model, new(light, camera, Size, Size, background)), hasAlpha: false);
+        return ContentPreview.CreateImage(renderer.Draw(model, new(light, camera, size, size, background)), hasAlpha: false);
     }
 }

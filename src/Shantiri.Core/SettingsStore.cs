@@ -28,6 +28,9 @@ public sealed class SettingsStore(string dataDirectory)
     /// <summary>Zestawy części jednostek, każdy we własnym folderze.</summary>
     public string KitsFolder { get; } = Path.GetFullPath(Path.Combine(dataDirectory, "Kits"));
 
+    /// <summary>Biblioteka części wspólna dla wszystkich zestawów.</summary>
+    public string LibraryFolder { get; } = Path.GetFullPath(Path.Combine(dataDirectory, "Library"));
+
     /// <summary>Zwraca ustawienia domyślne, gdy pliku nie ma. Gdy jest nieczytelny, podaje też przyczynę.</summary>
     public AppSettings Load(out string? error) => Read<AppSettings>(_path, out error);
 

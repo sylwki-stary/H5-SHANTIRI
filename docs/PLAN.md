@@ -53,6 +53,7 @@ Kolejność ustalił właściciel 23 grudnia 2026. Każdy etap zaczyna się na j
 | 13s. Dźwięki jednostki | dźwięk animacji zamieniony na inny z gry, na własny plik WAV albo OGG albo na ciszę, i głośność | cios Chłopa brzmi w grze jak wybrane nagranie |
 | 13t. Kształt części | wydłużanie, pogrubianie, zwężanie i wyginanie części bez Blendera, od wybranego miejsca | dłuższe widły Chłopa wyglądają w grze tak, jak w podglądzie |
 | 13u. Malowanie pędzlem i obrazki | kolor kładziony prosto na modelu, gumka i naklejone obrazki, na przykład herb | herb na tunice Chłopa leży w grze w tym samym miejscu, co w podglądzie |
+| 14a. Biblioteka części, etap 1 | osobna zakładka z plikami `.glb`: całymi modelami i pojedynczymi siatkami, z miniaturami, podglądem 3D i etykietami, oraz wybieranie z niej w projektancie modeli | hełm wrzucony raz do biblioteki trafia do zestawu Chłopa i Szeregowego bez ponownego wskazywania pliku |
 
 ## Na później
 
@@ -62,7 +63,8 @@ Etapy odłożone przez właściciela. Żaden nie zaczyna się bez jego polecenia
 |---|---|---|
 | Podział wszystkich jednostek | sprawdzenie, które tnie na części wszystkie jednostki z gry właściciela i wypisuje podejrzane podziały, na przykład nieznane nazwy kości albo jednostki bez głowy, a potem poprawki reguł w `CutPlanner`, także dla nietypowej budowy: smoków, ogarów i jeźdźców | raport z pełnej gry nie ma podejrzanych podziałów, a wyjątki są opisane |
 | Animacje | osobna zakładka programu do poprawiania pozy i ruchu | do ustalenia z właścicielem |
-| Biblioteka części | części z różnych zestawów w jednym miejscu i dzielenie się nimi | do ustalenia z właścicielem |
+| Biblioteka części, etap 2 | odkładanie do biblioteki własnych części z zestawów i używanie jej w projektancie obiektów | część odłożona z jednego zestawu działa w drugim, a model z biblioteki da się podpiąć pod obiekt mapy |
+| Biblioteka części, etap 3 | dzielenie się elementami razem z etykietami, w jednym pliku | paczka z jednej instalacji programu wczytuje się w drugiej z tymi samymi etykietami |
 
 ## Historia ustaleń
 
@@ -72,7 +74,7 @@ Etapy odłożone przez właściciela. Żaden nie zaczyna się bez jego polecenia
 
 24 grudnia 2026 właściciel zlecił wymianę modeli z edytorami, wszystkie etapy od 11a do 11d naraz.
 
-25 grudnia 2026 właściciel rozdzielił projektanta na dwa: obiektów (etap 12) i modeli (etapy od 13a do 13c). Zatwierdził ich [makietę](https://claude.ai/artifact/Uuqb6z9LWrZZbGF2SBb1AZ) i zlecił najpierw etap 12. Tego samego dnia zlecił pierwszą wersję etapów 13a do 13c, na Chłopie z Przystani. Potwierdził, że złożony Chłop działa w grze, i zlecił edytor położenia części, a potem etapy od 13d do 13q, a 26 grudnia 2026 etapy od 13r do 13u. Dotychczasowy Projektant z etapu 5 nazywa się teraz Projektant efektów. Po obejrzeniu etapu 12 właściciel dodał do niego projekty: nowy od czystego pliku albo z istniejącego obiektu, każdy w swojej zakładce i z własną nazwą, oraz odkładanie do nich plików z widoku Zasoby. Potem dodał śledzenie odnośników klocka aż do końca, podmianę dalszych plików, folder projektu z lokalnymi kopiami i wskazywanie plików z dysku.
+25 grudnia 2026 właściciel rozdzielił projektanta na dwa: obiektów (etap 12) i modeli (etapy od 13a do 13c). Zatwierdził ich [makietę](https://claude.ai/artifact/Uuqb6z9LWrZZbGF2SBb1AZ) i zlecił najpierw etap 12. Tego samego dnia zlecił pierwszą wersję etapów 13a do 13c, na Chłopie z Przystani. Potwierdził, że złożony Chłop działa w grze, i zlecił edytor położenia części, a potem etapy od 13d do 13q, a 26 grudnia 2026 etapy od 13r do 13u. Tego samego dnia opisał bibliotekę części i z trzech zaproponowanych etapów zlecił pierwszy (14a). Dotychczasowy Projektant z etapu 5 nazywa się teraz Projektant efektów. Po obejrzeniu etapu 12 właściciel dodał do niego projekty: nowy od czystego pliku albo z istniejącego obiektu, każdy w swojej zakładce i z własną nazwą, oraz odkładanie do nich plików z widoku Zasoby. Potem dodał śledzenie odnośników klocka aż do końca, podmianę dalszych plików, folder projektu z lokalnymi kopiami i wskazywanie plików z dysku.
 
 Podgląd nie pokazuje jeszcze: mgły wojny, śladów za bohaterem i przezroczystości obiektów, które zasłaniają widok. To części rozgrywki, a nie wyglądu plików.
 

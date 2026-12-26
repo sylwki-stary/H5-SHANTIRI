@@ -28,6 +28,8 @@ public partial class ModelKitView : UserControl, IResourceView, IStateView
             PanelSizes.Restore(session, ("modelkit.slots", SlotColumn), ("modelkit.details", DetailColumn));
             Designer.DataContext = new ModelKitModel(session, [.. Enumerable.Range(1, SlotColors).Select(number => FindColor($"PartColor{number}"))], FindColor("FrameBackground"), FindColor("Accent"));
             Model.Player.IsVisible = IsVisible;
+            LibraryShelf.For(session).Background = FindColor("FrameBackground");
+            _ = new LibrarySelection(LibraryItems, Model.Library);
         };
         IsVisibleChanged += (_, _) =>
         {
@@ -49,6 +51,9 @@ public partial class ModelKitView : UserControl, IResourceView, IStateView
 
     /// <summary>Otwiera zestaw i bierze do niego model z zasobów.</summary>
     internal void Use(KitFit fit, ResourceFile model) => Model.Use(fit, model);
+
+    /// <summary>Otwiera zestaw i dodaje do niego elementy z biblioteki.</summary>
+    internal void Use(string folder, IReadOnlyList<LibraryItem> items) => Model.Use(folder, items);
 
     /// <summary>Zaczyna od modelu z zasobów nowy zestaw.</summary>
     internal void Create(ResourceFile model, string name, ModelCopy? copy) => Model.Create(model, name, copy);
@@ -335,6 +340,14 @@ public partial class ModelKitView : UserControl, IResourceView, IStateView
 
     private void AddBorrowed(object sender, RoutedEventArgs e) => Model.AddBorrowed();
 
+    private void ShowLibrary(object sender, RoutedEventArgs e) => Model.ShowLibrary();
+
+    private void CloseLibrary(object sender, RoutedEventArgs e) => Model.CloseLibrary();
+
+    private void AddFromLibrary(object sender, RoutedEventArgs e) => Model.AddFromLibrary();
+
+    private void OpenLibrary(object sender, RoutedEventArgs e) => ((MainWindow)_window!).Shell.Navigate(ViewIds.Library);
+
     private void AddFiles(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFileDialog { Title = "Wskaż nowe części", Filter = "Modele z Blendera|*.glb", Multiselect = true };
@@ -354,7 +367,7 @@ public partial class ModelKitView : UserControl, IResourceView, IStateView
 
     private void CheckDrop(object sender, DragEventArgs e)
     {
-        e.Effects = Model.IsReady && e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Effects = (Model.IsReady || Model.IsLibrary) && e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
     }
 
@@ -362,7 +375,9 @@ public partial class ModelKitView : UserControl, IResourceView, IStateView
     {
         if (e.Data.GetData(DataFormats.FileDrop) is string[] { Length: > 0 } files)
         {
-            if (Model.IsImport && files.Length == 1 && !Directory.Exists(files[0]))
+            if (Model.IsLibrary)
+                _ = Model.Library.Shelf.Add(files);
+            else if (Model.IsImport && files.Length == 1 && !Directory.Exists(files[0]))
                 Use(files[0]);
             else
                 Add(files);

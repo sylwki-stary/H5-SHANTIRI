@@ -13,10 +13,8 @@ internal sealed class MaterialImporter(ExchangeSource source, GltfScene scene, M
 {
     // Edytor, który zapisuje obraz na nowo, może zmienić pojedyncze jednostki koloru.
     private const int SameColor = 2;
-    private const int PlainSize = 16; // Mniejszy obraz DXT nie ma poziomu, którego używa gra.
 
-    private readonly Dictionary<int, TextureImage?> _images = [];
-    private readonly HashSet<int> _fitted = [];
+    private readonly SceneImages _images = new(scene, decode);
     private readonly Dictionary<int, string> _materials = [];
     private readonly SortedDictionary<int, string> _items = [];
     private readonly UniqueNames _names = new();
@@ -24,7 +22,7 @@ internal sealed class MaterialImporter(ExchangeSource source, GltfScene scene, M
     private readonly List<ImportNote> _notes = [];
 
     public IReadOnlyList<ModelChange> Changes => _changes;
-    public IReadOnlyList<ImportNote> Notes => _notes;
+    public IReadOnlyList<ImportNote> Notes => [.. _notes, .. _images.Notes];
 
     /// <summary>Tekstury i materiały części, które są też w grze.</summary>
     /// <param name="pairs">Części z gry i numery materiałów, które mają w pliku.</param>
@@ -80,7 +78,7 @@ internal sealed class MaterialImporter(ExchangeSource source, GltfScene scene, M
     public bool IsUnchanged(SourceMaterial old, int number) => FindChange(old, number) is null;
 
     /// <summary>Obraz, który dostanie materiał, razem z jego kolorem i w rozmiarze dla gry. Null, gdy pliku z obrazem nie da się odczytać.</summary>
-    public TextureImage? ReadTexture(int number) => CreateImage(scene.Materials[number]) is { } image ? Fit(image, scene.Materials[number].Image) : null;
+    public TextureImage? ReadTexture(int number) => _images.ReadTexture(number);
 
     /// <summary>Zapisuje listę materiałów, jeśli się zmieniła.</summary>
     public void Finish()
@@ -129,59 +127,16 @@ internal sealed class MaterialImporter(ExchangeSource source, GltfScene scene, M
         var material = scene.Materials[number];
         if (material.Image < 0 && old.Look.Texture is null || material.Image < 0 && material.Color == Vector4.One)
             return null;
-        if (CreateImage(material) is not { } image)
+        if (_images.Create(material) is not { } image)
             return null;
         // Kilka tekstur z gry ma boki, które nie są potęgami dwójki. Bez zmiany w edytorze taka zostaje, jaka jest.
         if (old.Look.Texture?.Levels[0] is not { } known || known.Width != image.Width || known.Height != image.Height)
-            return Fit(image, material.Image);
+            return _images.Fit(image, material.Image);
         for (var i = 0; i < image.Pixels.Length; i++)
             // Koloru pod pełną przezroczystością nie widać, a edytory go gubią.
             if (Math.Abs(image.Pixels[i] - known.Pixels[i]) > SameColor && (i % 4 == 3 || known.Pixels[i | 3] > SameColor))
-                return Fit(image, material.Image);
+                return _images.Fit(image, material.Image);
         return null;
-    }
-
-    private TextureImage Fit(TextureImage image, int number)
-    {
-        var fitted = DdsWriter.FitSize(image);
-        if (fitted != image && _fitted.Add(number))
-            _notes.Add(new($"Obraz {scene.Images[number].Name} miał {image.Width}×{image.Height}. Boki tekstury w grze to potęgi dwójki, więc ma teraz {fitted.Width}×{fitted.Height}.", false));
-        return fitted;
-    }
-
-    private TextureImage? CreateImage(GltfMaterial material)
-    {
-        if (material.Image >= 0 && ReadImage(material.Image) is not { })
-            return null;
-        var image = material.Image >= 0 ? ReadImage(material.Image)! : new(PlainSize, PlainSize, [.. Enumerable.Repeat<byte>(255, PlainSize * PlainSize * 4)]);
-        var color = material.Color;
-        if (color == Vector4.One)
-            return image;
-        // Gra nie ma osobnego koloru materiału, więc trafia on do tekstury. W glTF jest liniowy, a tekstura w sRGB.
-        float[] scale = [ToTexture(color.Z), ToTexture(color.Y), ToTexture(color.X), Math.Clamp(color.W, 0, 1)];
-        return image with { Pixels = [.. image.Pixels.Select((value, i) => (byte)MathF.Round(value * scale[i % 4]))] };
-
-        static float ToTexture(float value) => Math.Clamp(value <= 0.0031308f ? value * 12.92f : 1.055f * MathF.Pow(value, 1 / 2.4f) - 0.055f, 0, 1);
-    }
-
-    private TextureImage? ReadImage(int number)
-    {
-        if (_images.TryGetValue(number, out var known))
-            return known;
-        var (name, file) = scene.Images[number];
-        TextureImage? image = null;
-        try
-        {
-            image = PngFile.IsPng(file) ? PngFile.Read(file) : decode?.Invoke(file);
-        }
-        catch (InvalidDataException)
-        {
-            // Zgłasza to wiersz niżej.
-        }
-        if (image is null)
-            _notes.Add(new($"Nie odczytano obrazu {name}. Zapisz go w edytorze jako PNG.", true));
-        _images.Add(number, image);
-        return image;
     }
 
     private static string Describe(SourceMaterial old, TextureImage image) => old.Look.Texture?.Levels[0] is { } known && (known.Width, known.Height) != (image.Width, image.Height)
@@ -221,7 +176,7 @@ internal sealed class MaterialImporter(ExchangeSource source, GltfScene scene, M
             _changes.Add(new(ModelChangeKind.Texture, material.Name, ModelChangeState.New, game.IsRepainted ? "z własną teksturą" : "materiał innej jednostki z gry", mesh));
             return _materials[number] = CopyFrom(game, material);
         }
-        var texture = CreateImage(material) is { } image ? AddTexture(material.Name, Fit(image, material.Image), material) : null;
+        var texture = _images.Create(material) is { } image ? AddTexture(material.Name, _images.Fit(image, material.Image), material) : null;
         _changes.Add(new(ModelChangeKind.Texture, material.Name, ModelChangeState.New, material.Image < 0 ? "jednolity kolor" : "", mesh));
         return _materials[number] = CreateMaterial(texture, material);
     }
@@ -259,7 +214,7 @@ internal sealed class MaterialImporter(ExchangeSource source, GltfScene scene, M
         // Odwołania względne w tamtym pliku liczą się od jego folderu, więc trzeba je zapisać od korzenia gry.
         var placed = new XdbText(model.File, model.Write(keepsFolder: false));
         var text = new ObjectText(placed, placed.Root).CopyItems("Materials")[game.Number];
-        var texture = game.IsRepainted && CreateImage(look) is { } image ? AddTexture(look.Name, Fit(image, look.Image), look) : null;
+        var texture = game.IsRepainted && _images.Create(look) is { } image ? AddTexture(look.Name, _images.Fit(image, look.Image), look) : null;
         if (texture is null && look.Finish is null)
             return text;
         var copy = new XdbText(model.File, Encoding.Latin1.GetBytes(text));

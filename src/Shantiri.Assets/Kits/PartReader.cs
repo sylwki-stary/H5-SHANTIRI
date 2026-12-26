@@ -58,13 +58,13 @@ internal sealed class PartReader(ExchangeSource source, Func<byte[], TextureImag
             if (reweighted > 0)
                 _notes.Add(new($"W {reweighted} punktach krawędzi były inne wagi kości niż w grze. Program wziął te z gry, bo inaczej część odchodziłaby w ruchu.", false));
         }
+        // Za gęsta siatka staje się kilkoma częściami z tym samym materiałem.
+        meshes = [.. meshes.SelectMany(AssetReader.Divide)];
         foreach (var mesh in meshes)
         {
-            var built = PartBuilder.Build(mesh, [], [.. Enumerable.Repeat(-1, mesh.Indices.Length)], source.Skeleton is not null, out var isTextureCut);
+            _ = PartBuilder.Build(mesh, [], [.. Enumerable.Repeat(-1, mesh.Indices.Length)], source.Skeleton is not null, out var isTextureCut);
             if (isTextureCut)
                 _notes.Add(new("Tekstura powtarza się na części więcej niż 16 razy od środka, a więcej gra nie zapisze. Podziel tę część albo zmniejsz powtarzanie.", true));
-            if (built.Vertices.Count > GeometryWriter.MaxVertices)
-                _notes.Add(new($"Część ma {built.Vertices.Count:N0} wierzchołków w jednym materiale, a gra przyjmuje {GeometryWriter.MaxVertices:N0}.", true));
         }
         var result = ReadMaterials(scene, meshes, name, materials);
         _notes.AddRange(materials.Notes);
@@ -115,7 +115,7 @@ internal sealed class PartReader(ExchangeSource source, Func<byte[], TextureImag
     /// Wierzchołki bez kości. Część, która zastępuje ciało, zgina się tak jak ono, więc bierze wagi z najbliższych miejsc. Dodatek, na przykład
     /// kapelusz, zostaje sztywny i trzyma się jednej kości.
     /// </summary>
-    private ImportedPart FillSkin(ImportedPart part, bool isAddition)
+    public ImportedPart FillSkin(ImportedPart part, bool isAddition)
     {
         if (source.Skeleton is null || part.Vertices.All(vertex => vertex.Skin.Length > 0))
             return part;

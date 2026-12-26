@@ -187,6 +187,18 @@ internal sealed class PartPlacer(BodySurface body)
             + points[corners[sample.Triangle * 3 + 1]] * sample.Share.Y + points[corners[sample.Triangle * 3 + 2]] * sample.Share.Z;
     }
 
+    /// <summary>Gęsta siatka ma setki tysięcy punktów, a do oceny miejsca wystarcza ich tyle, rozłożonych równo.</summary>
+    private const int MostSamples = 3000, MostSnugSamples = 20_000;
+
+    private static Vector3[] Thin(Vector3[] points, int most) => points.Length <= most ? points : [.. Enumerable.Range(0, most).Select(i => points[(int)((long)i * points.Length / most)])];
+
+    /// <summary>Jaka część wierzchołków jest schowana w ciele, od 0 do 1.</summary>
+    public float FindSunk(ReadyPart part)
+    {
+        Vector3[] points = Thin([.. part.Meshes.SelectMany(mesh => mesh.Vertices).Select(vertex => vertex.Position)], MostSamples);
+        return points.Length == 0 ? 0 : (float)points.Count(point => body.Measure(point, out _) < 0) / points.Length;
+    }
+
     /// <summary>
     /// Przenosi część w inne miejsce ciała. Zostaje po tej samej stronie, na przykład z tyłu, i dotyka powierzchni. Część, która ciało otacza,
     /// na przykład karwasz, otoczy nowe miejsce.
@@ -194,7 +206,7 @@ internal sealed class PartPlacer(BodySurface body)
     public KitPlace MoveTo(ReadyPart part, KitPlace place, Vector3 target)
     {
         var center = FindCenter(part) + place.Move;
-        var points = Place(part, place with { Pull = 0 }, []).Part.Meshes.SelectMany(mesh => mesh.Vertices).Select(vertex => vertex.Position).ToArray();
+        var points = Thin([.. Place(part, place with { Pull = 0 }, []).Part.Meshes.SelectMany(mesh => mesh.Vertices).Select(vertex => vertex.Position)], MostSamples);
         var move = target - center;
         if (body.Measure(center, out var side) < 0)
         {
@@ -238,8 +250,8 @@ internal sealed class PartPlacer(BodySurface body)
     public KitPlace Snug(ReadyPart part, KitPlace place)
     {
         // Także środki trójkątów i ich boków, bo przez duży trójkąt ciało wystaje, chociaż żaden wierzchołek się w nim nie schował.
-        var points = Place(part, place with { Pull = 0 }, []).Part.Meshes.SelectMany(mesh => mesh.Indices.Select(index => mesh.Vertices[index].Position).Chunk(3))
-            .SelectMany(corners => corners.Concat([(corners[0] + corners[1] + corners[2]) / 3, (corners[0] + corners[1]) / 2, (corners[1] + corners[2]) / 2, (corners[2] + corners[0]) / 2])).Distinct().ToArray();
+        var points = Thin([.. Place(part, place with { Pull = 0 }, []).Part.Meshes.SelectMany(mesh => mesh.Indices.Select(index => mesh.Vertices[index].Position).Chunk(3))
+            .SelectMany(corners => corners.Concat([(corners[0] + corners[1] + corners[2]) / 3, (corners[0] + corners[1]) / 2, (corners[1] + corners[2]) / 2, (corners[2] + corners[0]) / 2])).Distinct()], MostSnugSamples);
         var (distances, directions, move) = (new float[points.Length], new Vector3[points.Length], Vector3.Zero);
         Measure(move);
         // Co było w ciele od początku, na przykład koniec paska, zostaje w nim i nie wpływa na wynik.

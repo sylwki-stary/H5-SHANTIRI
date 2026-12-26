@@ -1,0 +1,145 @@
+<!-- Biblioteka części. Układ jak w przeglądarce zasobów: u góry wyszukiwanie i filtry, w środku kafelki, a po prawej podgląd i etykiety. -->
+<UserControl x:Class="Shantiri.GUI.Views.LibraryView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:views="clr-namespace:Shantiri.GUI.Views"
+             AllowDrop="True" DragOver="CheckDrop" Drop="UseDropped">
+  <UserControl.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="Shared.xaml" />
+      </ResourceDictionary.MergedDictionaries>
+      <Style x:Key="ResultText" TargetType="TextBlock" BasedOn="{StaticResource OptionalText}">
+        <Setter Property="Foreground" Value="{DynamicResource SuccessText}" />
+        <Style.Triggers>
+          <DataTrigger Binding="{Binding Shelf.HasFailed}" Value="True">
+            <Setter Property="Foreground" Value="{DynamicResource ErrorText}" />
+          </DataTrigger>
+        </Style.Triggers>
+      </Style>
+    </ResourceDictionary>
+  </UserControl.Resources>
+
+  <Grid x:Name="Catalog">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition />
+    </Grid.RowDefinitions>
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition MinWidth="320" />
+      <ColumnDefinition Width="4" />
+      <ColumnDefinition x:Name="DetailColumn" Width="380" MinWidth="280" />
+    </Grid.ColumnDefinitions>
+
+    <Border Grid.ColumnSpan="3" Background="{DynamicResource PanelBackground}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="12,10,12,2">
+      <StackPanel>
+        <DockPanel Margin="0,0,0,8">
+          <Button x:Name="AddFilesButton" Content="Dodaj pliki…" Style="{DynamicResource PrimaryButton}" Click="AddFiles" Margin="0,0,8,0" ToolTip="Pliki .glb, czyli eksport glTF 2.0 z Blendera. Możesz je też przeciągnąć na okno." />
+          <Button Content="Dodaj folder…" Click="AddFolder" Margin="0,0,8,0" ToolTip="Wszystkie pliki .glb z folderu i jego podfolderów. Nazwa folderu stanie się etykietą." />
+          <Button Content="Otwórz folder" Click="OpenFolder" Margin="0,0,16,0" ToolTip="{Binding Shelf.Folder, StringFormat=Tu leżą pliki biblioteki: {0}}" />
+          <TextBox x:Name="Search" Text="{Binding Text, UpdateSourceTrigger=PropertyChanged, Delay=200}" Tag="Szukaj po nazwie i etykietach" Width="320" HorizontalAlignment="Left" AutomationProperties.Name="Szukaj w bibliotece" />
+        </DockPanel>
+        <WrapPanel Margin="0,0,0,8">
+          <ComboBox x:Name="KindFilter" ItemsSource="{Binding Kinds}" SelectedItem="{Binding Kind}" Width="160" Margin="0,0,8,0" AutomationProperties.Name="Rodzaj elementu" />
+          <ComboBox ItemsSource="{Binding UnitNames}" SelectedItem="{Binding Unit}" Width="170" Margin="0,0,8,0" AutomationProperties.Name="Do czego pasuje" />
+          <ComboBox ItemsSource="{Binding FactionFilters}" SelectedItem="{Binding FactionFilter}" Width="150" Margin="0,0,12,0" AutomationProperties.Name="Frakcja" />
+          <CheckBox Content="Ulubione" IsChecked="{Binding OnlyFavorites}" VerticalAlignment="Center" Margin="0,0,16,0" />
+          <Button Content="Wyczyść filtry" Click="ClearFilters" IsEnabled="{Binding CanClear}" />
+        </WrapPanel>
+      </StackPanel>
+    </Border>
+
+    <DockPanel Grid.Row="1">
+      <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="12,6">
+        <DockPanel>
+          <TextBlock DockPanel.Dock="Right" Text="{Binding CountText}" Style="{DynamicResource Secondary}" VerticalAlignment="Top" Margin="12,0,0,0" />
+          <StackPanel>
+            <TextBlock Text="{Binding Shelf.Result}" Style="{StaticResource ResultText}" />
+            <TextBlock x:Name="WorkText" Text="{Binding Shelf.WorkText}" Style="{StaticResource OptionalText}" />
+          </StackPanel>
+        </DockPanel>
+      </Border>
+      <Grid>
+        <ListBox x:Name="ItemList" ItemsSource="{Binding Rows}" SelectionMode="Extended" ItemTemplate="{StaticResource LibraryTile}" KeyDown="RemoveWithKey" AutomationProperties.Name="Elementy biblioteki">
+          <ListBox.ItemsPanel>
+            <ItemsPanelTemplate>
+              <views:TilePanel TileWidth="148" TileHeight="168" />
+            </ItemsPanelTemplate>
+          </ListBox.ItemsPanel>
+          <ListBox.ItemContainerStyle>
+            <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+              <Setter Property="Padding" Value="8" />
+            </Style>
+          </ListBox.ItemContainerStyle>
+        </ListBox>
+        <TextBlock Text="{Binding EmptyText}" Style="{StaticResource OptionalText}" Margin="24" MaxWidth="560" HorizontalAlignment="Left" VerticalAlignment="Top" IsHitTestVisible="False" />
+      </Grid>
+    </DockPanel>
+    <GridSplitter Grid.Row="1" Grid.Column="1" />
+
+    <Border Grid.Row="1" Grid.Column="2" Background="{DynamicResource PanelBackground}">
+      <Grid>
+        <TextBlock Text="{Binding HintText}" Style="{StaticResource OptionalText}" Margin="16" />
+        <DockPanel Visibility="{Binding HasSelected, Converter={StaticResource ShowWhen}}">
+          <Border DockPanel.Dock="Top" Height="320" Background="{DynamicResource FrameBackground}">
+            <Grid>
+              <views:ModelViewport x:Name="Viewport" Subject="{Binding Subject, Mode=OneWay}" Model="{Binding Model, Mode=OneWay}" Light="{Binding Light, Mode=OneWay}" Options="{Binding Preview, Mode=OneWay}"
+                                   SharpTextures="{Binding SharpTextures, Mode=OneWay}" Renderer="{Binding Renderer}" Background="{DynamicResource FrameBackground}" AutomationProperties.Name="Podgląd elementu"
+                                   FocusVisualStyle="{DynamicResource FocusFrameInside}" />
+              <views:PreviewBar Viewport="{Binding ElementName=Viewport}" HasBattle="False" />
+              <TextBlock Text="{Binding PreviewText}" Style="{StaticResource OptionalText}" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+            </Grid>
+          </Border>
+          <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+            <StackPanel Margin="16,12,16,16">
+              <DockPanel Margin="0,0,0,4">
+                <CheckBox DockPanel.Dock="Right" x:Name="Favorite" Content="Ulubiony" IsChecked="{Binding IsFavorite}" VerticalAlignment="Center" Margin="12,0,0,0" />
+                <TextBlock x:Name="ItemTitle" Text="{Binding Title}" Style="{DynamicResource SectionHeading}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+              </DockPanel>
+              <TextBlock Text="{Binding ManyText}" Style="{StaticResource OptionalText}" Margin="0,0,0,8" />
+              <TextBlock Text="{Binding Problem}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="0,0,0,8" />
+
+              <StackPanel Visibility="{Binding IsSingle, Converter={StaticResource ShowWhen}}">
+                <TextBlock Text="Nazwa" Style="{DynamicResource Caption}" Margin="0,0,0,2" />
+                <TextBox x:Name="NameBox" Text="{Binding Name}" KeyDown="UseOnEnter" Margin="0,0,0,8" AutomationProperties.Name="Nazwa elementu" />
+              </StackPanel>
+              <TextBlock Text="Rodzaj" Style="{DynamicResource Caption}" Margin="0,0,0,2" />
+              <ComboBox x:Name="KindBox" ItemsSource="{Binding ItemKinds}" SelectedItem="{Binding ItemKind}" Margin="0,0,0,8" AutomationProperties.Name="Rodzaj" />
+              <TextBlock Text="Pasuje do" Style="{DynamicResource Caption}" Margin="0,0,0,2" />
+              <CheckBox x:Name="UniversalBox" Content="Uniwersalne, dla każdej jednostki" IsChecked="{Binding IsUniversal}" Margin="0,0,0,6" />
+              <StackPanel Visibility="{Binding CanNameUnits, Converter={StaticResource ShowWhen}}">
+                <TextBox x:Name="UnitsBox" Text="{Binding Units}" KeyDown="UseOnEnter" Tag="Nazwy modeli po przecinku, na przykład Peasant" Margin="0,0,0,6" AutomationProperties.Name="Jednostki" />
+              </StackPanel>
+              <Button Content="Rozpoznaj ze szkieletu" Click="FindUnits" HorizontalAlignment="Left" Margin="0,0,0,8" Visibility="{Binding CanFindUnits, Converter={StaticResource ShowWhen}}"
+                      ToolTip="Porównuje szkielet z pliku ze wszystkimi modelami z gry i wpisuje te, które pasują" />
+              <TextBlock Text="Frakcja" Style="{DynamicResource Caption}" Margin="0,0,0,2" />
+              <ComboBox ItemsSource="{Binding Factions}" SelectedItem="{Binding Faction}" Margin="0,0,0,8" AutomationProperties.Name="Frakcja elementu" />
+              <TextBlock Text="Własne etykiety" Style="{DynamicResource Caption}" Margin="0,0,0,2" />
+              <TextBox x:Name="TagsBox" Text="{Binding Tags}" KeyDown="UseOnEnter" Tag="Po przecinku, na przykład: zimowe, do poprawy" Margin="0,0,0,12" AutomationProperties.Name="Własne etykiety" />
+
+              <ItemsControl ItemsSource="{Binding Facts}" Focusable="False" Margin="0,0,0,12">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <DockPanel Margin="0,0,0,4">
+                      <TextBlock Text="{Binding Name}" Style="{DynamicResource Secondary}" Width="110" />
+                      <TextBlock Text="{Binding Value}" TextWrapping="Wrap" />
+                    </DockPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+
+              <TextBlock Text="Zestaw w projektancie modeli" Style="{DynamicResource Caption}" Margin="0,0,0,2" />
+              <TextBlock Text="{Binding KitsText}" Style="{StaticResource OptionalText}" Margin="0,0,0,8" />
+              <DockPanel Margin="0,0,0,12" Visibility="{Binding HasKits, Converter={StaticResource ShowWhen}}">
+                <Button x:Name="UseButton" DockPanel.Dock="Right" Content="Dodaj do zestawu" Style="{DynamicResource PrimaryButton}" Click="UseInKit" IsEnabled="{Binding CanUse}" Margin="8,0,0,0"
+                        ToolTip="Otwiera zestaw, dopasowuje zaznaczone elementy do jego jednostki i od razu je zakłada" />
+                <ComboBox x:Name="KitBox" ItemsSource="{Binding Kits}" SelectedItem="{Binding SelectedKit}" AutomationProperties.Name="Zestaw" />
+              </DockPanel>
+              <Button Content="Usuń z biblioteki" Click="RemoveItems" HorizontalAlignment="Left" ToolTip="Usuwa plik z folderu biblioteki. Zestawy mają własne kopie." />
+            </StackPanel>
+          </ScrollViewer>
+        </DockPanel>
+      </Grid>
+    </Border>
+  </Grid>
+</UserControl>

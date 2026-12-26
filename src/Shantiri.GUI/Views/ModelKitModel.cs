@@ -100,6 +100,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
         Start = new(session);
         Start.Created += Create;
         Borrow = new(session, _pictures);
+        Library = new(LibraryShelf.For(session));
         _kits = [.. session.Kits.Load(out var problems)];
         foreach (var kit in _kits)
             session.Kits.RemoveOldTextures(kit);
@@ -141,7 +142,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
 
     /// <summary>Widać wybór jednostki dla nowego zestawu.</summary>
     public bool IsStart { get; private set; } = true;
-    public bool IsKit => !IsStart && !IsBorrow;
+    public bool IsKit => !IsStart && !IsBorrow && !IsLibrary;
     public bool CanCloseStart => IsStart && _kit is not null;
 
     /// <summary>Model jest wczytany.</summary>
@@ -983,7 +984,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
 
     public void ShowStart()
     {
-        (IsStart, IsBorrow) = (true, false);
+        (IsStart, IsBorrow, IsLibrary) = (true, false, false);
         Player.Pause();
         Refresh();
     }
@@ -1011,7 +1012,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
         if (_kit?.Folder != kit.Folder || _workshop is null)
             await Open(kit);
         else
-            (IsStart, IsBorrow) = (false, false);
+            (IsStart, IsBorrow, IsLibrary) = (false, false, false);
         Refresh();
         if (_kit?.Folder != kit.Folder || fit.IsSame)
             return;
@@ -1102,12 +1103,13 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
     {
         var opening = ++_opening;
         EndStroke();
-        IsBorrow = false;
+        (IsBorrow, IsLibrary) = (false, false);
         Borrow.Close();
         var isSame = keeps && kit is not null && kit.Folder == _kit?.Folder;
         var wasStart = IsStart && isSame;
         if (!isSame)
         {
+            _workshop = null; // Miejsca nowego zestawu nie pasują do poprzedniego, więc okno nie może ich teraz razem pokazać.
             (_isIconing, _units, GameIcon, NewIcon, _drawnIcon) = (false, KitUnits.None, null, null, null);
             _looks.Clear();
             _cuts.Clear();
@@ -1954,20 +1956,25 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
         }
         finally
         {
-            _isAdding = false;
-            Result = "";
-            if (_workshop == workshop && _kit is { } kit)
-            {
-                if (added.Count > 0)
-                {
-                    _looks.Add(KitWork.Read(kit));
-                    Change(kit with { Look = added.Aggregate(kit.Look, (look, part) => part.IsAddition ? look.Toggle(part.Id) : look.Choose(part.Slot!, part.Id)) });
-                    ShowView();
-                }
-                ShowAdded(added, problems);
-            }
-            Refresh();
+            EndAdding(workshop, added, problems);
         }
+    }
+
+    /// <summary>Zakłada nowe części na model i opowiada, co się udało.</summary>
+    private void EndAdding(IModelWorkshop workshop, List<KitPart> added, List<string> problems)
+    {
+        (_isAdding, Result) = (false, "");
+        if (_workshop == workshop && _kit is { } kit)
+        {
+            if (added.Count > 0)
+            {
+                _looks.Add(KitWork.Read(kit));
+                Change(kit with { Look = added.Aggregate(kit.Look, (look, part) => part.IsAddition ? look.Toggle(part.Id) : look.Choose(part.Slot!, part.Id)) });
+                ShowView();
+            }
+            ShowAdded(added, problems);
+        }
+        Refresh();
     }
 
     private void Fail(string text)
