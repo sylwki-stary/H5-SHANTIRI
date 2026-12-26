@@ -47,8 +47,8 @@ internal static class CutPlanner
     {
         var bones = FindBoneSlots(source.Skeleton);
         var body = new string[mesh.Count];
-        for (var triangle = 0; triangle < mesh.Count; triangle++)
-            body[triangle] = mesh.GetWeights(triangle).GroupBy(weight => bones[weight.Bone], weight => weight.Weight).MaxBy(group => group.Sum())?.Key ?? Torso;
+        Parallel.For(0, mesh.Count, triangle =>
+            body[triangle] = mesh.GetWeights(triangle).GroupBy(weight => bones[weight.Bone], weight => weight.Weight).MaxBy(group => group.Sum())?.Key ?? Torso);
         var meshes = source.Parts.Index().GroupBy(part => part.Item.Mesh, part => part.Index).ToArray();
         var weapons = JoinWeapons(source, mesh, body, meshes.Length > 1);
         Settle(mesh, body);
@@ -81,7 +81,7 @@ internal static class CutPlanner
     private static HashSet<int> JoinWeapons(ExchangeSource source, KitMesh mesh, string[] slots, bool hasMeshes)
     {
         var held = FindHeld(source.Skeleton);
-        int[] bones = [.. Enumerable.Range(0, mesh.Count).Select(triangle => mesh.GetWeights(triangle).GroupBy(weight => weight.Bone, weight => weight.Weight).MaxBy(group => group.Sum())?.Key ?? -1)];
+        int[] bones = [.. ParallelEnumerable.Range(0, mesh.Count).AsOrdered().Select(triangle => mesh.GetWeights(triangle).GroupBy(weight => weight.Bone, weight => weight.Weight).MaxBy(group => group.Sum())?.Key ?? -1)];
         var weapons = new Dictionary<int, int>();
         foreach (var triangles in hasMeshes ? Enumerable.Range(0, mesh.Count).GroupBy(mesh.GetMesh) : [])
             if (triangles.CountBy(triangle => bones[triangle]).MaxBy(bone => bone.Value) is { Key: >= 0 } main && main.Value > (1 - SmallShare) * triangles.Count()
@@ -162,12 +162,11 @@ internal static class CutPlanner
         var chosen = skirts.Select(piece => piece.Triangles).ToHashSet();
         var trims = pieces.Where(piece => !chosen.Contains(piece.Triangles)).ToLookup(piece => piece.Area <= TrimShare * skirts.Max(skirt => skirt.Area), piece => piece.Triangles);
         var (skirt, below) = (CreateSurface(chosen), CreateSurface(trims[false]));
-        foreach (var island in trims[true])
+        chosen.UnionWith(trims[true].ToArray().AsParallel().Where(island =>
         {
             Vector3[] places = [.. island.SelectMany(triangle => Enumerable.Range(triangle * 3, 3)).Select(corner => mesh.Corners[corner]).Distinct().Select(place => mesh.Places[place])];
-            if (places.All(place => skirt.GetDistance(place) <= TrimDistance * mesh.Size) && places.Average(skirt.GetDistance) <= places.Average(below.GetDistance))
-                chosen.Add(island);
-        }
+            return places.All(place => skirt.GetDistance(place) <= TrimDistance * mesh.Size) && places.Average(skirt.GetDistance) <= places.Average(below.GetDistance);
+        }));
         foreach (var triangle in chosen.SelectMany(island => island))
             slots[triangle] = Torso;
 
@@ -181,7 +180,7 @@ internal static class CutPlanner
         const int rounds = 4;
         for (var round = 0; round < rounds; round++)
             for (var triangle = 0; triangle < mesh.Count; triangle++)
-                if (mesh.Neighbors[triangle].Where(other => slots[other] != slots[triangle]).GroupBy(other => slots[other]).FirstOrDefault(group => group.Count() >= 2) is { } around)
+                if (HasOthers(triangle) && mesh.Neighbors[triangle].Where(other => slots[other] != slots[triangle]).GroupBy(other => slots[other]).FirstOrDefault(group => group.Count() >= 2) is { } around)
                     slots[triangle] = around.Key;
         // Liczy każdą siatkę osobno, bo gęsta kolczuga na tułowiu nie robi skrawka z tułowia pod nią.
         var counts = slots.Index().CountBy(slot => (mesh.GetMesh(slot.Index), slot.Item)).ToDictionary();
@@ -194,6 +193,15 @@ internal static class CutPlanner
                 foreach (var triangle in piece)
                     slots[triangle] = nearest.Key;
             }
+
+        // Prawie każdy trójkąt leży w środku swojego miejsca, więc grupowanie sąsiadów byłoby zbędną pracą.
+        bool HasOthers(int triangle)
+        {
+            foreach (var other in mesh.Neighbors[triangle])
+                if (slots[other] != slots[triangle])
+                    return true;
+            return false;
+        }
     }
 
     private static string DescribeMesh(string name)

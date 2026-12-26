@@ -68,7 +68,7 @@ internal static class GamePiece
                 Game = new(source, known.Number, isCopy && look.Texture is not null),
             };
             if (look.Texture is { } texture)
-                images.Add(new(known.Name, PngFile.Write(texture.Levels[0])));
+                images.Add(new(known.Name, PackedPictures.Write(texture.Levels[0])));
         }
         return part with { Materials = materials, Images = images };
     }

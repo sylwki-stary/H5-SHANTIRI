@@ -40,6 +40,7 @@ public partial class MapObjectView : UserControl, IResourceView, IPlaceView, ISt
             var session = (CoreSession)DataContext;
             PanelSizes.Restore(session, ("mapobject.templates", ProjectColumn), ("mapobject.block", BlockColumn));
             Designer.DataContext = new MapObjectModel(session) { FindColor = FindColor };
+            _ = new LibrarySelection(LibraryItems, Model.Library);
             Model.Player.IsVisible = IsVisible;
             Model.ProjectsChanged += ShowTabs;
             Model.Leaving += () => Leaving?.Invoke();
@@ -271,12 +272,21 @@ public partial class MapObjectView : UserControl, IResourceView, IPlaceView, ISt
             Filter = type switch
             {
                 "Texture" => "Obrazy i tekstury|*.dds;*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.xdb",
+                "Model" => "Modele|*.glb;*.xdb",
                 "Sound" => "Nagrania i dźwięki gry|*.wav;*.ogg;*.xdb",
                 _ => $"Plik XDB z obiektem {type}|*.xdb",
             },
         };
         if (dialog.ShowDialog(_window) == true)
             Model.ImportFile(dialog.FileName);
+    }
+
+    private void InsertLibrary(object sender, RoutedEventArgs e) => Model.InsertLibrary();
+
+    private void InsertLibraryWithMouse(object sender, MouseButtonEventArgs e)
+    {
+        if (ItemsControl.ContainerFromElement(LibraryItems, (DependencyObject)e.OriginalSource) is ListBoxItem)
+            Model.InsertLibrary();
     }
 
     private void CopyBranch(object sender, RoutedEventArgs e) => Model.CopyBranch();

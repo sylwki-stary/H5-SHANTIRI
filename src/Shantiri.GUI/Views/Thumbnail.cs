@@ -12,8 +12,8 @@ public sealed class Thumbnail : Image
     /// <summary>Najdłuższy bok w pikselach. Zwykle jest to gotowy, mniejszy poziom tekstury.</summary>
     private const int PixelSize = 128;
 
-    // Najwyżej około 50 MB obrazów.
-    private const int KeptImages = 800;
+    // Najwyżej około 50 MB obrazów. Komputer z większą pamięcią trzyma ich więcej.
+    private const int LeastKept = 800;
 
     public static readonly DependencyProperty FileProperty = DependencyProperty.Register(
         nameof(File), typeof(object), typeof(Thumbnail), new(OnChanged));
@@ -22,7 +22,7 @@ public sealed class Thumbnail : Image
         nameof(Library), typeof(object), typeof(Thumbnail), new(OnChanged));
 
     // Wszystko poniżej jest używane tylko w wątku okna.
-    private static readonly SemaphoreSlim Slots = new(3);
+    private static readonly SemaphoreSlim Slots = new(Math.Max(3, Environment.ProcessorCount / 2));
     private static readonly Dictionary<ResourceFile, BitmapSource?> Images = [];
     private static readonly Queue<ResourceFile> Order = [];
     private static IResourceLibrary? _known;
@@ -93,7 +93,7 @@ public sealed class Thumbnail : Image
         if (!Images.TryAdd(file, image))
             return;
         Order.Enqueue(file);
-        if (Order.Count > KeptImages)
+        if (Order.Count > LeastKept * CacheBudget.Times)
             Images.Remove(Order.Dequeue());
     }
 

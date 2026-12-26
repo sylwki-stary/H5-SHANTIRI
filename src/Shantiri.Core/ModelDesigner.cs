@@ -190,7 +190,28 @@ public interface IModelWorkshop
     /// pasujących kości dostaje wielkość i miejsce według rodzaju, a broń i tarcza zastępują te, które jednostka trzyma. Niczego nie zapisuje.
     /// </summary>
     /// <param name="kind">Znacznik z <see cref="LibraryKind"/>.</param>
-    IReadOnlyList<LibraryPiece> TakeFile(ModelKit kit, string path, string name, string kind);
+    /// <param name="limit">Najwięcej trójkątów w całym pliku. Gęstszy program upraszcza przed dopasowaniem, a sam plik zostaje bez zmian. Null oznacza, że bez granicy.</param>
+    IReadOnlyList<LibraryPiece> TakeFile(ModelKit kit, string path, string name, string kind, int? limit = null, CancellationToken cancellation = default);
+
+    /// <summary>
+    /// Część ze wszystkimi zmianami: kolorami, malowaniem, kształtem, położeniem i usuniętymi kawałkami, gotowa do użycia przy innej jednostce. Bez
+    /// przypiętych efektów, bo plik .glb ich nie zna. Niczego nie zapisuje.
+    /// </summary>
+    PartCopy Save(ModelKit kit, string part);
+
+    /// <summary>Wygląd z częściami, których nie ma jeszcze w zestawie. Z kilku na to samo miejsce widać ostatnią. Niczego nie zapisuje.</summary>
+    /// <param name="pieces">Części z <see cref="TakeFile"/> tego warsztatu.</param>
+    KitView Try(ModelKit kit, KitLook look, IReadOnlyList<LibraryPiece> pieces);
+
+    /// <summary>Sama część z pliku, na przykład na kafelek.</summary>
+    KitView ShowPiece(LibraryPiece piece);
+
+    /// <summary>
+    /// Przenosi na nową wersję siatki wszystko, co zmieniono w części: położenie, kolory, malowanie, naklejki, efekty i usunięte kawałki. Obie wersje
+    /// muszą mieć już pliki w folderze zestawu.
+    /// </summary>
+    /// <param name="next">Ta sama część z nowym plikiem i <see cref="KitPart.Source"/>.</param>
+    PartRenewal Renew(ModelKit kit, KitPart next);
 
     /// <summary>Części, na które dzieli się model innej jednostki przy tym samym cięciu, już przeliczone na ten szkielet. Niczego nie zapisuje.</summary>
     /// <param name="model">Ścieżka modelu w grze.</param>

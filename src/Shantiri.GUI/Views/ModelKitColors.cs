@@ -23,7 +23,7 @@ internal sealed partial class ModelKitModel
 
     /// <summary>Część na liście w obecnym stanie.</summary>
     private PartKey? ShownKey => !IsReady || !IsCompose || ShownPart is null && !IsOriginalShown ? null
-        : new(_workshop!, ShownPart?.Id ?? $"gra:{_pictureVersion}:{_slot}", ShownPart?.Textures ?? [], ShownPart?.Removed ?? []);
+        : new(_workshop!, ShownPart?.Id ?? $"gra:{_pictureVersion}:{_slot}", ShownPart?.File, ShownPart?.Textures ?? [], ShownPart?.Removed ?? []);
 
     /// <summary>Zestaw, z którego da się odczytać zaznaczoną część. Część z gry dostaje kopię, która trafi do zestawu dopiero po zmianie.</summary>
     private ModelKit OpenShown(out KitPart part)
@@ -201,7 +201,7 @@ internal sealed partial class ModelKitModel
         _placeStart = KitWork.Read(_kit!);
         var kit = _kit!.WithPainted(_slot!, out var part);
         // To te same kolory i ten sam materiał, więc nie trzeba ich szukać drugi raz.
-        var key = new PartKey(workshop, part.Id, part.Textures, part.Removed);
+        var key = new PartKey(workshop, part.Id, part.File, part.Textures, part.Removed);
         _colored = (key, _spot);
         if (_material is { } known && _askedMaterial == known.Part)
             (_askedMaterial, _material) = (key, known with { Part = key });

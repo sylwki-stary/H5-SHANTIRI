@@ -42,7 +42,7 @@ internal sealed class RelativeModel
         if (source.Skeleton is not { } from || target.Skeleton is not { } to)
             throw new InvalidDataException("Części można przenosić tylko między modelami, które mają szkielet.");
         (_source, _bones, _isCopy, Mesh) = (source, new(from, to), isCopy, new(source.Parts));
-        _vertices = [.. source.Parts.Select(part => GamePiece.ReadVertices(part).Select(_bones.Move).ToArray())];
+        _vertices = [.. source.Parts.AsParallel().AsOrdered().Select(part => GamePiece.ReadVertices(part).Select(_bones.Move).ToArray())];
     }
 
     public KitMesh Mesh { get; }
@@ -60,12 +60,12 @@ internal sealed class RelativeModel
         var (plan, cut) = CutPlanner.Plan(_source, Mesh);
         var slots = new string[Mesh.Count];
         var exact = 0;
-        for (var triangle = 0; triangle < Mesh.Count; triangle++)
+        Parallel.For(0, Mesh.Count, triangle =>
         {
             if (FindMainBone(triangle) is not (>= 0 and var bone))
             {
                 slots[triangle] = ""; // Siatka bez kości nie ma czego trzymać się na tym szkielecie.
-                continue;
+                return;
             }
             var own = plan[cut[triangle]];
             if (owners.TryGetValue(bone, out var owner))
@@ -75,18 +75,19 @@ internal sealed class RelativeModel
             else if (corners.Length > 0)
             {
                 Vector3[] points = [.. Enumerable.Range(0, 3).Select(corner => GetCorner(triangle, corner).Position)];
-                exact += points.All(point => places.Contains(Round(point))) ? 1 : 0;
+                if (points.All(point => places.Contains(Round(point))))
+                    Interlocked.Increment(ref exact);
                 slots[triangle] = kit.Slots[kit.Cut[body[surface.FindNearest((points[0] + points[1] + points[2]) / 3).Triangle]]].Id;
             }
             else
                 slots[triangle] = own.Id;
-        }
+        });
         if (exact < SameShare * Mesh.Count)
         {
             CutPlanner.Settle(Mesh, slots);
             if (IsPlanned(kit, target, mesh))
                 CutByBones(kit, slots, [.. cut.Select(number => plan[number].Id)]);
-            JoinSolids(slots, [.. Enumerable.Range(0, Mesh.Count).Select(FindMainBone)]);
+            JoinSolids(slots, [.. ParallelEnumerable.Range(0, Mesh.Count).AsOrdered().Select(FindMainBone)]);
         }
 
         return [.. slots.Index().Where(triangle => triangle.Item.Length > 0).GroupBy(triangle => triangle.Item, triangle => triangle.Index).Where(group => group.Count() >= SmallestPiece).Select(group =>

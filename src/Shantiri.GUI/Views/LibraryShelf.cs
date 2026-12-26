@@ -97,6 +97,7 @@ internal sealed class LibraryShelf : INotifyPropertyChanged
     /// <summary>Tło miniatur z motywu.</summary>
     public Vector3 Background { get; set; }
     public IReadOnlyList<LibraryTile> Tiles { get; private set; } = [];
+    public IReadOnlyList<LibrarySet> Sets => _session.PartLibrary.Sets;
 
     /// <summary>Spis plików gry jest już kompletny, więc wiadomo, do kogo co pasuje.</summary>
     public bool CanCompare => _session.Library is { HasLinks: true };
@@ -127,15 +128,21 @@ internal sealed class LibraryShelf : INotifyPropertyChanged
         _session.Messages.Report("library", [.. problems.Select(text => new Message(MessageSeverity.Warning, text, ViewIds.Library))]);
     }
 
+    /// <summary>Czyta folder, o ile nikt go jeszcze nie czytał.</summary>
+    public void LoadOnce()
+    {
+        if (!_isLoaded)
+            Load();
+    }
+
     /// <summary>Kopiuje do biblioteki pliki i całe foldery razem z podfolderami. Nazwa folderu staje się etykietą.</summary>
     /// <returns>Elementy z tych plików, także te, które już w bibliotece były.</returns>
     public async Task<IReadOnlyList<string>> Add(IReadOnlyList<string> paths)
     {
         if (_isAdding)
             return [];
-        if (!_isLoaded)
-            Load();
-        var (added, known, problems) = (new List<string>(), new List<string>(), new List<string>());
+        LoadOnce();
+        var (added, known, problems, notes) = (new List<string>(), new List<string>(), new List<string>(), new List<string>());
         (_isAdding, Result, HasFailed) = (true, "Szukam plików.", false);
         Refresh();
         try
@@ -149,10 +156,24 @@ internal sealed class LibraryShelf : INotifyPropertyChanged
                 PropertyChanged?.Invoke(this, new(nameof(Result)));
                 try
                 {
+                    if (path.EndsWith(PartLibrary.PackExtension, StringComparison.OrdinalIgnoreCase))
+                    {
+                        var pack = await Task.Run(() => _session.PartLibrary.ReadPack(path));
+                        added.AddRange(pack.Added);
+                        known.AddRange(pack.Known);
+                        if (pack.Sets.Count > 0)
+                            notes.Add($"Komplety z paczki: {string.Join(", ", pack.Sets)}.");
+                        if (pack.Changed > 0)
+                            notes.Add($"{ResourceText.Count(pack.Changed, "element z paczki jest inny", "elementy z paczki są inne", "elementów z paczki jest innych")} niż ten sam element w bibliotece. Obie wersje stoją obok siebie.");
+                        problems.AddRange(pack.Problems);
+                        continue;
+                    }
                     if (!path.EndsWith(".glb", StringComparison.OrdinalIgnoreCase))
-                        throw new InvalidDataException("Biblioteka przyjmuje pliki .glb. W Blenderze wybierz eksport glTF 2.0 w formacie glTF Binary (.glb).");
+                        throw new InvalidDataException("Biblioteka przyjmuje pliki .glb i paczki .biblioteka. W Blenderze wybierz eksport glTF 2.0 w formacie glTF Binary (.glb).");
                     var item = await Task.Run(() => (Item: _session.PartLibrary.Add(path, tag, out var isNew), IsNew: isNew));
                     (item.IsNew ? added : known).Add(item.Item.Id);
+                    if (item.IsNew && Path.GetFileNameWithoutExtension(item.Item.File) != Path.GetFileNameWithoutExtension(path))
+                        notes.Add($"„{Path.GetFileName(path)}” różni się od pliku, który już tu był pod tą nazwą, więc stoi obok jako „{item.Item.Name}”. Jeśli to jego nowsza wersja, zaznacz poprzedni i wybierz „Podmień plik…”.");
                 }
                 catch (Exception e) when (IsDiskProblem(e))
                 {
@@ -168,17 +189,91 @@ internal sealed class LibraryShelf : INotifyPropertyChanged
         const int shown = 4;
         string[] lines =
         [
-            .. added.Count > 0 ? [$"Dodano do biblioteki: {ResourceText.Count(added.Count, "plik", "pliki", "plików")}."] : (string[])[],
-            .. known.Count > 0 ? [$"Takie same pliki już w niej były: {known.Count}."] : (string[])[],
-            .. problems.Take(shown), .. problems.Count > shown ? [$"I jeszcze {ResourceText.Count(problems.Count - shown, "problem", "problemy", "problemów")}."] : (string[])[],
+            .. added.Count > 0 ? [$"Dodano do biblioteki: {ResourceText.Count(added.Count, "element", "elementy", "elementów")}."] : (string[])[],
+            .. known.Count > 0 ? [$"Takie same elementy już w niej były: {known.Count}."] : (string[])[],
+            .. notes.Take(shown), .. problems.Take(shown), .. problems.Count > shown ? [$"I jeszcze {ResourceText.Count(problems.Count - shown, "problem", "problemy", "problemów")}."] : (string[])[],
         ];
         (Result, HasFailed) = (string.Join('\n', lines), added.Count + known.Count == 0);
         Refresh();
         return [.. added, .. known];
     }
 
+    /// <summary>Zastępuje plik elementu nowszą wersją, na przykład poprawioną w Blenderze. Etykiety zostają.</summary>
+    public async void Replace(LibraryItem item, string path)
+    {
+        if (_isAdding)
+            return;
+        (_isAdding, Result, HasFailed) = (true, $"Kopiuję plik „{Path.GetFileName(path)}”.", false);
+        Refresh();
+        try
+        {
+            // Zepsuty plik nie może zastąpić dobrego.
+            var isNew = await Task.Run(() =>
+            {
+                _ = _session.ModelDesigner?.ReadAsset(path);
+                return _session.PartLibrary.Replace(item, path);
+            });
+            Result = isNew ? $"Element „{item.Name}” ma nową wersję. Zestawy, które z niego korzystają, zaproponują aktualizację po otwarciu." : "To ten sam plik, więc nic się nie zmieniło.";
+        }
+        catch (Exception e) when (IsDiskProblem(e))
+        {
+            (Result, HasFailed) = ($"Nie podmieniono pliku. {e.Message}", true);
+        }
+        _isAdding = false;
+        Refresh();
+    }
+
     private static IEnumerable<(string Path, string? Tag)> FindFiles(string path) => !Directory.Exists(path) ? [(path, null)]
-        : Directory.EnumerateFiles(path, "*.glb", SearchOption.AllDirectories).Order(StringComparer.CurrentCultureIgnoreCase).Select(file => (file, Path.GetFileName(Path.GetDirectoryName(file))));
+        : new[] { "*.glb", "*" + PartLibrary.PackExtension }.SelectMany(pattern => Directory.EnumerateFiles(path, pattern, SearchOption.AllDirectories)).Order(StringComparer.CurrentCultureIgnoreCase).Select(file => (file, Path.GetFileName(Path.GetDirectoryName(file))));
+
+    /// <summary>Zapisuje elementy w jednym pliku, razem z etykietami i kompletami, które w całości się w nim mieszczą.</summary>
+    public async void WritePack(string path, IReadOnlyList<string> ids)
+    {
+        LibraryItem[] items = [.. ids.Select(Find).OfType<LibraryTile>().Select(tile => tile.Item)];
+        if (_isAdding || items.Length == 0)
+            return;
+        (_isAdding, Result, HasFailed) = (true, $"Zapisuję paczkę „{Path.GetFileName(path)}”.", false);
+        Refresh();
+        try
+        {
+            var sets = await Task.Run(() => _session.PartLibrary.WritePack(path, items));
+            Result = $"Paczka „{Path.GetFileName(path)}” jest gotowa. Ma w sobie {ResourceText.Count(items.Length, "element", "elementy", "elementów")}{(sets > 0 ? $" i {ResourceText.Count(sets, "komplet", "komplety", "kompletów")}" : "")}. Wczytasz ją przyciskiem „Dodaj pliki…”.";
+        }
+        catch (Exception e) when (IsDiskProblem(e))
+        {
+            (Result, HasFailed) = ($"Nie zapisano paczki. {e.Message}", true);
+        }
+        _isAdding = false;
+        Refresh();
+    }
+
+    // Komplety
+
+    /// <returns>Zapisany komplet albo null, gdy się nie udało.</returns>
+    public LibrarySet? SaveSet(string name, IReadOnlyList<LibrarySetItem> items)
+    {
+        LibrarySet? saved = null;
+        ChangeSets(library => saved = library.SaveSet(name, items), $"Komplet „{name.Trim()}” ma teraz {ResourceText.Count(items.Count, "element", "elementy", "elementów")}.");
+        return saved;
+    }
+
+    public void RenameSet(LibrarySet set, string name) => ChangeSets(library => library.RenameSet(set.Id, name), $"Komplet „{set.Name}” nazywa się teraz „{name.Trim()}”.");
+
+    public void RemoveSet(LibrarySet set) => ChangeSets(library => library.RemoveSet(set.Id), $"Komplet „{set.Name}” usunięty. Jego elementy zostały w bibliotece.");
+
+    private void ChangeSets(Action<PartLibrary> change, string result)
+    {
+        try
+        {
+            change(_session.PartLibrary);
+            (Result, HasFailed) = (result, false);
+        }
+        catch (Exception e) when (IsDiskProblem(e))
+        {
+            (Result, HasFailed) = ($"Nie zapisano kompletów. {e.Message}", true);
+        }
+        Refresh();
+    }
 
     /// <summary>Zmienia etykiety elementów.</summary>
     public void Change(IEnumerable<string> ids, Func<LibraryItem, LibraryItem> change)

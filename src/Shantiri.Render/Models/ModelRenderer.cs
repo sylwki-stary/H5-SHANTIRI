@@ -6,37 +6,61 @@ using static Shantiri.Render.Device.Direct3D9;
 namespace Shantiri.Render.Models;
 
 /// <summary>Rysuje jeden model razem z modelami jego efektu albo całą scenę. Pamięta ostatnie i ich tekstury, więc obracanie nie wysyła ich ponownie na kartę.</summary>
-public sealed class ModelRenderer : IModelRenderer
+public sealed class ModelRenderer : IModelRenderer, IGraphicsOptions
 {
-    private const int MaxSide = 4096;
-
     private readonly Lock _lock = new();
     private Session? _session;
     private bool _isDisposed;
+    private volatile GraphicsSettings _settings = new();
+    private volatile string? _currentCard;
+
+    // Okno zmienia ustawienia bez czekania na obraz, który właśnie powstaje. Następny zauważy zmianę.
+    public GraphicsSettings Settings { get => _settings; set => _settings = value; }
+
+    public string? CurrentCard => _currentCard;
+
+    public IReadOnlyList<GraphicsCard> FindCards() => [.. GraphicsCards.Find().Select(entry => entry.Card)];
+
+    public string? TellSystem(GraphicsCard? card)
+    {
+        if (!OperatingSystem.IsWindows() || Environment.ProcessPath is not { } program)
+            return null;
+        try
+        {
+            GraphicsCards.SavePreference(program, card is null ? null : GraphicsCards.FindPreference(GraphicsCards.Find(), card.Id));
+            return null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            return $"Nie zapisano wyboru karty w ustawieniach Windows. {e.Message}";
+        }
+    }
 
     public TextureImage Draw(ModelContent model, ModelView view)
     {
-        var (width, height) = (Math.Clamp(view.Width, 1, MaxSide), Math.Clamp(view.Height, 1, MaxSide));
         lock (_lock)
         {
             ObjectDisposedException.ThrowIf(_isDisposed, this);
+            var settings = _settings;
+            if (_session is not null && _session.Settings != settings)
+                Close();
             var wasReady = _session is not null;
             try
             {
-                return DrawOnce();
+                return DrawOnce(settings);
             }
             catch (RenderException) when (wasReady)
             {
                 // Karta mogła się zresetować, na przykład po aktualizacji sterownika. Próbujemy raz, od zera.
-                return DrawOnce();
+                return DrawOnce(settings);
             }
         }
 
-        TextureImage DrawOnce()
+        TextureImage DrawOnce(GraphicsSettings settings)
         {
             try
             {
-                return (_session ??= new()).Draw(model, view, width, height);
+                return (_session ??= Open(settings)).Draw(model, view);
             }
             catch (DllNotFoundException e)
             {
@@ -66,6 +90,23 @@ public sealed class ModelRenderer : IModelRenderer
         }
     }
 
+    /// <summary>Łączy się z wybraną kartą, a gdy odmówi albo jej nie ma, z następną.</summary>
+    private Session Open(GraphicsSettings settings)
+    {
+        var cards = GraphicsCards.Find();
+        var adapters = GraphicsCards.Order(cards, settings.Card);
+        for (var i = 0; ; i++)
+            try
+            {
+                var session = new Session(settings, adapters[i]);
+                _currentCard = cards.FirstOrDefault(entry => entry.Adapter == adapters[i])?.Card.Name;
+                return session;
+            }
+            catch (RenderException) when (i < adapters.Count - 1)
+            {
+            }
+    }
+
     private void Close()
     {
         _session?.Dispose();
@@ -80,7 +121,7 @@ public sealed class ModelRenderer : IModelRenderer
         // Zapas na kołysanie i część wysokości obrazu, od której coś warto rysować. To mniej niż punkt na dużym ekranie.
         private const float Margin = 0.5f, MinSize = 0.0005f;
 
-        private readonly GraphicsDevice _device = new();
+        private readonly GraphicsDevice _device;
         private readonly List<ComObject> _shared = [];
         private readonly List<IDisposable> _modelObjects = [];
         private readonly Dictionary<object, ComObject> _textures = new(ReferenceEqualityComparer.Instance);
@@ -93,7 +134,7 @@ public sealed class ModelRenderer : IModelRenderer
         private readonly ComObject _outlineVertexShader, _outline;
         private readonly SpriteRenderer _sprites;
         private readonly ShadowMap _shadowMap;
-        private readonly int _samples, _maxAnisotropy;
+        private readonly int _samples, _maxAnisotropy, _maxSide;
         private int _anisotropy = 1; // Dla bieżącego obrazu. Jeden oznacza zwykły filtr.
 
         private ModelContent? _root;
@@ -103,15 +144,18 @@ public sealed class ModelRenderer : IModelRenderer
         private Canvas? _canvas;
         private SunGlare _glare = new();
 
-        public Session()
+        public Session(GraphicsSettings settings, int adapter)
         {
+            Settings = settings;
+            _device = new(adapter);
             try
             {
                 using var stream = typeof(ModelRenderer).Assembly.GetManifestResourceStream("Model.hlsl")!;
                 var source = new byte[stream.Length];
                 stream.ReadExactly(source);
 
-                _samples = _device.FindSamples();
+                _samples = _device.FindSamples(settings.Smoothing);
+                _maxSide = _device.FindMaxSide();
                 _maxAnisotropy = _device.FindMaxAnisotropy();
                 _white = Share(_device.CreateTexture([new(1, 1, [255, 255, 255, 255])]));
                 _missing = Share(_device.CreateTexture([MissingPicture.Create()]));
@@ -151,7 +195,7 @@ public sealed class ModelRenderer : IModelRenderer
                 _bareTerrain = Share(_device.CreatePixelShader(source, "BareTerrain"));
                 _outlineVertexShader = Share(_device.CreateVertexShader(source, "OutlineVertex"));
                 _outline = Share(_device.CreatePixelShader(source, "Outline"));
-                _shadowMap = new(_device, source);
+                _shadowMap = new(_device, source, Math.Clamp(settings.ShadowSide, ShadowMap.LeastSide, _maxSide));
                 _sprites = new(_device, source);
             }
             catch
@@ -167,6 +211,8 @@ public sealed class ModelRenderer : IModelRenderer
             }
         }
 
+        public GraphicsSettings Settings { get; }
+
         public void Dispose()
         {
             ReleaseModel();
@@ -178,8 +224,9 @@ public sealed class ModelRenderer : IModelRenderer
             _device.Dispose();
         }
 
-        public TextureImage Draw(ModelContent model, ModelView view, int width, int height)
+        public TextureImage Draw(ModelContent model, ModelView view)
         {
+            var (width, height) = (Math.Clamp(view.Width, 1, _maxSide), Math.Clamp(view.Height, 1, _maxSide));
             _anisotropy = view.SharpTextures ? _maxAnisotropy : 1;
             var still = new ModelPose([], [.. model.Parts.Select(_ => 1f)]);
             // Mgła, kopuła nieba, odblaski, chmury i deszcz należą do sceny. Pojedynczy model byłby za nimi gorzej widoczny.
@@ -197,11 +244,13 @@ public sealed class ModelRenderer : IModelRenderer
             PosedModel[] sky = view.Light.SkyDome is { } dome
                 ? [new(dome, Matrix4x4.CreateTranslation(ViewTransform.FindEye(view.Camera) * new Vector3(1, 1, 0)), new([], [.. dome.Parts.Select(_ => 1f)]))] : [];
             var posed = Show(model, [new(model, Matrix4x4.Identity, view.Pose ?? still) { Outline = OutlineColors.Object }, .. view.Pose?.Models ?? [], .. sky]);
-            if (_canvas is null || _canvas.Width != width || _canvas.Height != height)
+            // Krawędzie siatki mają grubość jednego punktu, więc na większym obrazie prawie by zniknęły.
+            var detail = view.ShowsEdges || view.Surface == SurfaceView.Wires ? 1 : Math.Clamp(Settings.Detail, 1, (float)_maxSide / Math.Max(width, height));
+            if (_canvas is null || _canvas.Width != width || _canvas.Height != height || _canvas.WantedDetail != detail)
             {
                 _canvas?.Dispose();
                 _canvas = null;
-                _canvas = new(_device, width, height, _samples);
+                _canvas = CreateCanvas(width, height, detail);
             }
 
             // Smugi za bronią w każdej klatce mają inny kształt, więc leżą na karcie tylko przez chwilę.
@@ -219,8 +268,22 @@ public sealed class ModelRenderer : IModelRenderer
                 foreach (var buffers in trailBuffers)
                     buffers.Dispose();
             }
-            var image = _device.Read(_canvas.Target, _canvas.Resolved, _canvas.Readable, width, height);
+            var image = _canvas.Read();
             return view.IsGhostTurn ? GhostTint.Apply(image) : image;
+        }
+
+        /// <summary>Gdy karcie brakuje pamięci na najlepszy obraz, wystarczy skromniejszy.</summary>
+        private Canvas CreateCanvas(int width, int height, float detail)
+        {
+            (float Detail, int Samples)[] choices = [.. new[] { (detail, _samples), (1, _samples), (1, Math.Min(_samples, 4)), (1, 0) }.Distinct()];
+            for (var i = 0; ; i++)
+                try
+                {
+                    return new(_device, width, height, choices[i].Samples, choices[i].Detail) { WantedDetail = detail };
+                }
+                catch (RenderException) when (i < choices.Length - 1)
+                {
+                }
         }
 
         /// <param name="moving">Ile ostatnich części mogło się zmienić od poprzedniego obrazu.</param>
@@ -739,16 +802,22 @@ public sealed class ModelRenderer : IModelRenderer
     private sealed class Canvas : IDisposable
     {
         private readonly List<ComObject> _surfaces = [];
+        private readonly GraphicsDevice _device;
+        private readonly ComObject? _large; // Duży obraz po wygładzeniu. Null, gdy powstaje od razu w wielkości okna.
+        private readonly ComObject _resolved, _readable;
+        private readonly bool _isResized;
 
-        public Canvas(GraphicsDevice device, int width, int height, int samples)
+        public Canvas(GraphicsDevice device, int width, int height, int samples, float detail)
         {
-            (Width, Height) = (width, height);
+            (_device, Width, Height, _isResized) = (device, width, height, detail > 1);
+            var (drawnWidth, drawnHeight) = ((int)MathF.Ceiling(width * detail), (int)MathF.Ceiling(height * detail));
             try
             {
-                Target = Keep(device.CreateRenderTarget(width, height, samples));
-                Depth = Keep(device.CreateDepth(width, height, samples));
-                Resolved = Keep(device.CreateRenderTarget(width, height, 0));
-                Readable = Keep(device.CreateReadableSurface(width, height));
+                Target = Keep(device.CreateRenderTarget(drawnWidth, drawnHeight, samples));
+                Depth = Keep(device.CreateDepth(drawnWidth, drawnHeight, samples));
+                _large = detail > 1 && samples > 0 ? Keep(device.CreateRenderTarget(drawnWidth, drawnHeight, 0)) : null;
+                _resolved = Keep(device.CreateRenderTarget(width, height, 0));
+                _readable = Keep(device.CreateReadableSurface(width, height));
             }
             catch
             {
@@ -767,8 +836,17 @@ public sealed class ModelRenderer : IModelRenderer
         public int Height { get; }
         public ComObject Target { get; }
         public ComObject Depth { get; }
-        public ComObject Resolved { get; }
-        public ComObject Readable { get; }
+
+        /// <summary>O jaki obraz prosił podgląd. Karta mogła mieć za mało pamięci i dostał skromniejszy.</summary>
+        public float WantedDetail { get; init; }
+
+        public TextureImage Read()
+        {
+            if (_large is not null)
+                _device.Copy(Target, _large, isResized: false);
+            _device.Copy(_large ?? Target, _resolved, _isResized);
+            return _device.Read(_resolved, _readable, Width, Height);
+        }
 
         public void Dispose()
         {

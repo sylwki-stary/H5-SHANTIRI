@@ -1500,7 +1500,7 @@ public sealed class KitTests : IDisposable
         Assert.True(_workshop.IsFitting(asset.Facts.Bones));
         Assert.Equal(["Captain", "Guard"], _designer.FindUnits(_library, asset.Facts.Bones, TestContext.Current.CancellationToken).Names);
 
-        var pieces = _workshop.TakeFile(_kit, File, "Kapitan", asset.Facts.Kind);
+        var pieces = TakeFile("Kapitan", asset.Facts.Kind);
         Assert.Equal(["Głowa, Kapitan", "Tułów, Kapitan", "Nogi, Kapitan", "Broń, Kapitan"], pieces.Select(piece => piece.Name));
         Assert.Equal(_kit.Slots.Select(slot => slot.Id), pieces.Select(piece => piece.Slot));
         Assert.All(pieces, piece => Assert.Equal((0, false), (piece.OpenPoints, piece.Notes.Any(note => note.IsProblem))));
@@ -1550,7 +1550,7 @@ public sealed class KitTests : IDisposable
         Assert.True(_workshop.IsFitting(_designer.ReadAsset(File).Facts.Bones));
         Assert.Equal(expected, TakeBoxes());
 
-        (string, int, (Vector3, Vector3))[] TakeBoxes() => [.. _workshop.TakeFile(_kit, File, "Kapitan", LibraryKind.Model).Select(piece =>
+        (string, int, (Vector3, Vector3))[] TakeBoxes() => [.. TakeFile("Kapitan", LibraryKind.Model).Select(piece =>
             (piece.Name, piece.Triangles, Round(GetBox(new SceneConverter(GltfReader.Read(piece.Content), null, new Dictionary<string, string>()).Parts.SelectMany(part => part.Vertices).Select(vertex => vertex.Position)))))];
     }
 
@@ -1558,7 +1558,7 @@ public sealed class KitTests : IDisposable
     public void Solids_moved_by_one_bone_stay_together()
     {
         _game.Exchange.Export(_library, _library.GetFile(Captain)!, File);
-        var before = _workshop.TakeFile(_kit, File, "Kapitan", LibraryKind.Model);
+        var before = TakeFile("Kapitan", LibraryKind.Model);
         var scene = GltfReader.Read(System.IO.File.ReadAllBytes(File));
         var spine = Array.FindIndex(scene.Skins[0].Joints, joint => scene.Nodes[joint].Name == "Spine");
         // Naramiennik i jego kolec, który sięga aż obok głowy.
@@ -1568,7 +1568,7 @@ public sealed class KitTests : IDisposable
             Meshes = [.. scene.Meshes.Select(mesh => mesh.Name != "BodyShape" ? mesh : mesh with { Primitives = [armour.Select(part => PartReader.ToPrimitive(part, 0)).Aggregate(Assert.Single(mesh.Primitives), Join)] })],
         }));
 
-        var after = _workshop.TakeFile(_kit, File, "Kapitan", LibraryKind.Model);
+        var after = TakeFile("Kapitan", LibraryKind.Model);
         Assert.Equal(before.Select(piece => (piece.Name, piece.Triangles + (piece.Slot == FindSlot("Tułów") ? 24 : 0))), after.Select(piece => (piece.Name, piece.Triangles)));
 
         static GltfPrimitive Join(GltfPrimitive one, GltfPrimitive other) => one with
@@ -1587,7 +1587,7 @@ public sealed class KitTests : IDisposable
         Save(CreateBox("Miecz", 0, new(3, 0, 2), new(0.5f, 0.5f, 3), _ => [new(4, 1)]));
 
         Assert.Equal(LibraryKind.Weapon, _designer.ReadAsset(File).Facts.Kind);
-        var piece = Assert.Single(_workshop.TakeFile(_kit, File, "Miecz", LibraryKind.Weapon));
+        var piece = Assert.Single(TakeFile("Miecz", LibraryKind.Weapon));
         Assert.Equal((FindSlot("Broń"), 12), (piece.Slot, piece.Triangles));
         AddPieces([piece]);
         Assert.Equal((new(2.75f, -0.25f, 0.5f), new(3.25f, 0.25f, 3.5f)), Round(GetBox(Assert.Single(_workshop.ShowPart(_kit, piece.Slot, _kit.Parts[^1].Id).Model.Parts).Mesh.Vertices.Select(vertex => vertex.Position))));
@@ -1607,7 +1607,7 @@ public sealed class KitTests : IDisposable
 
         var asset = _designer.ReadAsset(File);
         Assert.Equal((LibraryKind.Weapon, 0), (asset.Facts.Kind, asset.Facts.Bones.Count));
-        var piece = Assert.Single(workshop.TakeFile(kit, File, "Spear", LibraryKind.Weapon));
+        var piece = Assert.Single(workshop.TakeFile(kit, File, "Spear", LibraryKind.Weapon, cancellation: TestContext.Current.CancellationToken));
         Assert.Equal(kit.Slots.Single(slot => slot.Name == "Broń").Id, piece.Slot);
         kit = _store.AddPart(kit, piece.Name, piece.Slot, piece.Triangles, piece.Content, out var part);
         var mesh = Assert.Single(workshop.ShowPart(kit, piece.Slot, part.Id).Model.Parts).Mesh;
@@ -1625,7 +1625,7 @@ public sealed class KitTests : IDisposable
     {
         WriteLoose(CreateBox("Hat", 0, new(40, 0, 0), new(1.2f, 1.2f, 0.4f), _ => []));
 
-        var piece = Assert.Single(_workshop.TakeFile(_kit, File, "Kapelusz", LibraryKind.Headwear));
+        var piece = Assert.Single(TakeFile("Kapelusz", LibraryKind.Headwear));
         Assert.Null(piece.Slot);
         AddPieces([piece]);
         var mesh = Assert.Single(_workshop.ShowPart(_kit, null, _kit.Parts[^1].Id).Model.Parts).Mesh;
@@ -1643,7 +1643,7 @@ public sealed class KitTests : IDisposable
 
         Assert.False(_workshop.IsFitting(facts.Bones));
         Assert.DoesNotContain("Guard", _designer.FindUnits(_library, facts.Bones, TestContext.Current.CancellationToken).Names);
-        var piece = Assert.Single(_workshop.TakeFile(_kit, File, "Bohater", LibraryKind.Model));
+        var piece = Assert.Single(TakeFile("Bohater", LibraryKind.Model));
         Assert.Equal((null, facts.Triangles), (piece.Slot, piece.Triangles));
     }
 
@@ -1657,7 +1657,7 @@ public sealed class KitTests : IDisposable
         var asset = _designer.ReadAsset(File);
         Assert.Equal(dense.Indices.Length / 3, asset.Facts.Triangles);
         Assert.All(asset.Model.Parts, part => Assert.InRange(part.Mesh.Vertices.Length, 1, ushort.MaxValue));
-        var piece = Assert.Single(_workshop.TakeFile(_kit, File, "Hełm", LibraryKind.Headwear));
+        var piece = Assert.Single(TakeFile("Hełm", LibraryKind.Headwear));
         Assert.DoesNotContain(piece.Notes, note => note.IsProblem);
         var look = AddPieces([piece]);
         Assert.Equal(_kit.Cut.Length + dense.Indices.Length / 3, Read(_workshop.Compose(_kit, look).Library, Model).Parts.Sum(part => part.Mesh.Indices.Length) / 3);
@@ -1687,10 +1687,185 @@ public sealed class KitTests : IDisposable
         var kit = _store.Add(_designer.CreateKit(_library, _library.GetFile(Bench)!, "Ławka"));
         WriteLoose(CreateBox("Rzecz", 0, Vector3.Zero, new(1, 1, 3), _ => []));
 
-        var piece = Assert.Single(_designer.Open(_library, kit, _store.GetFolder(kit)).TakeFile(kit, File, "Rzecz", kind));
+        var piece = Assert.Single(_designer.Open(_library, kit, _store.GetFolder(kit)).TakeFile(kit, File, "Rzecz", kind, cancellation: TestContext.Current.CancellationToken));
         Assert.Equal((null, 12), (piece.Slot, piece.Triangles));
         Assert.DoesNotContain(piece.Notes, note => note.IsProblem);
     }
+
+    [Fact]
+    public void Lighter_version_has_the_same_size_and_leaves_the_file_alone()
+    {
+        WriteLoose(CreateDome(rings: 60, sides: 80));
+        var (file, all) = (System.IO.File.ReadAllBytes(File), Assert.Single(TakeFile("Hełm", LibraryKind.Headwear)));
+
+        var light = Assert.Single(TakeFile("Hełm", LibraryKind.Headwear, 400));
+        Assert.Equal(60 * 80 * 2 + 78, all.Triangles);
+        Assert.InRange(light.Triangles, 300, 400);
+        var (one, other) = (_workshop.ShowPiece(all).Model, _workshop.ShowPiece(light).Model);
+        Assert.InRange(Vector3.Distance(one.Min, other.Min) + Vector3.Distance(one.Max, other.Max), 0, 0.05f * Vector3.Distance(one.Min, one.Max));
+        Assert.Equal(file, System.IO.File.ReadAllBytes(File));
+        Assert.Throws<OperationCanceledException>(() => _workshop.TakeFile(_kit, File, "Hełm", LibraryKind.Headwear, 400, new(canceled: true)));
+    }
+
+    [Fact]
+    public void Lighter_whole_model_is_divided_into_the_same_places()
+    {
+        _game.Exchange.Export(_library, _library.GetFile(Captain)!, File);
+        var all = TakeFile("Kapitan", LibraryKind.Model);
+
+        var light = TakeFile("Kapitan", LibraryKind.Model, all.Sum(piece => piece.Triangles) * 3 / 4);
+        Assert.True(light.Sum(piece => piece.Triangles) < all.Sum(piece => piece.Triangles));
+        Assert.Equal(all.Select(piece => piece.Key), light.Select(piece => piece.Key));
+        Assert.Equal(_kit.Slots.Select(slot => slot.Id), light.Select(piece => piece.Key));
+    }
+
+    [Fact]
+    public void Pieces_are_tried_on_without_joining_the_kit()
+    {
+        _game.Exchange.Export(_library, _library.GetFile(Captain)!, File);
+        var pieces = TakeFile("Kapitan", LibraryKind.Model);
+        WriteLoose(CreateDome(rings: 4, sides: 6));
+        LibraryPiece hat = Assert.Single(TakeFile("Kapelusz", LibraryKind.Headwear)), head = pieces[0], legs = pieces[2];
+        var look = AddPieces([legs]);
+        var files = Directory.GetFiles(_store.GetFolder(_kit)).Length;
+
+        var view = _workshop.Try(_kit, look, [head, hat]);
+        var original = _workshop.Show(_kit, look);
+        // Głowa zastępuje tę z gry, kapelusz dochodzi, a nogi założone wcześniej zostają.
+        Assert.Equal(original.Triangles - _kit.CountTriangles(head.Slot!) + head.Triangles + hat.Triangles, view.Triangles);
+        Assert.Contains(view.Pieces, piece => piece.Part == _kit.Parts[^1].Id);
+        // Z dwóch rzeczy na to samo miejsce widać tę późniejszą, a na zajętym miejscu nową.
+        Assert.Equal(view.Triangles, _workshop.Try(_kit, look, [head, hat, head]).Triangles);
+        Assert.DoesNotContain(_workshop.Try(_kit, look, [legs]).Pieces, piece => piece.Part == _kit.Parts[^1].Id);
+        Assert.Equal(original.Triangles, _workshop.Try(_kit, look, []).Triangles);
+        Assert.Equal((1, files), (_kit.Parts.Count, Directory.GetFiles(_store.GetFolder(_kit)).Length));
+    }
+
+    [Fact]
+    public void New_version_of_a_part_keeps_everything_that_was_changed()
+    {
+        var part = AddFromLibrary(CreateDome(rings: 8, sides: 12));
+        var view = _workshop.ShowPart(_kit, null, part.Id);
+        var box = GetBox(view.Model.Parts[0].Mesh.Vertices.Select(vertex => vertex.Position));
+        var middle = (box.Min.Z + box.Max.Z) / 2;
+        int[] upper = [.. Enumerable.Range(0, view.Triangles).Where(triangle => GetHeight(view, triangle) > middle)];
+        _kit = _workshop.RemovePiece(_kit, part.Id, upper.ToHashSet());
+        var lower = Enumerable.Range(0, view.Triangles).Except(upper).First();
+        part = _kit.FindPart(part.Id)! with
+        {
+            Place = new(X: 1, TurnZ: 30, Size: 2),
+            Dyes = [new("#808080", "#701f1a")],
+            Finish = new(Gloss: 0.5f),
+            Paint = [new("Hełm_Metal", "Farba.tekstura-00000001.png")],
+            Decals = [new("herb", "Lew", "Lew.tekstura-00000002.png", lower, 0.3f, 0.3f, 0.2f)],
+            Effects = [new("ogien", "Ogień", "Fx/Fire.(Effect).xdb", 1) { Triangle = lower }, new("dym", "Dym", "Fx/Smoke.(Effect).xdb", 1)],
+        };
+        _kit = _kit.WithPart(part);
+        var expected = Round(GetPlain(part.Id));
+
+        var renewed = Renew(part, CreateDome(rings: 16, sides: 24));
+        Assert.Empty(renewed.Lost);
+        Assert.Equal((part.Dyes, part.Finish, part.Name, part.Id), (renewed.Part.Dyes, renewed.Part.Finish, renewed.Part.Name, renewed.Part.Id));
+        Assert.Equal(part.Paint, renewed.Part.Paint);
+        Assert.Equal([null], renewed.Part.Effects.Skip(1).Select(effect => effect.Triangle));
+        Assert.Equal(16 * 24 * 2 + 22, renewed.Part.Triangles + Enumerable.Range(0, 2000).Count(triangle => KitOrigin.Has(renewed.Part.Removed, triangle)));
+        _kit = _kit.WithPart(renewed.Part);
+        // Góry nadal nie ma, a dół leży tam, gdzie leżał, choć cała część ma teraz inny środek.
+        var actual = GetPlain(part.Id);
+        Assert.InRange(Vector3.Distance(expected.Min, actual.Min) + Vector3.Distance(expected.Max, actual.Max), 0, 0.12f * Vector3.Distance(expected.Min, expected.Max));
+
+        // Inny układ tekstury: malowanie trafiłoby w przypadkowe miejsca, więc nie przechodzi, a reszta tak.
+        var other = CreateDome(rings: 16, sides: 24);
+        var moved = Renew(renewed.Part, other with { Vertices = [.. other.Vertices.Select(vertex => vertex with { Texture = new(vertex.Texture.Y * 0.4f, 1 - vertex.Texture.X * 0.5f) })] });
+        Assert.Equal(["malowanie"], moved.Lost);
+        Assert.Empty(moved.Part.Paint);
+        Assert.Equal((1, renewed.Part.Triangles), (moved.Part.Decals.Count, moved.Part.Triangles));
+
+        (Vector3 Min, Vector3 Max) GetPlain(string id) => GetBox(_workshop.ShowPart(_kit.WithPart(_kit.FindPart(id)! with { Paint = [], Decals = [] }), null, id).Model.Parts.SelectMany(mesh => mesh.Mesh.Vertices).Select(vertex => vertex.Position));
+    }
+
+    [Fact]
+    public void Changed_color_follows_the_texture_of_the_new_version()
+    {
+        PartColor[] colors = [new("#4a4648", 0.6f), new("#d99a55", 0.4f)];
+        var spot = new TextureSpot(0, 0.5f, 0.5f);
+        KitDye[] dyes = [new("#49464a", "#0f7bb5"), new("#d99a55", "#701f1a"), new("#20c040", "#ffffff"), new("#444444", "#000000") { Spot = spot }];
+
+        var moved = PartDyer.Follow(dyes, wanted => wanted is null ? colors : [new("#d99a55", 1)]);
+
+        // Zielonego już nie ma, a we fragmencie nie ma szarego, więc te dwie zmiany zostają takie, jakie były.
+        Assert.Equal([dyes[0] with { Source = "#4a4648" }, .. dyes[1..]], moved);
+        Assert.Same(moved, PartDyer.Follow(moved, wanted => wanted is null ? colors : []));
+    }
+
+    [Fact]
+    public void Own_part_goes_to_the_library_with_everything_that_was_changed()
+    {
+        var part = AddFromLibrary(CreateDome(rings: 8, sides: 12));
+        var view = _workshop.ShowPart(_kit, null, part.Id);
+        _kit = _workshop.RemovePiece(_kit, part.Id, Enumerable.Range(0, 24).ToHashSet());
+        part = _kit.FindPart(part.Id)! with { Dyes = [new("#808080", "#701f1a")], Place = new(X: 1, Size: 2), Shape = _workshop.FindShape(_kit, part.Id, null) with { Width = 1.4f }, Finish = new(Gloss: 0.5f, Mirror: 0.2f) };
+        _kit = _kit.WithPart(part);
+        var expected = Round(GetBox(_workshop.ShowPart(_kit, null, part.Id).Model.Parts.SelectMany(mesh => mesh.Mesh.Vertices).Select(vertex => vertex.Position)));
+
+        var copy = _workshop.Save(_kit, part.Id);
+        Assert.Equal((LibraryKind.Headwear, view.Triangles - 24, 0.5f, 0.2f), (copy.Kind, copy.Triangles, copy.Finish.Gloss, copy.Finish.Mirror));
+
+        // Ten sam plik w tej samej jednostce leży tam, gdzie leżała część, i ma jej kolor bez żadnych ustawień.
+        System.IO.File.WriteAllBytes(File, copy.Content);
+        var facts = _designer.ReadAsset(File).Facts;
+        Assert.Equal((copy.Triangles, 1), (facts.Triangles, facts.Textures.Count));
+        Assert.Throws<InvalidDataException>(() => _workshop.Save(_kit, "nie ma"));
+        var piece = Assert.Single(TakeFile("Mój hełm", copy.Kind));
+        Assert.Equal((null, copy.Triangles), (piece.Slot, piece.Triangles));
+        _kit = _kit with { Look = new() };
+        AddPieces([piece]);
+        var model = _workshop.ShowPart(_kit, null, _kit.Parts[^1].Id).Model;
+        AssertRed(model.Parts[0].Material.Texture!.Levels[0]);
+        var actual = GetBox(model.Parts.SelectMany(mesh => mesh.Mesh.Vertices).Select(vertex => vertex.Position));
+        Assert.InRange(Vector3.Distance(expected.Max - expected.Min, actual.Max - actual.Min), 0, 0.05f);
+    }
+
+    [Fact]
+    public void Painted_part_of_the_game_becomes_a_part_of_the_library_too()
+    {
+        _kit = _kit.WithPainted(FindSlot("Głowa"), out var head);
+        _kit = _kit.WithPart(head = head with { Dyes = [new(Assert.Single(_workshop.FindColors(_kit, head.Id)).Color, "#701f1a")] });
+
+        var copy = _workshop.Save(_kit, head.Id);
+        Assert.Equal((LibraryKind.Head, _kit.CountTriangles(head.Slot!)), (copy.Kind, copy.Triangles));
+        System.IO.File.WriteAllBytes(File, copy.Content);
+        Assert.Equal(["Root", "Head"], _designer.ReadAsset(File).Facts.Bones.Select(bone => bone.Name).Intersect(["Root", "Head"]));
+        var piece = Assert.Single(TakeFile("Głowa", copy.Kind));
+        Assert.Equal((head.Slot, copy.Triangles), (piece.Slot, piece.Triangles));
+        var before = GetBox(_workshop.ShowPart(_kit, head.Slot, head.Id).Model.Parts.SelectMany(mesh => mesh.Mesh.Vertices).Select(vertex => vertex.Position));
+        AddPieces([piece]);
+        var model = _workshop.ShowPart(_kit, head.Slot, _kit.Parts[^1].Id).Model;
+        Assert.Equal(Round(before), Round(GetBox(model.Parts.SelectMany(mesh => mesh.Mesh.Vertices).Select(vertex => vertex.Position))));
+        AssertRed(model.Parts[0].Material.Texture!.Levels[0]);
+    }
+
+    private static float GetHeight(KitView view, int triangle) => Enumerable.Range(triangle * 3, 3).Average(corner => view.Model.Parts[0].Mesh.Vertices[view.Model.Parts[0].Mesh.Indices[corner]].Position.Z);
+
+    private KitPart AddFromLibrary(ImportedPart mesh)
+    {
+        WriteLoose(mesh);
+        _kit = _store.AddPart(_kit, Assert.Single(TakeFile("Hełm", LibraryKind.Headwear)), new("element", "1", ""), out var part);
+        return part;
+    }
+
+    private PartRenewal Renew(KitPart part, ImportedPart mesh)
+    {
+        WriteLoose(mesh);
+        var piece = Assert.Single(TakeFile("Hełm", LibraryKind.Headwear));
+        return _workshop.Renew(_kit, part with { File = _store.WriteVersion(_kit, part.Name, piece.Content), Triangles = piece.Triangles });
+    }
+
+    private IReadOnlyList<LibraryPiece> TakeFile(string name, string kind, int? limit = null) => _workshop.TakeFile(_kit, File, name, kind, limit, TestContext.Current.CancellationToken);
+
+    /// <summary>Hełm jak pół kuli.</summary>
+    private static ImportedPart CreateDome(int rings, int sides) =>
+        CreateColumn(0, [.. Enumerable.Range(0, rings + 1).Select(ring => MathF.SinCos(ring * 1.4f / rings)).Select(angle => (angle.Sin, angle.Cos))], _ => [], sides) with { Node = "Helmet", Mesh = "Helmet" };
 
     /// <summary>Dodaje części do zestawu i zakłada je wszystkie.</summary>
     private KitLook AddPieces(IReadOnlyList<LibraryPiece> pieces)

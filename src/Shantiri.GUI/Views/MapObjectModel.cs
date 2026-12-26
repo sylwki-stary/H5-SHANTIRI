@@ -8,7 +8,7 @@ using Shantiri.Core;
 namespace Shantiri.GUI.Views;
 
 /// <summary>Stan widoku Projektant obiektów: projekty, składany obiekt mapy, jego podgląd i zapis do moda. Pliki gry pozostają bez zmian.</summary>
-internal sealed class MapObjectModel : INotifyPropertyChanged
+internal sealed partial class MapObjectModel : INotifyPropertyChanged
 {
     private const int FilesShown = 3;
 
@@ -39,6 +39,7 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
         Player = new(session);
         Sound = new(session);
         Start = new(session);
+        Library = new(session);
         Start.Created += Create;
         _folders = new(session);
         Branch.Moved += () =>
@@ -540,19 +541,22 @@ internal sealed class MapObjectModel : INotifyPropertyChanged
 
     private void ShowBranchState()
     {
-        foreach (var name in (string[])[nameof(PlaceText), nameof(CanPick), nameof(BranchNote), nameof(CanCopy), nameof(CanRestore), nameof(CanShow), nameof(CanRemoveBlock), nameof(CanInsertShelf)])
+        foreach (var name in (string[])[nameof(PlaceText), nameof(CanPick), nameof(BranchNote), nameof(CanCopy), nameof(CanRestore), nameof(CanShow), nameof(CanRemoveBlock), nameof(CanInsertShelf), nameof(PicksModel), nameof(FromLibrary), nameof(ShowsLibrary), nameof(ShowsGame)])
             PropertyChanged?.Invoke(this, new(name));
     }
 
     /// <summary>Podpina plik z dysku w zaznaczonym miejscu.</summary>
-    public async void ImportFile(string path)
+    public async void ImportFile(string path) => await Import(path);
+
+    /// <param name="scale">Wielkość modelu z pliku .glb.</param>
+    private async Task Import(string path, float scale = 1)
     {
         if (!IsReady || PlaceType is not { } type || Branch.Target is not { } place || _view is not { } view || _library is not { } library || Design is not { } design)
             return;
         var file = PlaceFile;
         try
         {
-            var import = await Task.Run(() => view.ImportFile(path, type, file, PictureReader.Read));
+            var import = await Task.Run(() => view.ImportFile(path, type, file, PictureReader.Read, scale));
             if (!IsReady || view != _view || design != Design)
                 return; // W tym czasie użytkownik zmienił co innego.
             Change(design.Insert(view, library, place, import));

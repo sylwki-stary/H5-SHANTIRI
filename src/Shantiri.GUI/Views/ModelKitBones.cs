@@ -164,7 +164,7 @@ internal sealed partial class ModelKitModel
             part = part with { Group = await Task.Run(() => workshop.GuessGroup(kit, part.Id)) };
             if (_workshop != workshop)
                 return;
-            Wear(_kit.WithPart(part), part, $"Część „{part.Name}” jest w folderze zestawu i rusza się z kością: {Bones.First(bone => bone.Id == motion.Bone).Name}.");
+            Put(_kit.WithPart(part), part, $"{DescribeAdded(part)} Będzie się ruszać z kością: {Bones.First(bone => bone.Id == motion.Bone).Name}.");
         }
         catch (Exception e) when (IsDiskProblem(e))
         {

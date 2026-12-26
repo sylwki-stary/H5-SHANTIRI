@@ -20,6 +20,8 @@
           <ToggleButton x:Name="Lock" DockPanel.Dock="Right" Style="{DynamicResource IconToggle}" Tag="{DynamicResource IconUnlocked}" IsChecked="{Binding IsLocked, Mode=OneWay}" Click="ToggleLock" Margin="4,0,-4,0"
                         Visibility="{Binding CanLock, Converter={StaticResource ShowWhen}}" ToolTip="Zablokowane zostaje bez zmian, gdy klikniesz „Losuj”" AutomationProperties.Name="{Binding Name, StringFormat=Blokada losowania: {0}}" />
           <TextBlock DockPanel.Dock="Right" Text="{Binding Count}" Style="{DynamicResource Secondary}" VerticalAlignment="Center" Margin="8,0,0,0" />
+          <TextBlock DockPanel.Dock="Right" Text="nowe" Style="{DynamicResource Caption}" Foreground="{DynamicResource Accent}" VerticalAlignment="Center" Margin="8,0,0,0" ToolTip="Są tu dodane części, których jeszcze nie założono"
+                     Visibility="{Binding HasNew, Converter={StaticResource ShowWhen}}" />
           <StackPanel VerticalAlignment="Center">
             <TextBlock Text="{Binding Name}" Style="{DynamicResource Caption}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
             <TextBlock x:Name="Current" Text="{Binding Current}" TextTrimming="CharacterEllipsis" />
@@ -36,7 +38,7 @@
       </DataTemplate>
 
       <DataTemplate x:Key="Tile">
-        <StackPanel Width="92" ToolTip="{Binding}">
+        <StackPanel Width="92" ToolTip="{Binding}" ToolTipService.ShowOnDisabled="True">
           <Border x:Name="Frame" Height="80" Background="{DynamicResource FrameBackground}" BorderThickness="2" BorderBrush="Transparent">
             <Image Source="{Binding Picture.Image}" Stretch="Uniform" />
           </Border>
@@ -47,6 +49,16 @@
             <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource Accent}" />
           </DataTrigger>
         </DataTemplate.Triggers>
+      </DataTemplate>
+
+      <!-- Kafelek części zestawu. Dodana i jeszcze niezałożona ma napis. -->
+      <DataTemplate x:Key="PartTile">
+        <Grid>
+          <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource Tile}" />
+          <Border Background="{DynamicResource PanelBackground}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,4,0" Padding="4,0" Visibility="{Binding IsNew, Converter={StaticResource ShowWhen}}">
+            <TextBlock Text="nowa" Style="{DynamicResource Caption}" Foreground="{DynamicResource Accent}" />
+          </Border>
+        </Grid>
       </DataTemplate>
 
       <ItemsPanelTemplate x:Key="SamplePanel">
@@ -87,6 +99,11 @@
     <Grid.Resources>
       <!-- Tutaj, bo źródło listy bierze DataContext z tego elementu. -->
       <CollectionViewSource x:Key="SlotRows" Source="{Binding Slots}">
+        <CollectionViewSource.GroupDescriptions>
+          <PropertyGroupDescription PropertyName="Section" />
+        </CollectionViewSource.GroupDescriptions>
+      </CollectionViewSource>
+      <CollectionViewSource x:Key="PieceTiles" Source="{Binding Library.Tiles}">
         <CollectionViewSource.GroupDescriptions>
           <PropertyGroupDescription PropertyName="Section" />
         </CollectionViewSource.GroupDescriptions>
@@ -199,45 +216,124 @@
       </DockPanel>
     </Border>
 
-    <!-- Elementy z biblioteki -->
-    <Border Style="{DynamicResource Card}" Margin="24,20" MaxWidth="1040" HorizontalAlignment="Left" Visibility="{Binding IsLibrary, Converter={StaticResource ShowWhen}}">
-      <DockPanel Width="980" DataContext="{Binding Library}">
+    <!-- Elementy z biblioteki: z lewej lista, z prawej jednostka z tym, co jest zaznaczone. -->
+    <Border Style="{DynamicResource Card}" Margin="24,20" Visibility="{Binding IsLibrary, Converter={StaticResource ShowWhen}}">
+      <DockPanel DataContext="{Binding Library}">
         <StackPanel DockPanel.Dock="Top">
           <TextBlock Text="{Binding Title}" Style="{DynamicResource SectionHeading}" />
-          <TextBlock Style="{DynamicResource Secondary}" Margin="0,0,0,12"
-                     Text="Wybierz elementy, a program dopasuje je do szkieletu tej jednostki. Cały model z takim samym szkieletem podzieli na głowę, tułów, ręce, nogi i broń. Zestaw dostaje własne kopie, więc plik w bibliotece się nie zmieni." />
-          <DockPanel Margin="0,0,0,8">
-            <TextBlock DockPanel.Dock="Right" Text="{Binding CountText}" Style="{DynamicResource Secondary}" VerticalAlignment="Center" Margin="12,0,0,0" />
-            <TextBox x:Name="LibrarySearch" Text="{Binding Text, UpdateSourceTrigger=PropertyChanged, Delay=200}" Width="260" Tag="Szukaj po nazwie i etykietach" Margin="0,0,8,0" AutomationProperties.Name="Szukaj w bibliotece" />
-            <ComboBox ItemsSource="{Binding Kinds}" SelectedItem="{Binding Kind}" Width="160" Margin="0,0,16,0" AutomationProperties.Name="Rodzaj elementu" />
-            <CheckBox x:Name="OnlyFitting" Content="Tylko pasujące" IsChecked="{Binding OnlyFitting}" VerticalAlignment="Center" Margin="0,0,16,0" ToolTip="Elementy ze szkieletem tej jednostki, przypisane do niej i uniwersalne" />
-            <CheckBox Content="Ulubione" IsChecked="{Binding OnlyFavorites}" VerticalAlignment="Center" HorizontalAlignment="Left" />
-          </DockPanel>
-        </StackPanel>
-        <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
-          <TextBlock Text="{Binding Shelf.WorkText}" Style="{StaticResource OptionalText}" Margin="0,0,0,8" />
-          <TextBlock Text="{Binding Shelf.Result}" Style="{StaticResource OptionalText}" Margin="0,0,0,8" />
-          <TextBlock Text="{Binding Warning}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="0,0,0,8" />
-          <WrapPanel>
-            <Button x:Name="AddLibraryButton" Content="{Binding AddText}" Style="{DynamicResource PrimaryButton}" Click="AddFromLibrary" IsEnabled="{Binding CanAdd}" Margin="0,0,8,0" />
-            <Button x:Name="CloseLibraryButton" Content="Wróć" Click="CloseLibrary" Margin="0,0,8,0" />
-            <Button Content="Otwórz zakładkę Biblioteka" Click="OpenLibrary" ToolTip="Tam dodasz pliki i zmienisz ich etykiety" />
-          </WrapPanel>
+          <TextBlock Style="{DynamicResource Secondary}" Margin="0,0,0,12" MaxWidth="980" HorizontalAlignment="Left"
+                     Text="Zaznacz element, a program od razu założy go na jednostkę. Cały model z takim samym szkieletem podzieli na głowę, tułów, ręce, nogi i broń, więc możesz wziąć tylko niektóre. Do list zestawu trafią dopiero po kliknięciu „Dodaj do zestawu”, a zakładasz je tam sam." />
         </StackPanel>
         <Grid>
-          <TextBlock Text="{Binding EmptyText}" Style="{StaticResource OptionalText}" Margin="0,4,0,0" />
-          <ListBox x:Name="LibraryItems" ItemsSource="{Binding Rows}" SelectionMode="Multiple" ItemTemplate="{StaticResource LibraryTile}" AutomationProperties.Name="Elementy biblioteki">
-            <ListBox.ItemsPanel>
-              <ItemsPanelTemplate>
-                <views:TilePanel TileWidth="148" TileHeight="168" />
-              </ItemsPanelTemplate>
-            </ListBox.ItemsPanel>
-            <ListBox.ItemContainerStyle>
-              <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
-                <Setter Property="Padding" Value="8" />
-              </Style>
-            </ListBox.ItemContainerStyle>
-          </ListBox>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="2*" MinWidth="324" MaxWidth="640" />
+            <ColumnDefinition Width="16" />
+            <ColumnDefinition Width="3*" MinWidth="360" />
+          </Grid.ColumnDefinitions>
+          <DockPanel>
+            <StackPanel DockPanel.Dock="Top">
+              <TextBox x:Name="LibrarySearch" Text="{Binding Text, UpdateSourceTrigger=PropertyChanged, Delay=200}" Tag="Szukaj po nazwie i etykietach" Margin="0,0,0,8" AutomationProperties.Name="Szukaj w bibliotece" />
+              <WrapPanel>
+                <ComboBox ItemsSource="{Binding Kinds}" SelectedItem="{Binding Kind}" Width="150" Margin="0,0,12,8" AutomationProperties.Name="Rodzaj elementu" />
+                <ComboBox x:Name="SetFilter" ItemsSource="{Binding Sets}" SelectedItem="{Binding Set}" Width="170" Margin="0,0,12,8" AutomationProperties.Name="Komplet"
+                          Visibility="{Binding HasSets, Converter={StaticResource ShowWhen}}" ToolTip="Komplet to elementy zapisane razem. Wybrany od razu trafia na jednostkę." />
+                <CheckBox x:Name="OnlyFitting" Content="Tylko pasujące" IsChecked="{Binding OnlyFitting}" VerticalAlignment="Center" Margin="0,0,12,8" ToolTip="Elementy ze szkieletem tej jednostki, przypisane do niej i uniwersalne" />
+                <CheckBox Content="Ulubione" IsChecked="{Binding OnlyFavorites}" VerticalAlignment="Center" Margin="0,0,12,8" />
+                <TextBlock Text="{Binding CountText}" Style="{DynamicResource Secondary}" VerticalAlignment="Center" Margin="0,0,0,8" />
+              </WrapPanel>
+            </StackPanel>
+            <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+              <TextBlock Text="{Binding Shelf.WorkText}" Style="{StaticResource OptionalText}" Margin="0,0,0,8" />
+              <TextBlock Text="{Binding Shelf.Result}" Style="{StaticResource OptionalText}" Margin="0,0,0,8" />
+              <Button Content="Otwórz zakładkę Biblioteka" Click="OpenLibrary" HorizontalAlignment="Left" ToolTip="Tam dodasz pliki i zmienisz ich etykiety" />
+            </StackPanel>
+            <Grid>
+              <TextBlock Text="{Binding EmptyText}" Style="{StaticResource OptionalText}" Margin="0,4,0,0" />
+              <ListBox x:Name="LibraryItems" ItemsSource="{Binding Rows}" SelectionMode="Extended" ItemTemplate="{StaticResource LibraryTile}" AutomationProperties.Name="Elementy biblioteki">
+                <ListBox.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <views:TilePanel TileWidth="148" TileHeight="168" />
+                  </ItemsPanelTemplate>
+                </ListBox.ItemsPanel>
+                <ListBox.ItemContainerStyle>
+                  <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                    <Setter Property="Padding" Value="8" />
+                  </Style>
+                </ListBox.ItemContainerStyle>
+              </ListBox>
+            </Grid>
+          </DockPanel>
+
+          <DockPanel Grid.Column="2">
+            <StackPanel DockPanel.Dock="Bottom">
+              <DockPanel Margin="0,8,0,0">
+                <Button DockPanel.Dock="Right" Content="Pokaż cały model" Click="ResetTryCamera" Margin="8,0,0,0" />
+                <StackPanel Orientation="Horizontal" DataContext="{Binding Player}">
+                  <ComboBox ItemsSource="{Binding Choices}" SelectedItem="{Binding Selected}" Width="180" Margin="0,0,8,0" AutomationProperties.Name="Animacja w przymiarce" />
+                  <Button Content="{Binding PlayText}" MinWidth="88" Click="PlayTried" IsEnabled="{Binding CanPlay}" />
+                </StackPanel>
+              </DockPanel>
+              <TextBlock Text="{Binding TilesText}" Style="{StaticResource OptionalText}" Margin="0,10,0,0" />
+              <ListBox x:Name="PieceItems" ItemsSource="{Binding Source={StaticResource PieceTiles}}" SelectionMode="Multiple" ItemTemplate="{StaticResource Tile}" IsSynchronizedWithCurrentItem="False" MaxHeight="250"
+                       ScrollViewer.CanContentScroll="False" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Części do wzięcia" Margin="0,4,0,0"
+                       Visibility="{Binding HasTiles, Converter={StaticResource ShowWhen}}">
+                <ListBox.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <WrapPanel />
+                  </ItemsPanelTemplate>
+                </ListBox.ItemsPanel>
+                <ListBox.ItemContainerStyle>
+                  <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                    <Setter Property="Padding" Value="6" />
+                    <Setter Property="IsSelected" Value="{Binding IsChosen}" />
+                    <Setter Property="IsEnabled" Value="{Binding CanChoose, Mode=OneTime}" />
+                  </Style>
+                </ListBox.ItemContainerStyle>
+                <ListBox.GroupStyle>
+                  <GroupStyle>
+                    <GroupStyle.Panel>
+                      <ItemsPanelTemplate>
+                        <WrapPanel />
+                      </ItemsPanelTemplate>
+                    </GroupStyle.Panel>
+                    <GroupStyle.HeaderTemplate>
+                      <DataTemplate>
+                        <TextBlock Text="{Binding Name}" Style="{DynamicResource Strong}" Margin="4,4,4,4" />
+                      </DataTemplate>
+                    </GroupStyle.HeaderTemplate>
+                  </GroupStyle>
+                </ListBox.GroupStyle>
+              </ListBox>
+              <WrapPanel Margin="0,10,0,0">
+                <TextBlock Text="Dokładność" VerticalAlignment="Center" Margin="0,0,8,8" />
+                <ComboBox x:Name="LimitBox" ItemsSource="{Binding Limits}" SelectedItem="{Binding Limit}" Width="170" Margin="0,0,12,8" AutomationProperties.Name="Najwięcej trójkątów"
+                          ToolTip="Program uprości cały plik do tylu trójkątów, zanim go podzieli. Kształt i tekstury zostają, a plik w bibliotece się nie zmienia." />
+                <TextBlock Text="{Binding TrianglesText}" Style="{DynamicResource Secondary}" VerticalAlignment="Center" Margin="0,0,0,8" />
+              </WrapPanel>
+              <TextBlock Text="{Binding Warning}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource WarningText}" Margin="0,0,0,8" />
+              <TextBlock Text="{Binding Problem}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource ErrorText}" Margin="0,0,0,8" />
+              <WrapPanel>
+                <Button x:Name="AddLibraryButton" Content="{Binding AddText}" Style="{DynamicResource PrimaryButton}" Click="AddFromLibrary" IsEnabled="{Binding CanAdd}" Margin="0,0,8,0" />
+                <Button x:Name="CloseLibraryButton" Content="Wróć" Click="CloseLibrary" />
+              </WrapPanel>
+              <DockPanel Margin="0,10,0,0" ToolTip="Zapamiętuje zaznaczone elementy i wybrane części, żeby następnym razem założyć je jednym wyborem">
+                <TextBlock Text="Zapisz jako komplet" VerticalAlignment="Center" Margin="0,0,8,0" />
+                <Button x:Name="SaveSetButton" DockPanel.Dock="Right" Content="Zapisz" Click="SaveSet" IsEnabled="{Binding CanSaveSet}" Margin="8,0,0,0" />
+                <TextBox x:Name="SetNameBox" Text="{Binding SetName, UpdateSourceTrigger=PropertyChanged}" Tag="Nazwa kompletu" KeyDown="SaveSetOnEnter" AutomationProperties.Name="Nazwa kompletu" />
+              </DockPanel>
+              <TextBlock Text="{Binding SetHint}" Style="{StaticResource OptionalText}" Margin="0,4,0,0" />
+            </StackPanel>
+            <Border Background="{DynamicResource FrameBackground}">
+              <Grid>
+                <views:ModelViewport x:Name="TryViewport" Subject="{Binding Subject, Mode=OneWay}" Model="{Binding Model, Mode=OneWay}" Pose="{Binding Pose, Mode=OneWay}" Light="{Binding Lighting.Light}" Options="{Binding Preview, Mode=OneWay}"
+                                     SharpTextures="{Binding SharpTextures, Mode=OneWay}" Renderer="{Binding Renderer}" Background="{DynamicResource FrameBackground}" AutomationProperties.Name="Przymiarka"
+                                     FocusVisualStyle="{DynamicResource FocusFrameInside}" />
+                <views:PreviewBar Viewport="{Binding ElementName=TryViewport}" />
+                <TextBlock Text="{Binding HintText}" Style="{StaticResource OptionalText}" Margin="12" VerticalAlignment="Bottom" IsHitTestVisible="False" />
+                <TextBlock x:Name="FitText" Text="{Binding FitText}" Style="{StaticResource OptionalText}" Margin="12" VerticalAlignment="Bottom" IsHitTestVisible="False" />
+              </Grid>
+            </Border>
+          </DockPanel>
         </Grid>
       </DockPanel>
     </Border>
@@ -317,7 +413,7 @@
                     ToolTip="Pokazuje elementy z biblioteki, które pasują do tej jednostki. Możesz wybrać kilka naraz." />
             <TextBlock Text="{Binding TilesTitle}" Style="{DynamicResource Strong}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
           </DockPanel>
-          <ListBox x:Name="TileItems" ItemsSource="{Binding Tiles}" SelectedItem="{Binding SelectedTile}" ItemTemplate="{StaticResource Tile}" MaxHeight="262" ScrollViewer.CanContentScroll="False"
+          <ListBox x:Name="TileItems" ItemsSource="{Binding Tiles}" SelectedItem="{Binding SelectedTile}" ItemTemplate="{StaticResource PartTile}" MaxHeight="262" ScrollViewer.CanContentScroll="False"
                    ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Części do wyboru" PreviewMouseLeftButtonUp="ToggleClicked" KeyDown="ToggleWithKey">
             <ListBox.ItemsPanel>
               <ItemsPanelTemplate>
@@ -373,6 +469,7 @@
                                  Placed="{Binding PlaceTarget}" Framed="{Binding IconCamera}" PlaceDragged="DragPart" Bones="{Binding BonePoints, Mode=OneWay}" ChosenBone="{Binding ChosenBone, Mode=OneWay}" BonePicked="PickBone"
                                  AutomationProperties.Name="Składany model" FocusVisualStyle="{DynamicResource FocusFrameInside}" />
             <views:PreviewBar Grid.Column="1" Viewport="{Binding ElementName=Viewport}" />
+            <TextBlock x:Name="WorkText" Grid.Column="1" Text="{Binding WorkText}" Style="{StaticResource OptionalText}" Margin="12" VerticalAlignment="Bottom" IsHitTestVisible="False" />
             <views:ModelViewport x:Name="OriginalViewport" Leader="{Binding ElementName=Viewport}" Model="{Binding OriginalModel}" Pose="{Binding OriginalPose}"
                                  Light="{Binding Lighting.Light}" Options="{Binding Preview, Mode=OneWay}" SharpTextures="{Binding SharpTextures, Mode=OneWay}"
                                  Renderer="{Binding Renderer}" Background="{DynamicResource FrameBackground}" Visibility="{Binding IsComparing, Converter={StaticResource ShowWhen}}"
@@ -410,6 +507,16 @@
                         ToolTip="Wskaż plik .glb z Blendera. Część będzie dodatkiem przy tej kości." />
               </StackPanel>
             </Border>
+            <Border x:Name="UpdateCard" Style="{DynamicResource Card}" Margin="0,0,0,16" Visibility="{Binding HasUpdates, Converter={StaticResource ShowWhen}}">
+              <StackPanel>
+                <TextBlock Text="Nowa wersja w bibliotece" Style="{DynamicResource Strong}" Margin="0,0,0,6" />
+                <TextBlock Text="{Binding UpdateText}" TextWrapping="Wrap" Margin="0,0,0,10" />
+                <WrapPanel>
+                  <Button x:Name="UpdateButton" Content="{Binding UpdateAllText}" Style="{DynamicResource PrimaryButton}" Click="UpdateParts" IsEnabled="{Binding CanAddFiles}" Margin="0,0,8,8" />
+                  <Button Content="Tylko zaznaczoną część" Click="UpdateShownPart" IsEnabled="{Binding CanAddFiles}" Margin="0,0,0,8" Visibility="{Binding CanUpdateShown, Converter={StaticResource ShowWhen}}" />
+                </WrapPanel>
+              </StackPanel>
+            </Border>
             <TextBlock Text="{Binding PartName}" Style="{DynamicResource SectionHeading}" />
             <ItemsControl ItemsSource="{Binding PartFacts}" Focusable="False">
               <ItemsControl.ItemTemplate>
@@ -425,6 +532,12 @@
               <TextBlock Text="Nazwa części" Style="{DynamicResource Caption}" Margin="0,0,0,2" />
               <TextBox Text="{Binding PartNewName}" AutomationProperties.Name="Nazwa części" />
               <Button Content="Usuń część z zestawu" Click="RemovePart" HorizontalAlignment="Left" Margin="0,8,0,0" />
+            </StackPanel>
+            <StackPanel Visibility="{Binding IsCompose, Converter={StaticResource ShowWhen}}">
+              <Button x:Name="ShareButton" Content="Odłóż do biblioteki" Click="SharePart" IsEnabled="{Binding CanShare}" HorizontalAlignment="Left" Margin="0,8,0,0"
+                      ToolTip="Kopia tej części razem z kolorami, malowaniem, kształtem i położeniem trafi do biblioteki. Założysz ją przy innej jednostce." />
+              <TextBlock Text="{Binding ShareHint}" Style="{StaticResource OptionalText}" Margin="0,4,0,0" />
+              <TextBlock x:Name="PartShareText" Text="{Binding PartShareText}" Style="{StaticResource ResultText}" TextWrapping="Wrap" Margin="0,4,0,0" AutomationProperties.LiveSetting="Polite" />
             </StackPanel>
 
             <StackPanel Visibility="{Binding HasAddition, Converter={StaticResource ShowWhen}}" Margin="0,12,0,0">
@@ -902,6 +1015,13 @@
                       ToolTip="Zapamiętuje w zestawie obecny wygląd. Wariantów może być dowolnie dużo, a w jednym modzie jednostka ma jeden wygląd." />
               <TextBox x:Name="VariantBox" Text="{Binding VariantName, UpdateSourceTrigger=PropertyChanged}" Tag="Nazwa wariantu" KeyDown="SaveVariantOnEnter" AutomationProperties.Name="Nazwa wariantu" />
             </DockPanel>
+            <TextBlock Text="Założone części jako komplet w bibliotece" Style="{DynamicResource Caption}" Margin="0,8,0,2" />
+            <DockPanel Margin="0,0,0,4">
+              <Button DockPanel.Dock="Right" x:Name="ShareLookButton" Content="Odłóż komplet" Click="ShareLook" IsEnabled="{Binding CanShareLook}" Margin="8,0,0,0"
+                      ToolTip="Wszystkie własne części, które jednostka ma teraz na sobie, trafią do biblioteki razem jako jeden komplet." />
+              <TextBox x:Name="ShareNameBox" Text="{Binding SetName, UpdateSourceTrigger=PropertyChanged}" Tag="Nazwa kompletu" AutomationProperties.Name="Nazwa kompletu do biblioteki" />
+            </DockPanel>
+            <TextBlock Text="{Binding LookShareText}" Style="{StaticResource ResultText}" TextWrapping="Wrap" Margin="0,0,0,8" AutomationProperties.LiveSetting="Polite" />
             <ItemsControl x:Name="VariantItems" ItemsSource="{Binding Variants}" Focusable="False">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>

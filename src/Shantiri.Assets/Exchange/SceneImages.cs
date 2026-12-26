@@ -58,6 +58,8 @@ internal sealed class SceneImages(GltfScene scene, Func<byte[], TextureImage>? d
         }
         if (image is null)
             _notes.Add(new($"Nie odczytano obrazu {name}. Zapisz go w edytorze jako PNG.", true));
+        else if (PngFile.IsPng(file))
+            PackedPictures.Remember(image, file);
         _images.Add(number, image);
         return image;
     }

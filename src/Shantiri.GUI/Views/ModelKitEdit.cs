@@ -522,7 +522,7 @@ internal sealed partial class ModelKitModel
 
 /// <summary>Część w stanie, w którym czytano jej kolory, materiał albo kawałki. Zmiana samego położenia go nie zmienia.</summary>
 /// <param name="Part">Znacznik własnej części albo opis części z gry.</param>
-internal readonly record struct PartKey(IModelWorkshop Workshop, string Part, IReadOnlyList<KitTexture> Textures, byte[] Removed);
+internal readonly record struct PartKey(IModelWorkshop Workshop, string Part, string? File, IReadOnlyList<KitTexture> Textures, byte[] Removed);
 
 /// <summary>Gotowy materiał.</summary>
 internal sealed record FinishRow(string Name, KitFinish Finish)

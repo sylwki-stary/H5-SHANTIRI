@@ -14,7 +14,8 @@ namespace Shantiri.Assets.Exchange;
 /// Zbiera zmiany jednego modelu: podmienione pliki, nowe pliki i poprawki w XDB. Pliki z gry zostają pod swoimi ścieżkami, a nowe trafiają do
 /// folderu programu. Reszta tekstu XDB nie zmienia się co do bajtu.
 /// </summary>
-internal sealed class ModelEdits(ResourceLibrary library, ResourceFile root)
+/// <param name="folder">Folder na nowe pliki albo null, gdy wynika ze ścieżki obiektu.</param>
+internal sealed class ModelEdits(ResourceLibrary library, ResourceFile root, string? folder = null)
 {
     public const string ProgramFolder = "Shantiri/";
 
@@ -22,7 +23,7 @@ internal sealed class ModelEdits(ResourceLibrary library, ResourceFile root)
     private readonly Dictionary<string, XdbText> _texts = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Folder na nowe pliki tego obiektu.</summary>
-    public string Folder { get; } = FolderOf(root.Path);
+    public string Folder { get; } = folder ?? FolderOf(root.Path);
 
     public static string FolderOf(string path) => ProgramFolder + (path.EndsWith(".xdb", StringComparison.OrdinalIgnoreCase) ? path[..^4] : path);
 

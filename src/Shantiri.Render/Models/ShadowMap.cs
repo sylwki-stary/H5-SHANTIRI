@@ -104,23 +104,26 @@ internal sealed record ShadowProjection(Vector4 RowU, Vector4 RowV, float Height
 // H5-Render: docs/pseudocode/shadows.md §5, VA 00C450F0 (nieruchome), 00C45030 (ruchome)
 internal sealed class ShadowMap : IDisposable
 {
-    // Gra ma tu domyślnie 512 punktów, więc cień w podglądzie jest dokładniejszy. Tę samą liczbę zna program ShadowVertex.
-    private const int Side = 1024;
+    /// <summary>Tyle punktów ma mapa w grze ze zwykłymi ustawieniami.</summary>
+    public const int LeastSide = 512;
+
     private const float MinOpacity = 0.4f;
     private const int AlphaReference = 120;
 
     private readonly GraphicsDevice _device;
+    private readonly int _side;
     private readonly List<ComObject> _objects = [];
     private readonly ComObject _surface, _depth, _vertexShader, _height, _shape;
 
-    public ShadowMap(GraphicsDevice device, byte[] shaders)
+    /// <param name="side">Bok mapy w punktach.</param>
+    public ShadowMap(GraphicsDevice device, byte[] shaders, int side)
     {
-        _device = device;
+        (_device, _side) = (device, side);
         try
         {
-            Texture = Keep(device.CreateTargetTexture(Side, Side));
+            Texture = Keep(device.CreateTargetTexture(side, side));
             _surface = Keep(device.GetSurface(Texture));
-            _depth = Keep(device.CreateDepth(Side, Side, 0));
+            _depth = Keep(device.CreateDepth(side, side, 0));
             _vertexShader = Keep(device.CreateVertexShader(shaders, "ShadowVertex"));
             _height = Keep(device.CreatePixelShader(shaders, "ShadowHeight"));
             _shape = Keep(device.CreatePixelShader(shaders, "ShadowShape"));
@@ -157,6 +160,7 @@ internal sealed class ShadowMap : IDisposable
         PlacedPart[] visible = [.. parts];
         PlacedPart[] casters = [.. visible.Where(part => part.Content.Material.CastsShadow && part.Opacity >= MinOpacity)];
         _device.Begin(_surface, _depth, new(1, 1, 1, 0));
+        _device.SetVertexConstants(56, new Vector4(1f / _side));
         _device.Set(RenderState.DepthCompare, less);
         _device.Set(RenderState.DepthWrite, 1);
         _device.Set(RenderState.AlphaReference, AlphaReference);

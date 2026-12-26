@@ -9,6 +9,7 @@ internal sealed class LibraryModel : LibraryRows
     private const string AnyUnit = "Każda jednostka", Universal = "Uniwersalne", NoUnit = "Bez jednostki", AnyFaction = "Każda frakcja", NoFaction = "Bez frakcji", Different = "Różne";
 
     private readonly CoreSession _session;
+    private Dictionary<string, string[]> _uses = []; // Nazwy zestawów, które mają części z tego elementu.
     private LibraryTile? _shown;
     private string _shownStamp = "";
     private bool _isReading, _isNaming;
@@ -26,14 +27,24 @@ internal sealed class LibraryModel : LibraryRows
 
     // Filtry
 
-    public IReadOnlyList<string> UnitNames => [AnyUnit, Universal, .. Shelf.Tiles.SelectMany(tile => tile.Item.Units ?? []).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase), NoUnit];
+    /// <summary>Nowa lista tylko wtedy, gdy nazwy są inne. Pole wyboru gubi zaznaczenie przy każdej podmianie listy i odczytuje ją od nowa bez końca.</summary>
+    public IReadOnlyList<string> UnitNames
+    {
+        get
+        {
+            string[] names = [AnyUnit, Universal, .. Shelf.Tiles.SelectMany(tile => tile.Item.Units ?? []).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase), NoUnit];
+            return names.SequenceEqual(field) ? field : field = names;
+        }
+    } = [];
 
     public string Unit
     {
         get;
         set
         {
-            field = value ?? field;
+            if (value is null || value == field)
+                return;
+            field = value;
             Filter();
         }
     } = AnyUnit;
@@ -45,14 +56,26 @@ internal sealed class LibraryModel : LibraryRows
         get;
         set
         {
-            field = value ?? field;
+            if (value is null || value == field)
+                return;
+            field = value;
             Filter();
         }
     } = AnyFaction;
 
-    public bool CanClear => Text.Length > 0 || Kind != AnyKind || OnlyFavorites || Unit != AnyUnit || FactionFilter != AnyFaction;
+    public bool CanClear => HasSet || Text.Length > 0 || Kind != AnyKind || OnlyFavorites || Unit != AnyUnit || FactionFilter != AnyFaction;
 
-    public void ClearFilters() => (Unit, FactionFilter, OnlyFavorites, Kind, Text) = (AnyUnit, AnyFaction, false, AnyKind, "");
+    public override void ClearFilters()
+    {
+        base.ClearFilters();
+        (Unit, FactionFilter) = (AnyUnit, AnyFaction);
+    }
+
+    public void ShowAll()
+    {
+        Set = AnySet;
+        ClearFilters();
+    }
 
     protected override bool IsShown(LibraryItem item) => Unit switch
     {
@@ -176,6 +199,21 @@ internal sealed class LibraryModel : LibraryRows
 
     public void FindUnits() => Shelf.FindUnits(Ids);
 
+    public bool CanReplace => IsSingle && !Shelf.IsAdding;
+
+    public void Replace(string path)
+    {
+        if (CanReplace)
+            Shelf.Replace(First!, path);
+    }
+
+    /// <summary>Nazwa pliku, którą program proponuje dla paczki.</summary>
+    public string PackName => ModelKitStore.Clean(HasSet ? Set.Name : IsSingle ? First!.Name : "Biblioteka", "Biblioteka") + PartLibrary.PackExtension;
+
+    public bool CanPack => HasSelected && !Shelf.IsAdding;
+
+    public void WritePack(string path) => Shelf.WritePack(path, Ids);
+
     public void Remove() => Shelf.Remove(Ids);
 
     public string RemoveQuestion => IsSingle ? $"Usunąć z biblioteki „{First!.Name}”?" : $"Usunąć z biblioteki {ResourceText.Count(Selected.Count, "zaznaczony element", "zaznaczone elementy", "zaznaczonych elementów")}?";
@@ -194,6 +232,7 @@ internal sealed class LibraryModel : LibraryRows
                 new("Szkielet", facts.Bones.Count == 0 ? "nie ma" : ResourceText.Count(facts.Bones.Count, "kość", "kości", "kości")),
                 new("Wymiary", string.Create(culture, $"{facts.Width:0.##} × {facts.Depth:0.##} × {facts.Height:0.##}")),
                 new("W projektancie", Describe(item, facts)),
+                new("W zestawach", _uses.TryGetValue(item.Id, out var kits) ? string.Join(", ", kits) : "nie ma"),
                 new("Plik", item.File),
             ];
         }
@@ -280,7 +319,10 @@ internal sealed class LibraryModel : LibraryRows
     /// <summary>Zestawy zmieniają się w projektancie modeli, więc czyta je każde wejście na zakładkę.</summary>
     public void ReadKits()
     {
-        Kits = [.. _session.Kits.Load(out _).Select(kit => new KitRow(kit.Folder, kit.Name))];
+        var kits = _session.Kits.Load(out _);
+        Kits = [.. kits.Select(kit => new KitRow(kit.Folder, kit.Name))];
+        _uses = kits.SelectMany(kit => kit.Parts.Select(part => part.Source?.Item).OfType<string>().Distinct().Select(item => (Item: item, kit.Name))).GroupBy(use => use.Item)
+            .ToDictionary(uses => uses.Key, uses => uses.Select(use => use.Name).Order(StringComparer.CurrentCultureIgnoreCase).ToArray());
         var chosen = SelectedKit?.Folder;
         SelectedKit = Kits.FirstOrDefault(kit => kit.Folder == chosen) ?? Kits.FirstOrDefault();
         Refresh();
@@ -291,7 +333,7 @@ internal sealed class LibraryModel : LibraryRows
         var added = await Shelf.Add(paths);
         if (added.Count == 0)
             return;
-        ClearFilters();
+        ShowAll();
         Select(added.Select(Shelf.Find).OfType<LibraryTile>());
     }
 }

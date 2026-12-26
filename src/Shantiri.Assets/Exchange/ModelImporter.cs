@@ -15,7 +15,7 @@ internal sealed class ModelImporter
 
     private readonly ExchangeSource _source;
     private readonly GltfScene _scene;
-    private readonly IAnimator _animator;
+    private readonly IAnimator? _animator;
     private readonly IReadOnlyDictionary<string, int> _answers;
     private readonly bool _isExact;
     private readonly byte[] _geometry;
@@ -33,13 +33,15 @@ internal sealed class ModelImporter
 
     /// <param name="decode">Czyta obrazy inne niż PNG albo null, gdy nie ma czym.</param>
     /// <param name="answers">Odpowiedzi na pytania z poprzedniego odczytu.</param>
+    /// <param name="animator">Potrzebny tylko modelowi, który ma szkielet.</param>
     /// <param name="isExact">Scena nie przeszła przez edytor, więc brak trójkąta jest zmianą, nawet gdy go nie widać.</param>
-    public ModelImporter(ExchangeSource source, GltfScene scene, IAnimator animator, Func<byte[], TextureImage>? decode, IReadOnlyDictionary<string, int> answers, bool isExact = false)
+    /// <param name="folder">Folder na nowe pliki albo null, gdy mają trafić do folderu tego obiektu.</param>
+    public ModelImporter(ExchangeSource source, GltfScene scene, IAnimator? animator, Func<byte[], TextureImage>? decode, IReadOnlyDictionary<string, int> answers, bool isExact = false, string? folder = null)
     {
         (_source, _scene, _animator, _answers, _isExact) = (source, scene, animator, answers, isExact);
         _geometry = source.Library.Read(source.GeometryFile, bytes => bytes);
         _size = Math.Max(1e-3f, Vector3.Distance(source.Content.Min, source.Content.Max));
-        _edits = new(source.Library, source.File);
+        _edits = new(source.Library, source.File, folder);
         _materials = new(source, scene, _edits, decode);
         _notes.AddRange(scene.Unread.Select(text => new ImportNote(text, false)));
 
@@ -281,11 +283,11 @@ internal sealed class ModelImporter
             Extend("MeshAnimated", "true", mesh => mesh.IsSkinned ? "true" : "false");
         Extend("MeshWindAffected", "false", _ => "false");
 
-        // Pusta lista oznacza wartość domyślną dla wszystkich siatek, więc zostaje pusta. Nazwy są potrzebne zawsze.
+        // Pusta lista oznacza wartość domyślną dla wszystkich siatek, więc zostaje pusta. Nazwy są potrzebne zawsze, a model bez siatek dopiero powstaje.
         void Extend(string name, string missing, Func<(string Name, bool IsSkinned, GamePart Part), string> read)
         {
             var items = geometry.Value.CopyItems(name).ToList();
-            if (items.Count == 0 && name != "MeshNames")
+            if (items.Count == 0 && name != "MeshNames" && count > 0)
                 return;
             while (items.Count < count)
                 items.Add($"<Item>{missing}</Item>");
@@ -378,7 +380,7 @@ internal sealed class ModelImporter
             return;
         }
         var used = new HashSet<GltfAnimation>();
-        var importer = converter.Fit is null ? null : new ClipImporter(_scene, converter, _skeleton, _animator, _size);
+        var importer = converter.Fit is null || _animator is null ? null : new ClipImporter(_scene, converter, _skeleton, _animator, _size);
         var fallback = _scene.Animations.FirstOrDefault(animation => animation.Name.StartsWith("idle", StringComparison.OrdinalIgnoreCase)) ?? _scene.Animations.FirstOrDefault();
         foreach (var clip in _source.Clips)
         {

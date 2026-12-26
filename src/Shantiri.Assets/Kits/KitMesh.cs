@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using Shantiri.Assets.Exchange;
 using Shantiri.Core;
@@ -28,11 +29,10 @@ internal sealed class KitMesh
         foreach (var (index, part) in parts.Index())
         {
             hash.AppendData(BitConverter.GetBytes(part.Number));
+            hash.AppendData(MemoryMarshal.AsBytes<Vector3>([.. part.Content.Indices.Select(vertex => part.Content.Vertices[vertex].Position)]));
             for (var i = 0; i < part.Content.Indices.Length; i++)
             {
                 var place = part.Content.Vertices[part.Content.Indices[i]].Position;
-                foreach (var value in new[] { place.X, place.Y, place.Z })
-                    hash.AppendData(BitConverter.GetBytes(value));
                 if (!places.TryGetValue((part.Mesh, place), out var number))
                     places.Add((part.Mesh, place), number = places.Count);
                 Corners[_starts[index] * 3 + i] = number;
@@ -43,14 +43,7 @@ internal sealed class KitMesh
         Size = Places.Length == 0 ? 0 : Vector3.Distance(Places.Aggregate(Vector3.Min), Places.Aggregate(Vector3.Max));
         Shape = Convert.ToHexString(hash.GetHashAndReset())[..16];
 
-        var edges = new Dictionary<(int, int), List<int>>();
-        for (var triangle = 0; triangle < Count; triangle++)
-            foreach (var edge in GetEdges(triangle))
-                if (edges.TryGetValue(edge, out var users))
-                    users.Add(triangle);
-                else
-                    edges.Add(edge, [triangle]);
-        Neighbors = [.. Enumerable.Range(0, Count).Select(triangle => GetEdges(triangle).SelectMany(edge => edges[edge]).Where(other => other != triangle).Distinct().ToArray())];
+        Neighbors = FindNeighbors();
     }
 
     public int Count { get; }
@@ -120,13 +113,49 @@ internal sealed class KitMesh
         return result;
     }
 
-    private IEnumerable<(int, int)> GetEdges(int triangle)
+    private int[][] FindNeighbors()
     {
-        for (var corner = 0; corner < 3; corner++)
+        // Każda krawędź ma numer, a jej trójkąty leżą obok siebie w jednej tablicy. Osobna lista na krawędź to przy gęstym modelu milion list.
+        var numbers = new Dictionary<(int, int), int>(Count * 3 / 2);
+        var (edges, starts) = (new int[Count * 3], new List<int> { 0 });
+        for (var corner = 0; corner < edges.Length; corner++)
         {
-            var (a, b) = (Corners[triangle * 3 + corner], Corners[triangle * 3 + (corner + 1) % 3]);
-            if (a != b)
-                yield return a < b ? (a, b) : (b, a);
+            edges[corner] = -1;
+            if (FindEdge(corner) is not { } edge)
+                continue;
+            if (!numbers.TryGetValue(edge, out var number))
+            {
+                numbers.Add(edge, number = numbers.Count);
+                starts.Add(0);
+            }
+            edges[corner] = number;
+            starts[number + 1]++;
         }
+        for (var number = 1; number < starts.Count; number++)
+            starts[number] += starts[number - 1];
+        var (users, used) = (new int[starts[^1]], new int[numbers.Count]);
+        for (var corner = 0; corner < edges.Length; corner++)
+            if (edges[corner] is >= 0 and var number)
+                users[starts[number] + used[number]++] = corner / 3;
+
+        var neighbors = new int[Count][];
+        Parallel.For(0, Count, triangle =>
+        {
+            var found = new List<int>(3);
+            for (var corner = triangle * 3; corner < triangle * 3 + 3; corner++)
+                if (edges[corner] is >= 0 and var number)
+                    for (var user = starts[number]; user < starts[number + 1]; user++)
+                        if (users[user] != triangle && !found.Contains(users[user]))
+                            found.Add(users[user]);
+            neighbors[triangle] = [.. found];
+        });
+        return neighbors;
+    }
+
+    /// <summary>Krawędź, która zaczyna się w tym rogu, albo null, gdy oba jej końce są w tym samym miejscu.</summary>
+    private (int, int)? FindEdge(int corner)
+    {
+        var (a, b) = (Corners[corner], Corners[corner / 3 * 3 + (corner + 1) % 3]);
+        return a == b ? null : a < b ? (a, b) : (b, a);
     }
 }

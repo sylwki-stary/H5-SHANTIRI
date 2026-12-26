@@ -96,8 +96,8 @@ public sealed class ModelDesigner(IAnimator animator, Func<byte[], TextureImage>
     /// <summary>Szkielety modeli z gry. Należą do jednego spisu, więc po wczytaniu gry od nowa powstają nowe.</summary>
     private readonly ConditionalWeakTable<ResourceLibrary, Lazy<(ResourceFile Model, SkeletonContent Bones)[]>> _skeletons = [];
 
-    /// <summary>Tyle nazw jednostek wystarcza, żeby wiedzieć, o którą grupę chodzi.</summary>
-    private const int MostUnits = 12;
+    /// <summary>Na liście jednostek elementu nie ma więcej nazw, bo szkielet, który pasuje do tylu, i tak nie wskazuje żadnej grupy.</summary>
+    private const int MostUnits = 40;
 
     public LibraryUnits FindUnits(IResourceLibrary library, IReadOnlyList<LibraryBone> bones, CancellationToken cancellation = default)
     {

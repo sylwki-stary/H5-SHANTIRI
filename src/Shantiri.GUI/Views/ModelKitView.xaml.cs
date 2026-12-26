@@ -27,14 +27,14 @@ public partial class ModelKitView : UserControl, IResourceView, IStateView
             var session = (CoreSession)DataContext;
             PanelSizes.Restore(session, ("modelkit.slots", SlotColumn), ("modelkit.details", DetailColumn));
             Designer.DataContext = new ModelKitModel(session, [.. Enumerable.Range(1, SlotColors).Select(number => FindColor($"PartColor{number}"))], FindColor("FrameBackground"), FindColor("Accent"));
-            Model.Player.IsVisible = IsVisible;
+            Model.Player.IsVisible = Model.Library.Player.IsVisible = IsVisible;
             LibraryShelf.For(session).Background = FindColor("FrameBackground");
             _ = new LibrarySelection(LibraryItems, Model.Library);
         };
         IsVisibleChanged += (_, _) =>
         {
             if (Designer.DataContext is ModelKitModel model)
-                model.Player.IsVisible = IsVisible;
+                model.Player.IsVisible = model.Library.Player.IsVisible = IsVisible;
         };
         Loaded += (_, _) =>
         {
@@ -52,8 +52,8 @@ public partial class ModelKitView : UserControl, IResourceView, IStateView
     /// <summary>Otwiera zestaw i bierze do niego model z zasobów.</summary>
     internal void Use(KitFit fit, ResourceFile model) => Model.Use(fit, model);
 
-    /// <summary>Otwiera zestaw i dodaje do niego elementy z biblioteki.</summary>
-    internal void Use(string folder, IReadOnlyList<LibraryItem> items) => Model.Use(folder, items);
+    /// <summary>Otwiera zestaw i dodaje do niego elementy z biblioteki albo najpierw je przymierza.</summary>
+    internal void Use(string folder, IReadOnlyList<LibrarySetItem> items, bool isTried) => Model.Use(folder, items, isTried);
 
     /// <summary>Zaczyna od modelu z zasobów nowy zestaw.</summary>
     internal void Create(ResourceFile model, string name, ModelCopy? copy) => Model.Create(model, name, copy);
@@ -344,7 +344,29 @@ public partial class ModelKitView : UserControl, IResourceView, IStateView
 
     private void CloseLibrary(object sender, RoutedEventArgs e) => Model.CloseLibrary();
 
+    private void SaveSet(object sender, RoutedEventArgs e) => Model.Library.SaveSet();
+
+    private void SaveSetOnEnter(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter)
+            return;
+        Model.Library.SaveSet();
+        e.Handled = true;
+    }
+
+    private void SharePart(object sender, RoutedEventArgs e) => Model.SharePart();
+
+    private void ShareLook(object sender, RoutedEventArgs e) => Model.ShareLook();
+
     private void AddFromLibrary(object sender, RoutedEventArgs e) => Model.AddFromLibrary();
+
+    private void PlayTried(object sender, RoutedEventArgs e) => Model.Library.Player.TogglePlaying();
+
+    private void ResetTryCamera(object sender, RoutedEventArgs e) => TryViewport.ResetCamera();
+
+    private void UpdateParts(object sender, RoutedEventArgs e) => Model.UpdateParts(onlyShown: false);
+
+    private void UpdateShownPart(object sender, RoutedEventArgs e) => Model.UpdateParts(onlyShown: true);
 
     private void OpenLibrary(object sender, RoutedEventArgs e) => ((MainWindow)_window!).Shell.Navigate(ViewIds.Library);
 

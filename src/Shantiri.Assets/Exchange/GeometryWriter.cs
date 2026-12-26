@@ -71,6 +71,16 @@ internal static class GeometryWriter
         }));
     }
 
+    /// <summary>Plik bez żadnej siatki.</summary>
+    public static byte[] CreateEmpty()
+    {
+        var (file, content, meshes) = (new Blocks(), new Blocks(), new Blocks());
+        meshes.AddNumber(2, 0);
+        content.Add(2, meshes.ToArray());
+        file.Add(1, content.ToArray());
+        return file.ToArray();
+    }
+
     /// <summary>Podmienia pierwszy blok o tym numerze, a resztę przepisuje.</summary>
     private static byte[] Rewrite(byte[] blocks, byte changed, Func<byte[], byte[]> change)
     {

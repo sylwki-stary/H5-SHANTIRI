@@ -1,5 +1,7 @@
+using System.Numerics;
 using System.Text;
 using Shantiri.Assets.Exchange;
+using Shantiri.Assets.Kits;
 using Shantiri.Core;
 using Xunit;
 
@@ -415,6 +417,46 @@ public sealed class BranchTests : IDisposable
     private string ModPath => Path.Combine(_game.Path, "UserMODs", "Znaki.h5u");
 
     private IResourceLibrary Load() => _game.Load().WithLinks(TestContext.Current.CancellationToken);
+
+    [Fact]
+    public void Model_from_an_editor_becomes_a_block_with_its_own_files()
+    {
+        // Dwa klocki, z czego jeden ma teksturę. Całość leży z boku i wisi w powietrzu.
+        var (house, roof) = (ExchangeFixture.CreateBox("House", 0, new(10, 0, 6), new(2, 2, 2), _ => []), ExchangeFixture.CreateBox("Roof", 1, new(10, 0, 7.5f), new(3, 3, 1), _ => []));
+        var file = Path.Combine(_disk, "Moja chata.glb");
+        File.WriteAllBytes(file, GltfWriter.Write(new([new("House", -1, GltfTransform.Identity, 0), new("Roof", -1, GltfTransform.Identity, 1)],
+            [new("House", [PartReader.ToPrimitive(house, 0)]), new("Roof", [PartReader.ToPrimitive(roof, 1)])],
+            [new("Wall", Vector4.One, 0), new("Tiles", new(0.5f, 0.1f, 0.1f, 1), -1)], [new("Wall", PngFile.Write(ExchangeFixture.Paint(8, 8, 200, 100, 50)))], [], [], [])));
+        var game = Load();
+
+        var import = game.ImportFile(file, "Model", game.GetFile(Model), scale: 0.5f);
+        Assert.StartsWith("Shantiri/Nowe/Moja_chata/", import.Path);
+        Assert.All(import.Files.Keys, path => Assert.Null(game.GetFile(path)));
+        Assert.Contains(import.Notes, note => note.Contains("na ziemi", StringComparison.Ordinal));
+
+        var design = (Open(game) with { Name = "Znak" }).Insert(game, game, BranchNode.Read(game, Open(game), MapObjectSlot.Model), import);
+        Check(design.Attach(game).Library, import.Path);
+        var result = game.SaveMapObject(ModPath, design);
+        game = Load();
+        var root = BranchNode.Read(game, MapObjectDesign.Open(game, game.GetFile(result.Path)!), MapObjectSlot.Model);
+        Assert.StartsWith(Own, root.Link.Path);
+        Assert.DoesNotContain(root.All, node => node.Link.Path.Length > 0 && node.Link.File is null);
+        Check(game, root.Link.Path);
+        Assert.Equal("siatka", Text(game, Mesh));
+
+        // Tam, gdzie pasuje co innego, model nie wejdzie, a zepsuty plik niczego nie robi.
+        Assert.Throws<InvalidDataException>(() => game.ImportFile(file, "Texture", null));
+        File.WriteAllBytes(file, [1, 2, 3]);
+        Assert.Throws<InvalidDataException>(() => game.ImportFile(file, "Model", null));
+
+        static void Check(IResourceLibrary library, string path)
+        {
+            var model = ExchangeFixture.Read(library, path);
+            Assert.Equal((2, 72), (model.Parts.Count, model.Parts.Sum(part => part.Mesh.Indices.Length)));
+            Assert.InRange(Vector3.Distance(new(-0.75f, -0.75f, 0), model.Min) + Vector3.Distance(new(0.75f, 0.75f, 1.5f), model.Max), 0, 0.01f);
+            Assert.NotNull(model.Parts[0].Material.Texture);
+        }
+    }
 
     private void Write(string path, string content)
     {

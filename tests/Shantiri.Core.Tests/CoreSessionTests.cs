@@ -244,7 +244,7 @@ public sealed class CoreSessionTests : IDisposable
         public IReadOnlyList<FileLink> ReadLinks(ResourceFile file) => throw new NotSupportedException();
         public byte[] ReplaceLink(ResourceFile file, string place, ResourceFile? target, string type) => throw new NotSupportedException();
         public IResourceLibrary WithFiles(IReadOnlyDictionary<string, byte[]> files) => throw new NotSupportedException();
-        public ImportedFile ImportFile(string path, string type, ResourceFile? old, Func<byte[], TextureImage>? decode) => throw new NotSupportedException();
+        public ImportedFile ImportFile(string path, string type, ResourceFile? old, Func<byte[], TextureImage>? decode, float scale) => throw new NotSupportedException();
         public ImportedFile CreateAnimationSet(ResourceFile clip, IReadOnlyList<string> names) => throw new NotSupportedException();
         public ResourceVersion? FindOriginal(ResourceFile file) => null;
         public MapObjectFiles CreateMapObject(MapObjectDesign design) => throw new NotSupportedException();

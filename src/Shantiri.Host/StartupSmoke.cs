@@ -4,6 +4,7 @@ using System.IO.Compression;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Shantiri.Core;
@@ -143,6 +144,7 @@ internal static class StartupSmoke
                 await CheckDesigner(window, errors);
                 await CheckMapObject(window, session, errors);
                 await CheckModelKit(window, session, Path.Combine(work, "Czesc.glb"), errors);
+                await CheckSettings(window, session, errors);
                 await CheckLibrary(window, session, Path.Combine(work, "Czesc.glb"), errors);
                 window.Shell.Show(ViewIds.Assets, TestTexture);
                 await Task.Delay(200);
@@ -195,6 +197,35 @@ internal static class StartupSmoke
         }
         if (viewport.Options is not { Surface: SurfaceView.Textured, ShowsEdges: false })
             errors.WriteLine("Pasek podglądu nie wrócił do tekstur.");
+    }
+
+    /// <summary>Podgląd rysuje także po zmianie karty i jakości, a lista kart pokazuje prawdziwy wybór.</summary>
+    private static async Task CheckSettings(MainWindow window, CoreSession session, StringWriter errors)
+    {
+        window.Shell.Navigate(ViewIds.Settings);
+        await Task.Delay(100);
+        var view = Find<SettingsView>(window).First();
+        // Karty wybranej z listy test nie zapisuje, bo trafiłaby do ustawień Windows.
+        foreach (var name in new[] { "SmoothingBox", "DetailBox", "ShadowBox", "CacheBox" })
+        {
+            var box = Find<ComboBox>(view).First(box => box.Name == name);
+            for (var i = box.Items.Count - 1; i >= 0; i--)
+            {
+                box.SelectedIndex = i;
+                if (box.SelectedIndex != i)
+                    errors.WriteLine($"Ustawienie {name} zgubiło wybór numer {i}.");
+            }
+        }
+        var graphics = session.GraphicsOptions!;
+        var cards = Find<ComboBox>(view).First(box => box.Name == "CardBox");
+        if (!await WaitFor(() => cards is { SelectedIndex: 0 } && cards.Items.Count == graphics.FindCards().Count + 1))
+            errors.WriteLine($"Ustawienia nie pokazały kart graficznych. Na liście: {string.Join("; ", cards.Items.Cast<object>())}. Zaznaczona pozycja: {cards.SelectedIndex}. System podaje: {string.Join("; ", graphics.FindCards())}.");
+        session.Graphics = new() { Smoothing = 8, Detail = 2, ShadowSide = 2048 };
+        window.Shell.Show(ViewIds.GameObject, TestObject);
+        if (!await WaitFor(() => Find<ModelViewport>(window).FirstOrDefault() is { HasImage: true, Problem: "" }))
+            errors.WriteLine($"Podgląd 3D nie działa z najwyższą jakością. {Find<ModelViewport>(window).FirstOrDefault()?.Problem}");
+        session.Graphics = new();
+        session.Cache = CacheSize.Automatic;
     }
 
     private static async Task CheckAnimation(MainWindow window, StringWriter errors)
@@ -441,8 +472,8 @@ internal static class StartupSmoke
         var view = Find<ModelKitView>(window).Single();
         await WaitFor(() => IsEnabled("CreateKitButton"));
         Click("CreateKitButton");
-        await WaitFor(() => Find<ModelViewport>(view).First() is { HasImage: true });
-        if (session.Kits.Load(out _) is not [{ Slots.Count: 1 } kit] || Find<ModelViewport>(view).First() is not { HasImage: true })
+        await WaitFor(() => Find<ModelViewport>(view).First(known => known.Name == "Viewport") is { HasImage: true });
+        if (session.Kits.Load(out _) is not [{ Slots.Count: 1 } kit] || Find<ModelViewport>(view).First(known => known.Name == "Viewport") is not { HasImage: true })
         {
             errors.WriteLine("Projektant modeli nie utworzył zestawu z jednostki.");
             return;
@@ -458,6 +489,12 @@ internal static class StartupSmoke
         await Task.Delay(100);
         await WaitFor(() => IsEnabled("AddButton"));
         Click("AddButton");
+        await Task.Delay(100);
+        // Nowa część tylko czeka na liście, a zakłada ją kliknięcie albo Enter.
+        if (session.Kits.Load(out _) is not [{ Parts.Count: 1, Look.Additions.Count: 0 }])
+            errors.WriteLine("Projektant modeli sam założył dodaną część.");
+        var newTile = Find<ListBoxItem>(Find<ListBox>(view).First(list => list.Name == "TileItems")).First();
+        newTile.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(view)!, 0, Key.Enter) { RoutedEvent = Keyboard.KeyDownEvent });
         await Task.Delay(100);
         Find<TextBox>(view).First(box => box.Name == "VariantBox").Text = "Próba";
         Click("VariantButton");
@@ -477,7 +514,7 @@ internal static class StartupSmoke
         Find<ListBox>(view).First(list => list.Name == "TileItems").SelectedIndex = 1;
         await Task.Delay(100);
         Find<ToggleButton>(view).First(button => button.Name == "PlaceToggle").IsChecked = true;
-        if (!await WaitFor(() => Find<ModelViewport>(view).First().Placed is not null && FindPlaceSliders().Length == 3))
+        if (!await WaitFor(() => Find<ModelViewport>(view).First(known => known.Name == "Viewport").Placed is not null && FindPlaceSliders().Length == 3))
             errors.WriteLine("Projektant modeli nie pokazał ustawiania części.");
         else
         {
@@ -486,7 +523,7 @@ internal static class StartupSmoke
                 errors.WriteLine("Projektant modeli nie zapamiętał położenia części.");
         }
         // Widok z przodu, z boku i z góry zmienia tylko kąt kamery, a drugie kliknięcie pokazuje przeciwną stronę.
-        var viewport = Find<ModelViewport>(view).First();
+        var viewport = Find<ModelViewport>(view).First(known => known.Name == "Viewport");
         var target = viewport.Camera.Target;
         foreach (var (button, yaw, pitch) in new[] { ("FrontButton", 0f, 0f), ("SideButton", 90f, 0f), ("TopButton", 0f, -89f), ("FrontButton", 0f, 0f), ("FrontButton", 180f, 0f) })
         {
@@ -519,7 +556,7 @@ internal static class StartupSmoke
             errors.WriteLine("Projektant modeli nie odbił dodatku na drugą stronę.");
         Find<ToggleButton>(view).First(button => button.Name == "BonesToggle").IsChecked = true;
         var hasBones = session.ModelDesigner!.Open(library, kit, session.Kits.GetFolder(kit)).Bones.Count > 0;
-        if (!await WaitFor(() => Find<ModelViewport>(view).First().Bones is { Count: > 0 } == hasBones))
+        if (!await WaitFor(() => Find<ModelViewport>(view).First(known => known.Name == "Viewport").Bones is { Count: > 0 } == hasBones))
             errors.WriteLine("Projektant modeli nie pokazał szkieletu.");
         Find<ToggleButton>(view).First(button => button.Name == "BonesToggle").IsChecked = false;
         // Zmiana koloru części z gry dokłada jej kopię, a część z gry zostaje na liście.
@@ -577,11 +614,11 @@ internal static class StartupSmoke
         // Ikona powstaje z tego, co jest w ramce, a po zapisie trafia do moda razem z modelem.
         var icon = Find<ToggleButton>(view).First(button => button.Name == "IconToggle");
         icon.IsChecked = true;
-        if (!await WaitFor(() => Find<ModelViewport>(view).First().Framed is not null && Find<Image>(view).First(image => image.Name == "NewIconImage").Source is not null
+        if (!await WaitFor(() => Find<ModelViewport>(view).First(known => known.Name == "Viewport").Framed is not null && Find<Image>(view).First(image => image.Name == "NewIconImage").Source is not null
             && session.Kits.Load(out _) is [{ Look.Icon: not null }]))
             errors.WriteLine("Projektant modeli nie zrobił ikony.");
         icon.IsChecked = false;
-        if (!await WaitFor(() => Find<ModelViewport>(view).First().Framed is null))
+        if (!await WaitFor(() => Find<ModelViewport>(view).First(known => known.Name == "Viewport").Framed is null))
             errors.WriteLine("Projektant modeli nie zdjął ramki ikony.");
         // Mała gra z testu ma tylko jeden szkielet, więc wybór części innych jednostek jest pusty, ale musi się otworzyć i zamknąć.
         await WaitFor(() => IsEnabled("BorrowButton"));
@@ -636,7 +673,7 @@ internal static class StartupSmoke
         }
     }
 
-    /// <summary>Plik trafia do biblioteki, dostaje miniaturę i podgląd, a stamtąd kopia idzie do zestawu.</summary>
+    /// <summary>Plik trafia do biblioteki, dostaje miniaturę i podgląd, a po przymiarce kopia idzie do zestawu. Nowa wersja pliku zmienia też część w zestawie.</summary>
     private static async Task CheckLibrary(MainWindow window, CoreSession session, string path, StringWriter errors)
     {
         window.Shell.Navigate(ViewIds.Library);
@@ -651,22 +688,141 @@ internal static class StartupSmoke
         }
         if (!await WaitFor(() => Find<ModelViewport>(view).First().HasImage))
             errors.WriteLine("Biblioteka nie pokazała modelu.");
+        // Każdy wybór na liście filtrów musi zostać zaznaczony, bo lista, która gubi go przy odświeżaniu, zamykała program.
+        foreach (var filter in Find<ComboBox>(view).Where(box => box.Name.EndsWith("Filter", StringComparison.Ordinal)).ToArray())
+        {
+            for (var i = filter.Items.Count - 1; i >= 0; i--)
+            {
+                filter.SelectedIndex = i;
+                await Task.Delay(20);
+                if (filter.SelectedIndex != i)
+                    errors.WriteLine($"Lista {filter.Name} w bibliotece zgubiła wybór numer {i}.");
+            }
+        }
+        Find<ListBox>(view).First(list => list.Name == "ItemList").SelectedIndex = 0;
+        await Task.Delay(100);
         Find<CheckBox>(view).First(box => box.Name == "Favorite").IsChecked = true;
         if (session.PartLibrary.Items is not [{ IsFavorite: true }])
             errors.WriteLine("Biblioteka nie zapisała etykiety.");
         var count = CountParts();
-        var use = Find<Button>(view).First(button => button.Name == "UseButton");
-        if (!await WaitFor(() => use.IsEnabled))
+        var tryOn = Find<Button>(view).First(button => button.Name == "TryButton");
+        if (!await WaitFor(() => tryOn.IsEnabled))
         {
             errors.WriteLine("Biblioteka nie widzi zestawów.");
             return;
         }
-        use.RaiseEvent(new(ButtonBase.ClickEvent));
+        tryOn.RaiseEvent(new(ButtonBase.ClickEvent));
+        if (!await WaitFor(() => Find<ModelKitView>(window).FirstOrDefault() is { IsVisible: true } kit && Find<ListBox>(kit).First(list => list.Name == "PieceItems") is { IsVisible: true, SelectedItems.Count: > 0 }
+            && Find<ModelViewport>(kit).First(viewport => viewport.Name == "TryViewport").HasImage))
+        {
+            errors.WriteLine("Projektant modeli nie przymierzył elementu z biblioteki.");
+            return;
+        }
+        var designer = Find<ModelKitView>(window).First();
+        if (CountParts() != count)
+            errors.WriteLine("Przymiarka zmieniła zestaw.");
+        FindButton("AddLibraryButton").RaiseEvent(new(ButtonBase.ClickEvent));
         if (!await WaitFor(() => CountParts() > count))
             errors.WriteLine("Element z biblioteki nie trafił do zestawu.");
-        await WaitFor(() => Find<Button>(window).FirstOrDefault(button => button.Name == "LibraryButton") is { IsEnabled: true });
+        await WaitFor(() => FindButton("LibraryButton") is { IsEnabled: true });
+        // Plik różni się tylko opisem, więc część wygląda tak samo, ale pochodzi z nowszej wersji.
+        var newer = path + ".nowy.glb";
+        File.WriteAllBytes(newer, AddSpaces(File.ReadAllBytes(path)));
+        view.Replace(newer);
+        if (!await WaitFor(() => FindButton("UpdateButton") is { IsVisible: true, IsEnabled: true }))
+            errors.WriteLine("Projektant modeli nie zauważył nowej wersji w bibliotece.");
+        else
+        {
+            FindButton("UpdateButton").RaiseEvent(new(ButtonBase.ClickEvent));
+            if (!await WaitFor(() => !FindButton("UpdateButton").IsVisible && FindButton("LibraryButton").IsEnabled && session.Kits.Load(out _).SelectMany(kit => kit.Parts).Select(part => part.Source?.Stamp).OfType<string>().ToArray() is [var stamp]
+                && stamp == PartLibrary.FindStamp(session.PartLibrary.GetPath(session.PartLibrary.Items[0]))))
+                errors.WriteLine("Projektant modeli nie zaktualizował części.");
+        }
+        await CheckOwnParts(window, session, view, designer, path + PartLibrary.PackExtension, errors);
 
+        Button FindButton(string name) => Find<Button>(designer).First(button => button.Name == name);
         int CountParts() => session.Kits.Load(out _).Sum(kit => kit.Parts.Count);
+    }
+
+    /// <summary>Część z zestawu idzie do biblioteki, założone części robią komplet, paczka przenosi to wszystko, a obiekt mapy dostaje model z biblioteki.</summary>
+    private static async Task CheckOwnParts(MainWindow window, CoreSession session, LibraryView view, ModelKitView designer, string pack, StringWriter errors)
+    {
+        var library = session.PartLibrary;
+        var count = library.Items.Count;
+        var tile = Find<ListBoxItem>(Find<ListBox>(designer).First(list => list.Name == "TileItems")).First();
+        tile.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(designer)!, 0, Key.Enter) { RoutedEvent = Keyboard.KeyDownEvent });
+        if (!await WaitFor(() => FindButton(designer, "ShareButton").IsEnabled && FindButton(designer, "ShareLookButton").IsEnabled))
+        {
+            errors.WriteLine("Projektant modeli nie pozwala odłożyć części do biblioteki.");
+            return;
+        }
+        FindButton(designer, "ShareButton").RaiseEvent(new(ButtonBase.ClickEvent));
+        if (!await WaitFor(() => library.Items.Count == count + 1 && FindButton(designer, "ShareLookButton").IsEnabled))
+            errors.WriteLine("Część z zestawu nie trafiła do biblioteki.");
+        Find<TextBox>(designer).First(box => box.Name == "ShareNameBox").Text = "Komplet z próby";
+        FindButton(designer, "ShareLookButton").RaiseEvent(new(ButtonBase.ClickEvent));
+        if (!await WaitFor(() => library.Sets is [{ Name: "Komplet z próby", Items.Count: > 0 }]))
+        {
+            errors.WriteLine("Założone części nie zrobiły kompletu.");
+            return;
+        }
+
+        window.Shell.Navigate(ViewIds.Library);
+        await Task.Delay(100);
+        var list = Find<ListBox>(view).First(list => list.Name == "ItemList");
+        Find<ComboBox>(view).First(box => box.Name == "SetFilter").SelectedIndex = 1;
+        if (!await WaitFor(() => list.SelectedItems.Count == library.Sets[0].Items.Count))
+            errors.WriteLine("Wybrany komplet nie zaznacza swoich elementów.");
+        view.WritePack(pack);
+        if (!await WaitFor(() => File.Exists(pack)))
+        {
+            errors.WriteLine("Biblioteka nie zapisała paczki.");
+            return;
+        }
+        var packed = library.Sets[0].Items.Select(item => item.Item).ToHashSet();
+        foreach (var item in library.Items.Where(item => packed.Contains(item.Id)).ToArray())
+            library.Remove(item);
+        view.Add([pack]);
+        if (!await WaitFor(() => library.Sets is [{ Name: "Komplet z próby" } set] && set.Items.All(item => library.Items.Any(known => known.Id == item.Item))))
+            errors.WriteLine("Biblioteka nie wczytała paczki.");
+
+        window.Shell.Navigate(ViewIds.MapObject);
+        await Task.Delay(300);
+        var objects = Find<MapObjectView>(window).Single();
+        var parts = Find<ListBox>(objects).First(list => list.Name == "Parts");
+        parts.SelectedItem = parts.Items.OfType<object>().First(part => part.ToString()!.StartsWith("Model", StringComparison.Ordinal));
+        var source = Find<RadioButton>(objects).First(button => button.Name == "FromLibrary");
+        if (!await WaitFor(() => source.IsVisible))
+        {
+            errors.WriteLine("Projektant obiektów nie proponuje biblioteki.");
+            return;
+        }
+        source.IsChecked = true;
+        var tiles = Find<ListBox>(objects).First(list => list.Name == "LibraryItems");
+        await WaitFor(() => tiles is { IsVisible: true, Items.Count: > 0 });
+        tiles.SelectedIndex = 0;
+        if (!await WaitFor(() => FindButton(objects, "InsertLibraryButton").IsEnabled))
+        {
+            errors.WriteLine("Projektant obiektów nie pokazał biblioteki.");
+            return;
+        }
+        FindButton(objects, "InsertLibraryButton").RaiseEvent(new(ButtonBase.ClickEvent));
+        if (!await WaitFor(() => Directory.EnumerateFiles(session.GetProjectFolder(session.Projects.CurrentId!)!.Path, "*.(Geometry).xdb", SearchOption.AllDirectories).Any(file => file.Contains("Nowe", StringComparison.Ordinal)) && Find<ModelViewport>(objects).First().HasImage))
+            errors.WriteLine($"Model z biblioteki nie trafił do obiektu. {Find<TextBlock>(objects).First(block => block.Name == "BranchNote").Text}");
+        source.IsChecked = false;
+
+        static Button FindButton(DependencyObject view, string name) => Find<Button>(view).First(button => button.Name == name);
+    }
+
+    /// <summary>Dokłada w pliku .glb spacje na końcu opisu. Format na to pozwala, a model zostaje taki sam.</summary>
+    private static byte[] AddSpaces(byte[] file)
+    {
+        const int header = 12, start = header + 8;
+        var length = BitConverter.ToInt32(file, header);
+        byte[] longer = [.. file[..(start + length)], .. "    "u8, .. file[(start + length)..]];
+        BitConverter.TryWriteBytes(longer.AsSpan(8), longer.Length);
+        BitConverter.TryWriteBytes(longer.AsSpan(header), length + 4);
+        return longer;
     }
 
     private static async Task<bool> WaitFor(Func<bool> isDone)

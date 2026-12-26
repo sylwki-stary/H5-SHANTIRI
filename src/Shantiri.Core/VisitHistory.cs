@@ -3,7 +3,7 @@ namespace Shantiri.Core;
 /// <summary>Odwiedzone miejsca, jak w przeglądarce internetowej. Nowe miejsce kasuje to, co było „naprzód”.</summary>
 public sealed class VisitHistory<T>(T start) where T : class
 {
-    private const int MaxPlaces = 200;
+    public const int MaxPlaces = 2000;
 
     private readonly List<T> _places = [start];
     private int _index;
