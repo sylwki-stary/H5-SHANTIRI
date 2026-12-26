@@ -441,8 +441,8 @@ internal static class StartupSmoke
         var view = Find<ModelKitView>(window).Single();
         await WaitFor(() => IsEnabled("CreateKitButton"));
         Click("CreateKitButton");
-        await WaitFor(() => Find<ModelViewport>(view).First() is { HasImage: true });
-        if (session.Kits.Load(out _) is not [{ Slots.Count: 1 } kit] || Find<ModelViewport>(view).First() is not { HasImage: true })
+        await WaitFor(() => Find<ModelViewport>(view).First(known => known.Name == "Viewport") is { HasImage: true });
+        if (session.Kits.Load(out _) is not [{ Slots.Count: 1 } kit] || Find<ModelViewport>(view).First(known => known.Name == "Viewport") is not { HasImage: true })
         {
             errors.WriteLine("Projektant modeli nie utworzył zestawu z jednostki.");
             return;
@@ -477,7 +477,7 @@ internal static class StartupSmoke
         Find<ListBox>(view).First(list => list.Name == "TileItems").SelectedIndex = 1;
         await Task.Delay(100);
         Find<ToggleButton>(view).First(button => button.Name == "PlaceToggle").IsChecked = true;
-        if (!await WaitFor(() => Find<ModelViewport>(view).First().Placed is not null && FindPlaceSliders().Length == 3))
+        if (!await WaitFor(() => Find<ModelViewport>(view).First(known => known.Name == "Viewport").Placed is not null && FindPlaceSliders().Length == 3))
             errors.WriteLine("Projektant modeli nie pokazał ustawiania części.");
         else
         {
@@ -486,7 +486,7 @@ internal static class StartupSmoke
                 errors.WriteLine("Projektant modeli nie zapamiętał położenia części.");
         }
         // Widok z przodu, z boku i z góry zmienia tylko kąt kamery, a drugie kliknięcie pokazuje przeciwną stronę.
-        var viewport = Find<ModelViewport>(view).First();
+        var viewport = Find<ModelViewport>(view).First(known => known.Name == "Viewport");
         var target = viewport.Camera.Target;
         foreach (var (button, yaw, pitch) in new[] { ("FrontButton", 0f, 0f), ("SideButton", 90f, 0f), ("TopButton", 0f, -89f), ("FrontButton", 0f, 0f), ("FrontButton", 180f, 0f) })
         {
@@ -519,7 +519,7 @@ internal static class StartupSmoke
             errors.WriteLine("Projektant modeli nie odbił dodatku na drugą stronę.");
         Find<ToggleButton>(view).First(button => button.Name == "BonesToggle").IsChecked = true;
         var hasBones = session.ModelDesigner!.Open(library, kit, session.Kits.GetFolder(kit)).Bones.Count > 0;
-        if (!await WaitFor(() => Find<ModelViewport>(view).First().Bones is { Count: > 0 } == hasBones))
+        if (!await WaitFor(() => Find<ModelViewport>(view).First(known => known.Name == "Viewport").Bones is { Count: > 0 } == hasBones))
             errors.WriteLine("Projektant modeli nie pokazał szkieletu.");
         Find<ToggleButton>(view).First(button => button.Name == "BonesToggle").IsChecked = false;
         // Zmiana koloru części z gry dokłada jej kopię, a część z gry zostaje na liście.
@@ -577,11 +577,11 @@ internal static class StartupSmoke
         // Ikona powstaje z tego, co jest w ramce, a po zapisie trafia do moda razem z modelem.
         var icon = Find<ToggleButton>(view).First(button => button.Name == "IconToggle");
         icon.IsChecked = true;
-        if (!await WaitFor(() => Find<ModelViewport>(view).First().Framed is not null && Find<Image>(view).First(image => image.Name == "NewIconImage").Source is not null
+        if (!await WaitFor(() => Find<ModelViewport>(view).First(known => known.Name == "Viewport").Framed is not null && Find<Image>(view).First(image => image.Name == "NewIconImage").Source is not null
             && session.Kits.Load(out _) is [{ Look.Icon: not null }]))
             errors.WriteLine("Projektant modeli nie zrobił ikony.");
         icon.IsChecked = false;
-        if (!await WaitFor(() => Find<ModelViewport>(view).First().Framed is null))
+        if (!await WaitFor(() => Find<ModelViewport>(view).First(known => known.Name == "Viewport").Framed is null))
             errors.WriteLine("Projektant modeli nie zdjął ramki ikony.");
         // Mała gra z testu ma tylko jeden szkielet, więc wybór części innych jednostek jest pusty, ale musi się otworzyć i zamknąć.
         await WaitFor(() => IsEnabled("BorrowButton"));
@@ -636,7 +636,7 @@ internal static class StartupSmoke
         }
     }
 
-    /// <summary>Plik trafia do biblioteki, dostaje miniaturę i podgląd, a stamtąd kopia idzie do zestawu.</summary>
+    /// <summary>Plik trafia do biblioteki, dostaje miniaturę i podgląd, a po przymiarce kopia idzie do zestawu. Nowa wersja pliku zmienia też część w zestawie.</summary>
     private static async Task CheckLibrary(MainWindow window, CoreSession session, string path, StringWriter errors)
     {
         window.Shell.Navigate(ViewIds.Library);
@@ -655,18 +655,53 @@ internal static class StartupSmoke
         if (session.PartLibrary.Items is not [{ IsFavorite: true }])
             errors.WriteLine("Biblioteka nie zapisała etykiety.");
         var count = CountParts();
-        var use = Find<Button>(view).First(button => button.Name == "UseButton");
-        if (!await WaitFor(() => use.IsEnabled))
+        var tryOn = Find<Button>(view).First(button => button.Name == "TryButton");
+        if (!await WaitFor(() => tryOn.IsEnabled))
         {
             errors.WriteLine("Biblioteka nie widzi zestawów.");
             return;
         }
-        use.RaiseEvent(new(ButtonBase.ClickEvent));
+        tryOn.RaiseEvent(new(ButtonBase.ClickEvent));
+        if (!await WaitFor(() => Find<ModelKitView>(window).FirstOrDefault() is { IsVisible: true } kit && Find<ListBox>(kit).First(list => list.Name == "PieceItems") is { IsVisible: true, SelectedItems.Count: > 0 }
+            && Find<ModelViewport>(kit).First(viewport => viewport.Name == "TryViewport").HasImage))
+        {
+            errors.WriteLine("Projektant modeli nie przymierzył elementu z biblioteki.");
+            return;
+        }
+        var designer = Find<ModelKitView>(window).First();
+        if (CountParts() != count)
+            errors.WriteLine("Przymiarka zmieniła zestaw.");
+        FindButton("AddLibraryButton").RaiseEvent(new(ButtonBase.ClickEvent));
         if (!await WaitFor(() => CountParts() > count))
             errors.WriteLine("Element z biblioteki nie trafił do zestawu.");
-        await WaitFor(() => Find<Button>(window).FirstOrDefault(button => button.Name == "LibraryButton") is { IsEnabled: true });
+        await WaitFor(() => FindButton("LibraryButton") is { IsEnabled: true });
+        // Plik różni się tylko opisem, więc część wygląda tak samo, ale pochodzi z nowszej wersji.
+        var newer = path + ".nowy.glb";
+        File.WriteAllBytes(newer, AddSpaces(File.ReadAllBytes(path)));
+        view.Replace(newer);
+        if (!await WaitFor(() => FindButton("UpdateButton") is { IsVisible: true, IsEnabled: true }))
+            errors.WriteLine("Projektant modeli nie zauważył nowej wersji w bibliotece.");
+        else
+        {
+            FindButton("UpdateButton").RaiseEvent(new(ButtonBase.ClickEvent));
+            if (!await WaitFor(() => !FindButton("UpdateButton").IsVisible && FindButton("LibraryButton").IsEnabled && session.Kits.Load(out _).SelectMany(kit => kit.Parts).Select(part => part.Source?.Stamp).OfType<string>().ToArray() is [var stamp]
+                && stamp == PartLibrary.FindStamp(session.PartLibrary.GetPath(session.PartLibrary.Items[0]))))
+                errors.WriteLine("Projektant modeli nie zaktualizował części.");
+        }
 
+        Button FindButton(string name) => Find<Button>(designer).First(button => button.Name == name);
         int CountParts() => session.Kits.Load(out _).Sum(kit => kit.Parts.Count);
+    }
+
+    /// <summary>Dokłada w pliku .glb spacje na końcu opisu. Format na to pozwala, a model zostaje taki sam.</summary>
+    private static byte[] AddSpaces(byte[] file)
+    {
+        const int header = 12, start = header + 8;
+        var length = BitConverter.ToInt32(file, header);
+        byte[] longer = [.. file[..(start + length)], .. "    "u8, .. file[(start + length)..]];
+        BitConverter.TryWriteBytes(longer.AsSpan(8), longer.Length);
+        BitConverter.TryWriteBytes(longer.AsSpan(header), length + 4);
+        return longer;
     }
 
     private static async Task<bool> WaitFor(Func<bool> isDone)

@@ -82,6 +82,26 @@ public sealed class PartLibrary(string folder)
         return item;
     }
 
+    /// <summary>Zastępuje plik elementu nowszą wersją. Znacznik i etykiety zostają, więc zestawy wiedzą, że to nadal ten sam element.</summary>
+    /// <returns>Fałsz, gdy to ten sam plik.</returns>
+    public bool Replace(LibraryItem item, string source)
+    {
+        var path = GetPath(item.File);
+        if (Path.GetFullPath(source).Equals(Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase) || File.Exists(path) && new FileInfo(source).Length == new FileInfo(path).Length
+            && File.ReadAllBytes(source).AsSpan().SequenceEqual(File.ReadAllBytes(path)))
+            return false;
+        var temporary = path + ".tmp";
+        File.Copy(source, temporary, overwrite: true);
+        File.SetAttributes(temporary, FileAttributes.Normal);
+        // Kopia ma czas zapisu oryginału. Tu ma być widać, że to inna wersja, także gdy ktoś wraca do starszego pliku.
+        File.SetLastWriteTimeUtc(temporary, DateTime.UtcNow);
+        File.Move(temporary, path, overwrite: true);
+        lock (_lock)
+            _items = [.. _items.Select(known => known.Id == item.Id ? known with { Facts = null } : known)];
+        Changed?.Invoke();
+        return true;
+    }
+
     /// <summary>Zapisuje etykiety elementu. Usuniętego w tym czasie nie przywraca.</summary>
     public void Save(LibraryItem item)
     {

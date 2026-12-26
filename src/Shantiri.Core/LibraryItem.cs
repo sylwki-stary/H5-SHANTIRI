@@ -129,4 +129,11 @@ public sealed record LibraryUnits(IReadOnlyList<string> Names, string Faction);
 /// <param name="EdgePoints">Ile punktów ma krawędź cięcia. Zero, gdy część żadnej nie ma.</param>
 /// <param name="OpenPoints">Ile z nich nie ma odpowiednika w części, więc zostałaby tam szpara.</param>
 /// <param name="Content">Część gotowa do zapisania w folderze zestawu.</param>
-public sealed record LibraryPiece(string Name, string? Slot, string? Group, int Triangles, int EdgePoints, int OpenPoints, IReadOnlyList<ImportNote> Notes, byte[] Content);
+public sealed record LibraryPiece(string Name, string? Slot, string? Group, int Triangles, int EdgePoints, int OpenPoints, IReadOnlyList<ImportNote> Notes, byte[] Content)
+{
+    /// <summary>Która to część pliku: znacznik miejsca zestawu, a dla osobnej rzeczy jej nazwa. Pusty, gdy cały plik jest jedną częścią. Nowa wersja pliku ma te same.</summary>
+    public string Key { get; init; } = "";
+
+    /// <summary>Przeszkoda, przez którą części nie da się dodać, albo pusty tekst.</summary>
+    public string Problem => string.Join(' ', Notes.Where(note => note.IsProblem).Select(note => note.Text));
+}

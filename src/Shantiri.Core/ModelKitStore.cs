@@ -36,12 +36,12 @@ public sealed class ModelKitStore(string folder)
     }
 
     /// <summary>
-    /// Usuwa tekstury i dźwięki, których zestaw już nie używa. Podczas pracy zostają, bo może do nich wrócić „Cofnij”, więc wołaj to tylko przy starcie programu, gdy historia jest pusta.
+    /// Usuwa tekstury, dźwięki i wcześniejsze wersje części z biblioteki, których zestaw już nie używa. Podczas pracy zostają, bo może do nich wrócić „Cofnij”, więc wołaj to tylko przy starcie programu, gdy historia jest pusta.
     /// </summary>
     public void RemoveOldTextures(ModelKit kit)
     {
         foreach (var file in Directory.EnumerateFiles(GetFolder(kit)).Select(Path.GetFileName).OfType<string>()
-            .Where(file => KitTexture.IsNameOf(file) || KitSound.IsNameOf(file)).Except(kit.Files, StringComparer.OrdinalIgnoreCase).ToArray())
+            .Where(file => KitTexture.IsNameOf(file) || KitSound.IsNameOf(file) || KitSource.IsNameOf(file)).Except(kit.Files, StringComparer.OrdinalIgnoreCase).ToArray())
             try
             {
                 DeleteFile(kit, file);
@@ -93,6 +93,24 @@ public sealed class ModelKitStore(string folder)
         part = new(ModelKit.CreateId(), name, slot, FindFreeFile(kit, name), triangles) { Group = group };
         WriteFile(kit, part.File, content);
         return kit with { Parts = [.. kit.Parts, part] };
+    }
+
+    /// <summary>Tak samo dodaje część z biblioteki. Zestaw pamięta, z którego jest elementu.</summary>
+    public ModelKit AddPart(ModelKit kit, LibraryPiece piece, KitSource source, out KitPart part)
+    {
+        var name = kit.FindFreeName(piece.Name);
+        part = new(ModelKit.CreateId(), name, piece.Slot, WriteVersion(kit, name, piece.Content), piece.Triangles) { Group = piece.Group, Source = source };
+        return kit with { Parts = [.. kit.Parts, part] };
+    }
+
+    /// <summary>Zapisuje w zestawie plik części z biblioteki. Taki, który już tam jest, zostawia.</summary>
+    /// <returns>Nazwa pliku.</returns>
+    public string WriteVersion(ModelKit kit, string part, byte[] content)
+    {
+        var file = KitSource.CreateName(part, content);
+        if (!File.Exists(Path.Combine(GetFolder(kit), file)))
+            WriteFile(kit, file, content);
+        return file;
     }
 
     /// <summary>Zapisuje w zestawie teksturę części. Taką, która już tam jest, zostawia.</summary>

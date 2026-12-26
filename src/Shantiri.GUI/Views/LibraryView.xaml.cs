@@ -88,13 +88,27 @@ public partial class LibraryView : UserControl, IStateView
 
     private void FindUnits(object sender, RoutedEventArgs e) => Model.FindUnits();
 
-    private void UseInKit(object sender, RoutedEventArgs e)
+    private void UseInKit(object sender, RoutedEventArgs e) => Use(isTried: false);
+
+    private void TryInKit(object sender, RoutedEventArgs e) => Use(isTried: true);
+
+    private void Use(bool isTried)
     {
         if (Model is not { CanUse: true, SelectedKit: { } kit })
             return;
         LibraryItem[] items = [.. Model.Selected.Select(tile => tile.Item)];
-        ((MainWindow)Window.GetWindow(this)!).Shell.Show<ModelKitView>(ViewIds.ModelKit, view => view.Use(kit.Folder, items));
+        ((MainWindow)Window.GetWindow(this)!).Shell.Show<ModelKitView>(ViewIds.ModelKit, view => view.Use(kit.Folder, items, isTried));
     }
+
+    private void ReplaceFile(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Title = $"Wskaż nową wersję: {Model.Title}", Filter = "Modele glTF|*.glb" };
+        if (dialog.ShowDialog(Window.GetWindow(this)) == true)
+            Replace(dialog.FileName);
+    }
+
+    /// <summary>Zastępuje tym plikiem zaznaczony element.</summary>
+    public void Replace(string path) => Model.Replace(path);
 
     private void RemoveItems(object sender, RoutedEventArgs e) => Remove();
 

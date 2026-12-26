@@ -127,15 +127,21 @@ internal sealed class LibraryShelf : INotifyPropertyChanged
         _session.Messages.Report("library", [.. problems.Select(text => new Message(MessageSeverity.Warning, text, ViewIds.Library))]);
     }
 
+    /// <summary>Czyta folder, o ile nikt go jeszcze nie czytał.</summary>
+    public void LoadOnce()
+    {
+        if (!_isLoaded)
+            Load();
+    }
+
     /// <summary>Kopiuje do biblioteki pliki i całe foldery razem z podfolderami. Nazwa folderu staje się etykietą.</summary>
     /// <returns>Elementy z tych plików, także te, które już w bibliotece były.</returns>
     public async Task<IReadOnlyList<string>> Add(IReadOnlyList<string> paths)
     {
         if (_isAdding)
             return [];
-        if (!_isLoaded)
-            Load();
-        var (added, known, problems) = (new List<string>(), new List<string>(), new List<string>());
+        LoadOnce();
+        var (added, known, problems, notes) = (new List<string>(), new List<string>(), new List<string>(), new List<string>());
         (_isAdding, Result, HasFailed) = (true, "Szukam plików.", false);
         Refresh();
         try
@@ -153,6 +159,8 @@ internal sealed class LibraryShelf : INotifyPropertyChanged
                         throw new InvalidDataException("Biblioteka przyjmuje pliki .glb. W Blenderze wybierz eksport glTF 2.0 w formacie glTF Binary (.glb).");
                     var item = await Task.Run(() => (Item: _session.PartLibrary.Add(path, tag, out var isNew), IsNew: isNew));
                     (item.IsNew ? added : known).Add(item.Item.Id);
+                    if (item.IsNew && Path.GetFileNameWithoutExtension(item.Item.File) != Path.GetFileNameWithoutExtension(path))
+                        notes.Add($"„{Path.GetFileName(path)}” różni się od pliku, który już tu był pod tą nazwą, więc stoi obok jako „{item.Item.Name}”. Jeśli to jego nowsza wersja, zaznacz poprzedni i wybierz „Podmień plik…”.");
                 }
                 catch (Exception e) when (IsDiskProblem(e))
                 {
@@ -170,11 +178,36 @@ internal sealed class LibraryShelf : INotifyPropertyChanged
         [
             .. added.Count > 0 ? [$"Dodano do biblioteki: {ResourceText.Count(added.Count, "plik", "pliki", "plików")}."] : (string[])[],
             .. known.Count > 0 ? [$"Takie same pliki już w niej były: {known.Count}."] : (string[])[],
-            .. problems.Take(shown), .. problems.Count > shown ? [$"I jeszcze {ResourceText.Count(problems.Count - shown, "problem", "problemy", "problemów")}."] : (string[])[],
+            .. notes.Take(shown), .. problems.Take(shown), .. problems.Count > shown ? [$"I jeszcze {ResourceText.Count(problems.Count - shown, "problem", "problemy", "problemów")}."] : (string[])[],
         ];
         (Result, HasFailed) = (string.Join('\n', lines), added.Count + known.Count == 0);
         Refresh();
         return [.. added, .. known];
+    }
+
+    /// <summary>Zastępuje plik elementu nowszą wersją, na przykład poprawioną w Blenderze. Etykiety zostają.</summary>
+    public async void Replace(LibraryItem item, string path)
+    {
+        if (_isAdding)
+            return;
+        (_isAdding, Result, HasFailed) = (true, $"Kopiuję plik „{Path.GetFileName(path)}”.", false);
+        Refresh();
+        try
+        {
+            // Zepsuty plik nie może zastąpić dobrego.
+            var isNew = await Task.Run(() =>
+            {
+                _ = _session.ModelDesigner?.ReadAsset(path);
+                return _session.PartLibrary.Replace(item, path);
+            });
+            Result = isNew ? $"Element „{item.Name}” ma nową wersję. Zestawy, które z niego korzystają, zaproponują aktualizację po otwarciu." : "To ten sam plik, więc nic się nie zmieniło.";
+        }
+        catch (Exception e) when (IsDiskProblem(e))
+        {
+            (Result, HasFailed) = ($"Nie podmieniono pliku. {e.Message}", true);
+        }
+        _isAdding = false;
+        Refresh();
     }
 
     private static IEnumerable<(string Path, string? Tag)> FindFiles(string path) => !Directory.Exists(path) ? [(path, null)]

@@ -5,6 +5,10 @@ using Shantiri.Core;
 
 namespace Shantiri.Assets.Kits;
 
+/// <summary>Siatka do uproszczenia.</summary>
+/// <param name="Skins">Kości i wagi, po jednym zestawie na wierzchołek.</param>
+internal sealed record DenseMesh(Vector3[] Places, Vector2[] Textures, IReadOnlyList<GltfInfluence[]> Skins, int[] Indices);
+
 /// <summary>Siatka po uproszczeniu.</summary>
 /// <param name="Vertices">Numery wierzchołków, które zostały.</param>
 /// <param name="Indices">Trójkąty z numerami miejsc na liście <paramref name="Vertices"/>.</param>
@@ -43,39 +47,46 @@ internal sealed class MeshSimplifier
     private bool _isStrict = true;
 
     /// <summary>Zostawia we wszystkich częściach razem najwyżej tyle trójkątów. Kolejność części się nie zmienia, a drobna część może zniknąć.</summary>
-    public static SimpleMesh[] Simplify(IReadOnlyList<(GameVertex[] Vertices, int[] Indices)> parts, int limit)
+    public static SimpleMesh[] Simplify(IReadOnlyList<(GameVertex[] Vertices, int[] Indices)> parts, int limit) =>
+        Simplify([.. parts.Select(part => new DenseMesh([.. part.Vertices.Select(vertex => vertex.Position)], [.. part.Vertices.Select(vertex => new Vector2(vertex.Packed.U1, vertex.Packed.V1) * GeometryReader.TextureScale)],
+            [.. part.Vertices.Select(vertex => vertex.Skin is { } skin ? ModelExporter.ReadInfluences(new(skin.Position, skin.Normal, skin.Bones)).ToArray() : [])], part.Indices))], limit);
+
+    /// <inheritdoc cref="Simplify(IReadOnlyList{ValueTuple{GameVertex[], int[]}}, int)"/>
+    public static SimpleMesh[] Simplify(IReadOnlyList<DenseMesh> parts, int limit, CancellationToken cancellation = default)
     {
         var mesh = new MeshSimplifier(parts);
-        mesh.Reduce(limit);
+        mesh.Reduce(limit, cancellation);
         return mesh.Read(parts);
     }
 
-    private MeshSimplifier(IReadOnlyList<(GameVertex[] Vertices, int[] Indices)> parts)
+    private MeshSimplifier(IReadOnlyList<DenseMesh> parts)
     {
-        var vertices = parts.SelectMany(part => part.Vertices).ToArray();
-        _partOf = [.. parts.Index().SelectMany(part => Enumerable.Repeat(part.Index, part.Item.Vertices.Length))];
-        _textures = [.. vertices.Select(vertex => new Vector2(vertex.Packed.U1, vertex.Packed.V1) * GeometryReader.TextureScale)];
+        _partOf = [.. parts.Index().SelectMany(part => Enumerable.Repeat(part.Index, part.Item.Places.Length))];
+        _textures = [.. parts.SelectMany(part => part.Textures)];
         var numbers = new Dictionary<Vector3, int>();
-        _placeOf = new int[vertices.Length];
+        _placeOf = new int[_partOf.Length];
         var skins = new List<GltfInfluence[]>();
-        foreach (var (index, vertex) in vertices.Index())
-        {
-            if (!numbers.TryGetValue(vertex.Position, out var place))
+        var index = 0;
+        foreach (var part in parts)
+            foreach (var (vertex, position) in part.Places.Index())
             {
-                numbers.Add(vertex.Position, place = numbers.Count);
-                skins.Add(vertex.Skin is { } skin ? [.. ModelExporter.ReadInfluences(new(skin.Position, skin.Normal, skin.Bones))] : []);
+                if (!numbers.TryGetValue(position, out var place))
+                {
+                    numbers.Add(position, place = numbers.Count);
+                    skins.Add(part.Skins[vertex]);
+                }
+                _placeOf[index++] = place;
             }
-            _placeOf[index] = place;
-        }
         (_places, _skins) = ([.. numbers.Keys], [.. skins]);
         var start = 0;
         var corners = new List<int>();
-        foreach (var (own, indices) in parts)
+        foreach (var part in parts)
         {
+            var indices = part.Indices;
             for (var i = 0; i < indices.Length; i += 3)
                 if (_placeOf[start + indices[i]] is var a && _placeOf[start + indices[i + 1]] is var b && _placeOf[start + indices[i + 2]] is var c && a != b && b != c && c != a)
                     corners.AddRange([start + indices[i], start + indices[i + 1], start + indices[i + 2]]);
-            start += own.Length;
+            start += part.Places.Length;
         }
         _corners = [.. corners];
         _count = _corners.Length / 3;
@@ -87,10 +98,10 @@ internal sealed class MeshSimplifier
         {
             var normal = Vector3.Cross(Place(triangle, 1) - Place(triangle, 0), Place(triangle, 2) - Place(triangle, 0));
             var area = normal.Length() / 2.0;
-            var part = _partOf[_corners[triangle * 3]];
+            var own = _partOf[_corners[triangle * 3]];
             var (a, b, c) = (_textures[_corners[triangle * 3]], _textures[_corners[triangle * 3 + 1]], _textures[_corners[triangle * 3 + 2]]);
-            shapes[part] += area;
-            textures[part] += Math.Abs((b.X - a.X) * (c.Y - a.Y) - (b.Y - a.Y) * (c.X - a.X)) / 2.0;
+            shapes[own] += area;
+            textures[own] += Math.Abs((b.X - a.X) * (c.Y - a.Y) - (b.Y - a.Y) * (c.X - a.X)) / 2.0;
             for (var corner = 0; corner < 3; corner++)
             {
                 var place = _placeOf[_corners[triangle * 3 + corner]];
@@ -133,7 +144,7 @@ internal sealed class MeshSimplifier
         }
     }
 
-    private void Reduce(int limit)
+    private void Reduce(int limit, CancellationToken cancellation)
     {
         if (_count <= limit)
             return;
@@ -142,20 +153,23 @@ internal sealed class MeshSimplifier
         {
             _isStrict = isStrict;
             _waiting.Clear();
+            // Na początku nic się nie zmienia, więc wszystkie krawędzie można zmierzyć naraz. Listy muszą być do tego uporządkowane.
             for (var place = 0; place < _places.Length; place++)
-                foreach (var other in FindNeighbors(place))
-                    Plan(place, other);
-            while (_count > limit && _waiting.TryDequeue(out var edge, out var planned))
+                OpenTriangles(place);
+            var planned = new ((int, int, int, int), double Cost)[_places.Length][];
+            Parallel.For(0, _places.Length, new() { CancellationToken = cancellation }, place =>
+                planned[place] = [.. FindNeighbors(place).Where(other => other > place).Select(other => Choose(place, other)).Where(edge => double.IsFinite(edge.Cost))]);
+            _waiting.EnqueueRange(planned.SelectMany(edges => edges));
+            for (var step = 0; _count > limit && _waiting.TryDequeue(out var edge, out var expected); step++)
             {
+                if (step % 1024 == 0)
+                    cancellation.ThrowIfCancellationRequested();
                 if (_versions[edge.From] != edge.FromVersion || _versions[edge.To] != edge.ToVersion)
                     continue;
                 // Sąsiedzi mogli się od tamtej pory zmienić.
                 var cost = Measure(edge.From, edge.To);
-                if (cost > planned * 1.001 + 1e-15)
-                {
-                    if (double.IsFinite(cost))
-                        _waiting.Enqueue(edge, cost);
-                }
+                if (cost > expected * 1.001 + 1e-15)
+                    Plan(edge.From, edge.To);
                 else
                     Collapse(edge.From, edge.To);
             }
@@ -164,19 +178,44 @@ internal sealed class MeshSimplifier
         }
     }
 
-    private void Plan(int from, int to)
+    private void Plan(int one, int other)
     {
-        var cost = Measure(from, to);
+        var (edge, cost) = Choose(one, other);
         if (double.IsFinite(cost))
-            _waiting.Enqueue((from, to, _versions[from], _versions[to]), cost);
+            _waiting.Enqueue(edge, cost);
     }
 
-    private int[] FindNeighbors(int place) => [.. OpenTriangles(place).SelectMany(triangle => Enumerable.Range(triangle * 3, 3)).Select(corner => _placeOf[_corners[corner]]).Where(other => other != place).Distinct()];
+    /// <summary>Krawędź można ściągnąć w dwie strony, a liczy się ta, po której kształt zmienia się mniej.</summary>
+    private ((int From, int To, int FromVersion, int ToVersion) Edge, double Cost) Choose(int one, int other)
+    {
+        var (there, back) = (Measure(one, other), Measure(other, one));
+        return there <= back ? ((one, other, _versions[one], _versions[other]), there) : ((other, one, _versions[other], _versions[one]), back);
+    }
+
+    private List<int> FindNeighbors(int place)
+    {
+        var found = new List<int>(8);
+        foreach (var triangle in OpenTriangles(place))
+            for (var corner = triangle * 3; corner < triangle * 3 + 3; corner++)
+                if (_placeOf[_corners[corner]] is var other && other != place && !found.Contains(other))
+                    found.Add(other);
+        return found;
+    }
 
     private List<int> OpenTriangles(int place)
     {
-        _triangles[place].RemoveAll(triangle => _isGone[triangle]);
-        return _triangles[place];
+        var triangles = _triangles[place];
+        var left = 0;
+        for (var i = 0; i < triangles.Count; i++)
+            if (!_isGone[triangles[i]])
+            {
+                if (left < i)
+                    triangles[left] = triangles[i];
+                left++;
+            }
+        if (left < triangles.Count)
+            triangles.RemoveRange(left, triangles.Count - left);
+        return triangles;
     }
 
     private bool Has(int triangle, int place) => _placeOf[_corners[triangle * 3]] == place || _placeOf[_corners[triangle * 3 + 1]] == place || _placeOf[_corners[triangle * 3 + 2]] == place;
@@ -188,20 +227,33 @@ internal sealed class MeshSimplifier
         double length = Vector3.DistanceSquared(start, end);
         // Na płaskim nic się nie psuje, więc najpierw idą krótkie krawędzie.
         var cost = _errors[from].Measure(end) + _errors[to].Measure(end) + length * _areas[from] * (1e-5 + SkinWeight * FindSkinChange(from, to));
-        foreach (var triangle in OpenTriangles(from))
+        var triangles = OpenTriangles(from);
+        // Wierzchołki, które łączy wspólny trójkąt. Prawie zawsze są jeden albo dwa, a pyta o nie każdy trójkąt po kolei.
+        const int most = 8;
+        Span<(int Own, int Other)> joined = stackalloc (int, int)[most];
+        var count = 0;
+        foreach (var triangle in triangles)
+            if (count < most && Has(triangle, to))
+                joined[count++] = (_corners[triangle * 3 + FindCorner(triangle, from)], _corners[triangle * 3 + FindCorner(triangle, to)]);
+        foreach (var triangle in triangles)
         {
             if (Has(triangle, to))
                 continue;
             var corner = FindCorner(triangle, from);
-            var (b, c) = (Place(triangle, (corner + 1) % 3), Place(triangle, (corner + 2) % 3));
+            var (b, c) = (Place(triangle, corner == 2 ? 0 : corner + 1), Place(triangle, corner == 0 ? 2 : corner - 1));
             var (before, after) = (Vector3.Cross(b - start, c - start), Vector3.Cross(b - end, c - end));
             if (_isStrict && Vector3.Dot(before, after) <= LeastTurn * before.Length() * after.Length())
                 return double.PositiveInfinity;
             var vertex = _corners[triangle * 3 + corner];
-            if (FindPair(vertex, from, to, out var isJoined) is not { } pair)
+            var isKnown = false;
+            foreach (var pair in joined[..count])
+                isKnown |= pair.Own == vertex;
+            if (isKnown)
+                continue;
+            if (FindPair(vertex, from, to, out var isJoined) is not { } nearest)
                 return double.PositiveInfinity;
             if (!isJoined)
-                cost += before.Length() / 2.0 * (length + Math.Pow(Vector2.Distance(_textures[vertex], _textures[pair]) * _scales[_partOf[vertex]], 2));
+                cost += before.Length() / 2.0 * (length + Vector2.DistanceSquared(_textures[vertex], _textures[nearest]) * _scales[_partOf[vertex]] * _scales[_partOf[vertex]]);
         }
         return Math.Max(0, cost);
     }
@@ -259,13 +311,10 @@ internal sealed class MeshSimplifier
         _versions[from]++;
         _versions[to]++;
         foreach (var other in FindNeighbors(to))
-        {
             Plan(to, other);
-            Plan(other, to);
-        }
     }
 
-    private SimpleMesh[] Read(IReadOnlyList<(GameVertex[] Vertices, int[] Indices)> parts)
+    private SimpleMesh[] Read(IReadOnlyList<DenseMesh> parts)
     {
         var result = new SimpleMesh[parts.Count];
         var corners = _isGone.Index().Where(triangle => !triangle.Item).SelectMany(triangle => Enumerable.Range(triangle.Index * 3, 3)).Select(corner => _corners[corner]).ToLookup(vertex => _partOf[vertex]);
@@ -283,7 +332,7 @@ internal sealed class MeshSimplifier
                 indices.Add(number);
             }
             result[part] = new([.. used], [.. indices]);
-            start += parts[part].Vertices.Length;
+            start += parts[part].Places.Length;
         }
         return result;
     }

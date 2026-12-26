@@ -193,6 +193,26 @@ public sealed class ModelKitTests : IDisposable
     }
 
     [Fact]
+    public void Part_from_the_library_remembers_its_source_and_old_versions_disappear()
+    {
+        var store = new ModelKitStore(_folder.Path);
+        var piece = new LibraryPiece("Kaptur", "head", null, 7, 0, 0, [], [1, 2, 3]) { Key = "head" };
+        var kit = store.AddPart(store.Add(Kit), piece, new("element", "wersja-1", piece.Key, 5000), out var part);
+        Assert.True(KitSource.IsNameOf(part.File));
+        Assert.False(KitSource.IsNameOf("Kaptur.glb"));
+
+        // Druga wersja leży obok pierwszej, żeby „Cofnij” miało do czego wrócić.
+        var file = store.WriteVersion(kit, part.Name, [4, 5, 6]);
+        var old = Path.Combine(store.GetFolder(kit), part.File);
+        Assert.Equal([1, 2, 3], File.ReadAllBytes(old));
+        store.Save(kit.WithPart(part with { File = file, Source = part.Source! with { Stamp = "wersja-2" } }));
+        var loaded = Assert.Single(store.Load(out _));
+        Assert.Equal(new KitSource("element", "wersja-2", "head", 5000), loaded.FindPart(part.Id)!.Source);
+        store.RemoveOldTextures(loaded);
+        Assert.Equal((false, true), (File.Exists(old), File.Exists(Path.Combine(store.GetFolder(kit), file))));
+    }
+
+    [Fact]
     public void Recording_belongs_to_the_look_and_disappears_when_nothing_uses_it()
     {
         var store = new ModelKitStore(_folder.Path);

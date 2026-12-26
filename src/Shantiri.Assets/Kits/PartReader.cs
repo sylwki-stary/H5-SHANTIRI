@@ -18,12 +18,14 @@ internal sealed record ReadyPart(IReadOnlyList<ImportedPart> Meshes, IReadOnlyLi
 
 /// <summary>Czyta nową część z pliku .glb z edytora i przygotowuje ją do zestawu.</summary>
 /// <param name="decode">Czyta obrazy inne niż PNG albo null, gdy nie ma czym.</param>
-internal sealed class PartReader(ExchangeSource source, Func<byte[], TextureImage>? decode)
+/// <param name="pictures">Obrazy wspólne z innymi częściami albo null.</param>
+internal sealed class PartReader(ExchangeSource source, Func<byte[], TextureImage>? decode, PictureCache? pictures = null)
 {
     /// <summary>Tak zaczynają się nazwy obiektów, które są w pliku tylko wzorem.</summary>
     public const string Pattern = "wzor_";
 
     private readonly List<ImportNote> _notes = [];
+    private readonly PictureCache _pictures = pictures ?? new();
 
     public IReadOnlyList<ImportNote> Notes => _notes;
     public IReadOnlyList<string> Textures { get; private set; } = [];
@@ -34,12 +36,12 @@ internal sealed class PartReader(ExchangeSource source, Func<byte[], TextureImag
         converter = new(scene, source.Skeleton, new Dictionary<string, string>());
         if (source.Skeleton is not null && scene.Skins.Count > 0 && converter.Fit is null)
             throw new InvalidDataException("Szkielet w tym pliku nie ma żadnej kości tej jednostki. Zacznij od pliku, który zapisuje przycisk „Zapisz plik dla Blendera”.");
-        var meshes = converter.Parts.Where(part => !IsPattern(part) && part.Indices.Length > 0).ToList();
+        var meshes = converter.Parts.Where(part => !IsPattern(part.Node) && part.Indices.Length > 0).ToList();
         return meshes.Count > 0 ? meshes : throw new InvalidDataException(
             $"W pliku nie ma nowej części. Program pomija wzór, czyli obiekty z nazwą, która zaczyna się od „{Pattern}”. Nadaj swojej części inną nazwę.");
     }
 
-    private static bool IsPattern(ImportedPart part) => part.Node.StartsWith(Pattern, StringComparison.OrdinalIgnoreCase);
+    public static bool IsPattern(string node) => node.StartsWith(Pattern, StringComparison.OrdinalIgnoreCase);
 
     /// <param name="name">Nazwa części. Od niej zaczynają się nazwy jej materiałów.</param>
     /// <param name="edge">Krawędź cięcia albo null, gdy to dodatek.</param>
@@ -176,7 +178,7 @@ internal sealed class PartReader(ExchangeSource source, Func<byte[], TextureImag
             {
                 _notes.Add(new("Część nie ma materiału, więc w grze będzie biała.", false));
                 materials.Add(new($"{prefix}_bialy", Vector4.One, -1));
-                looks.Add(CreateLook(materials[^1], new(16, 16, [.. Enumerable.Repeat<byte>(255, 16 * 16 * 4)])));
+                looks.Add(CreateLook(materials[^1], PictureCache.Compress(new(16, 16, [.. Enumerable.Repeat<byte>(255, 16 * 16 * 4)]))));
                 continue;
             }
             var material = scene.Materials[number];
@@ -187,7 +189,7 @@ internal sealed class PartReader(ExchangeSource source, Func<byte[], TextureImag
                 textures.Add($"{old.Name} (z gry)");
                 continue;
             }
-            if (importer.ReadTexture(number) is not { } image)
+            if (_pictures.Read(scene, number, importer) is not var (image, levels))
             {
                 materials.Add(material with { Image = -1 });
                 looks.Add(ModelReader.PlainMaterial);
@@ -196,8 +198,8 @@ internal sealed class PartReader(ExchangeSource source, Func<byte[], TextureImag
             // Kolor materiału jest już w obrazie.
             var name = prefix.Length == 0 || material.Name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? material.Name : $"{prefix}_{material.Name}";
             materials.Add(material with { Name = name, Color = Vector4.One, Image = images.Count, TextureSet = 0, TextureMove = Matrix3x2.Identity });
-            images.Add(new(name, PngFile.Write(image)));
-            looks.Add(CreateLook(material, image));
+            images.Add(new(name, PackedPictures.Write(image)));
+            looks.Add(CreateLook(material, levels));
             textures.Add($"{name} {image.Width}×{image.Height}");
         }
         Textures = textures;
@@ -205,9 +207,9 @@ internal sealed class PartReader(ExchangeSource source, Func<byte[], TextureImag
     }
 
     /// <summary>Taki materiał, jaki zapisze <see cref="MaterialImporter"/>, z teksturą po kompresji.</summary>
-    private ModelMaterial CreateLook(GltfMaterial material, TextureImage image) => new()
+    private ModelMaterial CreateLook(GltfMaterial material, IReadOnlyList<TextureImage> levels) => new()
     {
-        Texture = new(DdsReader.ReadLevels(DdsWriter.Write(image, DdsWriter.ChooseFormat(image))), material.WrapX, material.WrapY),
+        Texture = new(levels, material.WrapX, material.WrapY),
         Alpha = material.Alpha switch { "MASK" => MaterialAlpha.Test, "BLEND" => MaterialAlpha.Transparent, _ => MaterialAlpha.Opaque },
         IsTwoSided = material.IsTwoSided,
         IsSelfLit = material.IsUnlit,

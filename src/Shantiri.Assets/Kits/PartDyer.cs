@@ -122,6 +122,37 @@ internal static class PartDyer
         }
     }
 
+    /// <summary>
+    /// Nowa siatka tej samej części pokazuje trochę inny kawałek tekstury, więc jej średnie kolory też są trochę inne. Zmiana koloru dostaje jego nową
+    /// wartość, bo inaczej okno nie wiedziałoby, że ten kolor jest już zmieniony.
+    /// </summary>
+    /// <param name="find">Kolory fragmentu albo całej części.</param>
+    public static IReadOnlyList<KitDye> Follow(IReadOnlyList<KitDye> dyes, Func<TextureSpot?, IReadOnlyList<PartColor>> find)
+    {
+        const float same = 0.2f; // Odległość w RGB od 0 do 1.
+        var colors = dyes.Select(dye => dye.Spot).Distinct().Select(spot => (Spot: spot, Colors: find(spot))).ToArray();
+        var moved = dyes.ToArray();
+        for (var i = 0; i < moved.Length; i++)
+        {
+            var (dye, source) = (moved[i], KitDye.Parse(moved[i].Source));
+            var known = colors.First(entry => entry.Spot == dye.Spot).Colors.Select(color => color.Color).ToArray();
+            if (known.Contains(dye.Source))
+                continue;
+            var nearest = known.Where(color => !moved.Any(other => other.Spot == dye.Spot && other.Source == color)).Select(color => (Color: color, Value: KitDye.Parse(color)))
+                .Where(color => IsSameHue(color.Value, source) && Vector3.Distance(color.Value, source) <= same).OrderBy(color => Vector3.Distance(color.Value, source)).FirstOrDefault();
+            if (nearest.Color is not null)
+                moved[i] = dye with { Source = nearest.Color };
+        }
+        return moved.SequenceEqual(dyes) ? dyes : moved;
+
+        static bool IsSameHue(Vector3 a, Vector3 b) => (FindHue(a), FindHue(b)) switch
+        {
+            (null, null) => true,
+            ({ } hue, { } other) => FindDistance(hue, other) <= SameHue,
+            _ => false,
+        };
+    }
+
     /// <param name="original">Część przed dołożeniem obrazów z gry. Materiał, którego nowe kolory nie dotyczą, zostaje z niej, więc nie dostaje kopii tekstury.</param>
     public static ReadyPart Dye(ReadyPart original, ReadyPart part, IReadOnlyDictionary<int, TextureMap> maps, IReadOnlyList<KitDye> dyes)
     {

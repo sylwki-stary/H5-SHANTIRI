@@ -82,6 +82,28 @@ public sealed class PartLibraryTests : IDisposable
     }
 
     [Fact]
+    public void Newer_file_replaces_the_old_one_and_the_labels_stay()
+    {
+        var item = _library.Add(Write("Hełm.glb", "hełm"), "zimowe", out _);
+        _library.SetFacts(item.Id, CreateFacts(LibraryKind.Headwear), PartLibrary.FindStamp(_library.GetPath(item)));
+        var before = _library.Items[0];
+        Assert.False(_library.Replace(before, Write("Taki sam.glb", "hełm")));
+        Assert.Same(before, _library.Items[0]);
+
+        // Plik jest starszy niż ten w bibliotece, a i tak ma być widać, że to inna wersja.
+        var source = Write("Hełm nowy.glb", "hełm z piórem");
+        File.SetLastWriteTimeUtc(source, new(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        Assert.True(_library.Replace(before, source));
+        var after = Assert.Single(_library.Items);
+        Assert.Equal((item.Id, "Hełm", LibraryKind.Headwear, "Hełm.glb", null), (after.Id, after.Name, after.Kind, after.File, after.Facts));
+        Assert.Equal("hełm z piórem", File.ReadAllText(_library.GetPath(after)));
+        Assert.NotEqual(before.Stamp, PartLibrary.FindStamp(_library.GetPath(after)));
+        Assert.True(File.GetLastWriteTimeUtc(_library.GetPath(after)).Year > 2020);
+        Assert.Empty(_library.Load());
+        Assert.Equal((item.Id, "zimowe"), (_library.Items[0].Id, Assert.Single(_library.Items[0].Tags)));
+    }
+
+    [Fact]
     public void Removed_item_leaves_nothing_behind_and_its_labels_do_not_come_back()
     {
         var item = _library.Add(Write("Hełm.glb", "hełm"), null, out _);

@@ -18,6 +18,9 @@ public sealed record KitPart(string Id, string Name, string? Slot, string File, 
     /// <summary>Skąd program bierze część z modelu innej jednostki. Null, gdy część ma własny plik.</summary>
     public KitOrigin? Origin { get; init; }
 
+    /// <summary>Element biblioteki, z którego jest część, albo null, gdy jest skądinąd.</summary>
+    public KitSource? Source { get; init; }
+
     /// <summary>
     /// Kopia części z gry z tego miejsca, na przykład w innych kolorach. Zestaw nie ma jej siatki, a trójkąty bierze z cięcia, więc można je dalej
     /// zmieniać. Sam oryginał zostaje na liście bez zmian.

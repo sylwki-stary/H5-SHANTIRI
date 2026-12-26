@@ -9,6 +9,7 @@ internal sealed class LibraryModel : LibraryRows
     private const string AnyUnit = "Każda jednostka", Universal = "Uniwersalne", NoUnit = "Bez jednostki", AnyFaction = "Każda frakcja", NoFaction = "Bez frakcji", Different = "Różne";
 
     private readonly CoreSession _session;
+    private Dictionary<string, string[]> _uses = []; // Nazwy zestawów, które mają części z tego elementu.
     private LibraryTile? _shown;
     private string _shownStamp = "";
     private bool _isReading, _isNaming;
@@ -176,6 +177,14 @@ internal sealed class LibraryModel : LibraryRows
 
     public void FindUnits() => Shelf.FindUnits(Ids);
 
+    public bool CanReplace => IsSingle && !Shelf.IsAdding;
+
+    public void Replace(string path)
+    {
+        if (CanReplace)
+            Shelf.Replace(First!, path);
+    }
+
     public void Remove() => Shelf.Remove(Ids);
 
     public string RemoveQuestion => IsSingle ? $"Usunąć z biblioteki „{First!.Name}”?" : $"Usunąć z biblioteki {ResourceText.Count(Selected.Count, "zaznaczony element", "zaznaczone elementy", "zaznaczonych elementów")}?";
@@ -194,6 +203,7 @@ internal sealed class LibraryModel : LibraryRows
                 new("Szkielet", facts.Bones.Count == 0 ? "nie ma" : ResourceText.Count(facts.Bones.Count, "kość", "kości", "kości")),
                 new("Wymiary", string.Create(culture, $"{facts.Width:0.##} × {facts.Depth:0.##} × {facts.Height:0.##}")),
                 new("W projektancie", Describe(item, facts)),
+                new("W zestawach", _uses.TryGetValue(item.Id, out var kits) ? string.Join(", ", kits) : "nie ma"),
                 new("Plik", item.File),
             ];
         }
@@ -280,7 +290,10 @@ internal sealed class LibraryModel : LibraryRows
     /// <summary>Zestawy zmieniają się w projektancie modeli, więc czyta je każde wejście na zakładkę.</summary>
     public void ReadKits()
     {
-        Kits = [.. _session.Kits.Load(out _).Select(kit => new KitRow(kit.Folder, kit.Name))];
+        var kits = _session.Kits.Load(out _);
+        Kits = [.. kits.Select(kit => new KitRow(kit.Folder, kit.Name))];
+        _uses = kits.SelectMany(kit => kit.Parts.Select(part => part.Source?.Item).OfType<string>().Distinct().Select(item => (Item: item, kit.Name))).GroupBy(use => use.Item)
+            .ToDictionary(uses => uses.Key, uses => uses.Select(use => use.Name).Order(StringComparer.CurrentCultureIgnoreCase).ToArray());
         var chosen = SelectedKit?.Folder;
         SelectedKit = Kits.FirstOrDefault(kit => kit.Folder == chosen) ?? Kits.FirstOrDefault();
         Refresh();

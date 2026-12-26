@@ -100,7 +100,12 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
         Start = new(session);
         Start.Created += Create;
         Borrow = new(session, _pictures);
-        Library = new(LibraryShelf.For(session));
+        Library = new(session, _pictures, Lighting);
+        Library.Shelf.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is null)
+                FindUpdates();
+        };
         _kits = [.. session.Kits.Load(out var problems)];
         foreach (var kit in _kits)
             session.Kits.RemoveOldTextures(kit);
@@ -319,7 +324,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
                     : "Dodatek, na przykład kapelusz albo naramiennik, leży na modelu i niczego nie zastępuje. Zestaw nie ma jeszcze żadnego.")] : [new("", "W tym miejscu model nie ma nic.")];
             return
             [
-                new("Źródło", ShownPart is { Origin: { } own } && own.Model == _kit!.Model && own.Copy == _kit.Copy ? $"kawałek modelu tej jednostki {DescribeBase(_kit)}" : ShownPart is { Origin: { } origin } ? $"model {origin.Model} {(origin.Copy is null ? "z gry" : "z moda")}, przeliczony na szkielet tej jednostki" : ShownPart is { IsPainted: true } ? $"model tej jednostki {DescribeBase(_kit)}, w zmienionej kopii" : ShownPart is { } part ? $"plik {part.File} w folderze zestawu" : $"model tej jednostki {DescribeBase(_kit)}"),
+                new("Źródło", ShownPart is { Origin: { } own } && own.Model == _kit!.Model && own.Copy == _kit.Copy ? $"kawałek modelu tej jednostki {DescribeBase(_kit)}" : ShownPart is { Origin: { } origin } ? $"model {origin.Model} {(origin.Copy is null ? "z gry" : "z moda")}, przeliczony na szkielet tej jednostki" : ShownPart is { IsPainted: true } ? $"model tej jednostki {DescribeBase(_kit)}, w zmienionej kopii" : ShownPart is { Source: { } source } ? DescribeSource(source) : ShownPart is { } part ? $"plik {part.File} w folderze zestawu" : $"model tej jednostki {DescribeBase(_kit)}"),
                 .. picture.IsReady && picture.Problem.Length == 0 ? (PropertyText[])[new("Trójkąty", $"{picture.Triangles:N0}"), new("Kości", CheckRow.JoinShort(picture.Bones))] : [],
                 .. picture.Problem.Length > 0 ? (PropertyText[])[new("Problem", picture.Problem)] : [],
                 .. ShownPart is null ? [] : (PropertyText[])[new("Zastępuje", ShownPart.IsAddition ? "nic, leży na modelu" : $"oryginalną część: {SlotTitle}")],
@@ -984,7 +989,9 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
 
     public void ShowStart()
     {
-        (IsStart, IsBorrow, IsLibrary) = (true, false, false);
+        if (IsLibrary)
+            CloseLibrary();
+        (IsStart, IsBorrow) = (true, false);
         Player.Pause();
         Refresh();
     }
@@ -1012,7 +1019,11 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
         if (_kit?.Folder != kit.Folder || _workshop is null)
             await Open(kit);
         else
-            (IsStart, IsBorrow, IsLibrary) = (false, false, false);
+        {
+            if (IsLibrary)
+                CloseLibrary();
+            (IsStart, IsBorrow) = (false, false);
+        }
         Refresh();
         if (_kit?.Folder != kit.Folder || fit.IsSame)
             return;
@@ -1103,7 +1114,9 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
     {
         var opening = ++_opening;
         EndStroke();
-        (IsBorrow, IsLibrary) = (false, false);
+        if (IsLibrary)
+            CloseLibrary();
+        IsBorrow = false;
         Borrow.Close();
         var isSame = keeps && kit is not null && kit.Folder == _kit?.Folder;
         var wasStart = IsStart && isSame;
@@ -1163,6 +1176,7 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
         Refresh();
         FindSaved();
         FindUnits();
+        FindUpdates();
     }
 
     /// <summary>Zestaw sprzed podziału dodatków na grupy dostaje je według kości.</summary>
@@ -1731,6 +1745,8 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
     public void FollowFile()
     {
         FollowTexture();
+        if (_stamps.Count > 0)
+            Library.Shelf.Load(); // Plik w folderze biblioteki mógł zapisać Blender.
         if (!IsImport || _importPath is not { } path || !File.Exists(path) || File.GetLastWriteTimeUtc(path) == _importTime)
             return;
         if (ImportSlot is null)
@@ -1785,6 +1801,9 @@ internal sealed partial class ModelKitModel : INotifyPropertyChanged
 
     /// <summary>Folder w katalogu programu, w którym leżą części otwartego zestawu.</summary>
     public string? PartsFolder => _kit is null ? null : _session.Kits.GetFolder(_kit);
+
+    /// <summary>Co się teraz dopasowuje. Leży na podglądzie, bo przy gęstym pliku trwa to dłużej.</summary>
+    public string WorkText => _isAdding ? Result : "";
 
     public bool CanAddFiles => IsReady && !_isAdding && !_isSaving;
 

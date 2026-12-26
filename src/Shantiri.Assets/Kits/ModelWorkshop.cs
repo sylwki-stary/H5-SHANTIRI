@@ -41,6 +41,8 @@ internal sealed class ModelWorkshop : IModelWorkshop
     private readonly Dictionary<string, (ReadyPart Source, string Key, ReadyPart Part)> _covered = [], _dyed = [], _layered = [], _decorated = [];
     private readonly ConditionalWeakTable<ReadyPart, EmbeddedPart> _embedded = []; // Suwak materiału zmienia go wiele razy, a obrazy są wciąż te same.
     private readonly ConcurrentDictionary<string, TextureImage> _pictures = new(StringComparer.OrdinalIgnoreCase); // Nazwa pliku ma w sobie skrót treści.
+    private readonly ConditionalWeakTable<byte[], ReadyPart> _tried = []; // Według treści z LibraryPiece.
+    private readonly PictureCache _textureFiles = new();
     private readonly Dictionary<string, RelativeModel> _relatives = [];
     private readonly Dictionary<string, (byte[] Cut, ReadyPart Part)> _borrowed = [];
     private readonly Dictionary<string, (byte[] Cut, ReadyPart Part)> _painted = [];
@@ -95,7 +97,7 @@ internal sealed class ModelWorkshop : IModelWorkshop
 
     public KitView Show(ModelKit kit, KitLook look, float spread = 0, KitMark? mark = null)
     {
-        var view = Build(kit, look, spread, null);
+        var view = Build(kit, look, spread, []);
         if (mark is null)
             return view;
         var pieces = view.Model.Parts.Zip(view.Pieces).SelectMany(piece => piece.Second.Part == mark.Part && (mark.Part is not null || piece.Second.Slot == mark.Slot) ? Mark(piece.First, piece.Second, mark) : [piece]).ToArray();
@@ -122,7 +124,7 @@ internal sealed class ModelWorkshop : IModelWorkshop
 
     public KitView ShowCut(ModelKit kit, IReadOnlyList<Vector3> colors, float spread = 0)
     {
-        var view = Build(kit, new(), spread, null);
+        var view = Build(kit, new(), spread, []);
         var numbers = kit.Slots.Index().ToDictionary(slot => slot.Item.Id, slot => slot.Index);
         return view with { Model = view.Model with { Parts = [.. view.Model.Parts.Zip(view.Pieces, (part, piece) => part with { Material = Tint(part.Material, colors[numbers[piece.Slot!] % colors.Count]) })] } };
     }
@@ -253,12 +255,10 @@ internal sealed class ModelWorkshop : IModelWorkshop
     {
         CheckShape(kit);
         var edge = slot is null ? null : CreateEdge(kit, FindSlot(kit, slot));
-        var reader = new PartReader(_source, _decode);
+        var reader = new PartReader(_source, _decode, _textureFiles);
         var part = reader.Read(scene, name, edge, isPulled, out var open);
-        const string id = "nowa";
-        var look = slot is null ? new KitLook { Additions = [id] } : new KitLook().Choose(slot, id);
         var bones = NameBones(part.Meshes.SelectMany(mesh => mesh.Vertices).SelectMany(vertex => vertex.Skin));
-        return new(Build(kit, look, 0, part), slot, part.Meshes.Sum(mesh => mesh.Indices.Length / 3), bones, reader.Textures, edge?.Count ?? 0, open, reader.Notes)
+        return new(Build(kit, new(), 0, [(slot, part)]), slot, part.Meshes.Sum(mesh => mesh.Indices.Length / 3), bones, reader.Textures, edge?.Count ?? 0, open, reader.Notes)
         {
             Content = PartReader.Write(part, _scene.Value, name),
             Group = slot is null ? _tools.Value.Rig.GuessGroup(part) : null,
@@ -325,21 +325,25 @@ internal sealed class ModelWorkshop : IModelWorkshop
 
     public bool IsFitting(IReadOnlyList<LibraryBone> bones) => _source.Skeleton is { } own && AssetReader.ToSkeleton(bones) is { } from && ModelDesigner.IsFitting(from, own);
 
-    public IReadOnlyList<LibraryPiece> TakeFile(ModelKit kit, string path, string name, string kind)
+    public IReadOnlyList<LibraryPiece> TakeFile(ModelKit kit, string path, string name, string kind, int? limit = null, CancellationToken cancellation = default)
     {
         CheckShape(kit);
         var scene = ReadScene(path);
+        cancellation.ThrowIfCancellationRequested();
+        if (limit is { } most)
+            scene = SceneSimplifier.Simplify(scene, most, cancellation);
         if (IsFitting(AssetReader.FindBones(scene)))
         {
             var meshes = PartReader.ReadMeshes(_source, scene, out _);
+            cancellation.ThrowIfCancellationRequested();
             if (IsWhole(meshes))
-                return SplitFile(kit, scene, meshes, name);
+                return SplitFile(kit, scene, meshes, name, cancellation);
             var place = GuessSlot(kit, meshes);
-            var own = new PartReader(_source, _decode);
+            var own = new PartReader(_source, _decode, _textureFiles);
             var ready = own.Read(scene, name, FindEdge(kit, place), isPulled: true, out var open);
             return [CreatePiece(kit, ready, name, place, open, own.Notes)];
         }
-        var reader = new PartReader(_source, _decode);
+        var reader = new PartReader(_source, _decode, _textureFiles);
         var part = reader.Read(AssetReader.Pose(scene), name, null, isPulled: false, out _);
         var fitter = new LooseFitter(_source, _mesh, _tools.Value.Placer, _tools.Value.Rig, _moves.Value.Standing, Height);
         part = fitter.Fit(part, name, kind, kit, out var slot);
@@ -351,7 +355,30 @@ internal sealed class ModelWorkshop : IModelWorkshop
         // Części modelu łączą się według materiału, więc razem mogą mieć więcej wierzchołków, niż gra przyjmuje w jednej.
         var pieces = part.Meshes.Index().SelectMany(mesh => AssetReader.Divide(mesh.Item).Select(piece => (Mesh: piece, Look: part.Looks[mesh.Index]))).ToArray();
         part = part with { Meshes = [.. pieces.Select(piece => piece.Mesh)], Looks = [.. pieces.Select(piece => piece.Look)] };
-        return new(name, slot, slot is null ? _tools.Value.Rig.GuessGroup(part) : null, part.Meshes.Sum(mesh => mesh.Indices.Length / 3), FindEdge(kit, slot)?.Count ?? 0, open, notes, PartReader.Write(part, _scene.Value, name));
+        var content = PartReader.Write(part, _scene.Value, name);
+        _tried.Add(content, part);
+        return new(name, slot, slot is null ? _tools.Value.Rig.GuessGroup(part) : null, part.Meshes.Sum(mesh => mesh.Indices.Length / 3), FindEdge(kit, slot)?.Count ?? 0, open, notes, content);
+    }
+
+    /// <summary>Część z pliku. Czytanie jej z powrotem trwałoby dłużej niż złożenie modelu.</summary>
+    private ReadyPart OpenPiece(LibraryPiece piece) => _tried.GetValue(piece.Content, content => new PartReader(_source, _decode, _textureFiles).Load(content));
+
+    public KitView Try(ModelKit kit, KitLook look, IReadOnlyList<LibraryPiece> pieces) => Build(kit, look, 0,
+        [.. pieces.Where(piece => piece.Slot is null).Concat(pieces.Where(piece => piece.Slot is not null).GroupBy(piece => piece.Slot).Select(group => group.Last())).Select(piece => (piece.Slot, OpenPiece(piece)))]);
+
+    public KitView ShowPiece(LibraryPiece piece) => Finish(CreateOwn(piece.Slot, "", new(OpenPiece(piece), Vector3.Zero), Vector3.Zero, KitProportions.Original));
+
+    public PartRenewal Renew(ModelKit kit, KitPart next)
+    {
+        CheckShape(kit);
+        var (known, changed) = (kit.FindPart(next.Id)!, kit.WithPart(next with { Removed = [], Place = KitPlace.Original }));
+        var (before, after) = (Load(kit, next.Id), Load(changed, next.Id));
+        var center = PartPlacer.FindCenter(LoadMirrored(kit, next.Id));
+        var renewed = new PartRenewer(before, after, _size).Move(next with { Removed = known.Removed }, out var lost);
+        if (renewed.Dyes.Count > 0)
+            renewed = renewed with { Dyes = PartDyer.Follow(renewed.Dyes, spot => FindColors(changed.WithPart(renewed), next.Id, spot)) };
+        changed = changed.WithPart(renewed);
+        return new(renewed with { Place = Recenter(changed, next.Id, known.Place, center) }, lost);
     }
 
     private CutEdge? FindEdge(ModelKit kit, string? slot) => FindEdge(kit, kit.Slots.FirstOrDefault(known => known.Id == slot));
@@ -365,20 +392,22 @@ internal sealed class ModelWorkshop : IModelWorkshop
     }
 
     /// <summary>Dzieli model z pliku na miejsca zestawu, tak samo jak model innej jednostki.</summary>
-    private LibraryPiece[] SplitFile(ModelKit kit, GltfScene scene, IReadOnlyList<ImportedPart> meshes, string name)
+    private LibraryPiece[] SplitFile(ModelKit kit, GltfScene scene, IReadOnlyList<ImportedPart> meshes, string name, CancellationToken cancellation)
     {
-        var reader = new PartReader(_source, _decode);
+        var reader = new PartReader(_source, _decode, _textureFiles);
         var images = new SceneImages(scene, _decode);
         int[] numbers = [.. meshes.Select(mesh => mesh.Material).Distinct()];
         SourceMaterial[] materials = [.. numbers.Select((number, i) => new SourceMaterial(number < 0 ? $"bialy_{i + 1}" : scene.Materials[number].Name, i, AssetReader.CreateLook(scene, images, number), null))];
         SourcePart[] parts = [.. meshes.Index().SelectMany(mesh => AssetReader.Divide(reader.FillSkin(mesh.Item, isAddition: true)).Select((piece, i) => new SourcePart(mesh.Index, i, 0, mesh.Item.Node,
             Array.IndexOf(numbers, mesh.Item.Material), PartBuilder.Build(piece, [], [.. Enumerable.Repeat(-1, piece.Indices.Length)], isSkinned: true, out _).ToMeshPart(Vector3.Zero))))];
+        cancellation.ThrowIfCancellationRequested();
         var model = new RelativeModel(new(_source, parts, materials), _source, isCopy: false);
-        return [.. model.Split(kit, _source, _mesh).AsParallel().AsOrdered().Select(piece =>
+        cancellation.ThrowIfCancellationRequested();
+        return [.. model.Split(kit, _source, _mesh).AsParallel().AsOrdered().WithCancellation(cancellation).Select(piece =>
         {
             var part = $"{piece.Name}, {name}";
             var ready = model.Build(triangle => piece.Triangles[triangle], name, FindEdge(kit, piece.Slot), out var open);
-            return CreatePiece(kit, ready, part, piece.Slot?.Id, open, images.Notes);
+            return CreatePiece(kit, ready, part, piece.Slot?.Id, open, images.Notes) with { Key = piece.Slot?.Id ?? piece.Name };
         })];
     }
 
@@ -389,7 +418,7 @@ internal sealed class ModelWorkshop : IModelWorkshop
         foreach (var (index, mesh) in part.Meshes.Index())
             if (materials[mesh.Material].Image < 0 && part.Looks[index].Texture is { } texture)
             {
-                images.Add(new(materials[mesh.Material].Name, PngFile.Write(texture.Levels[0])));
+                images.Add(new(materials[mesh.Material].Name, PackedPictures.Write(texture.Levels[0])));
                 materials[mesh.Material] = materials[mesh.Material] with { Image = images.Count - 1, WrapX = texture.WrapX, WrapY = texture.WrapY, IsTwoSided = part.Looks[index].IsTwoSided };
             }
         return part with { Materials = materials, Images = images };
@@ -588,29 +617,27 @@ internal sealed class ModelWorkshop : IModelWorkshop
     private HashSet<int> FindHidden(ModelKit kit, KitLook look) =>
         [.. FindOwn(kit, look).Where(own => kit.FindPart(own.Part) is { IsAddition: true, HidesBody: true }).SelectMany(own => Place(kit, own.Part).Hidden).Where(triangle => !kit.Slots[kit.Cut[triangle]].IsWhole)];
 
-    /// <param name="tried">Część, której nie ma jeszcze w zestawie, albo null.</param>
-    private KitView Build(ModelKit kit, KitLook look, float spread, ReadyPart? tried)
+    /// <param name="tried">Części, których nie ma jeszcze w zestawie, najwyżej jedna na miejsce. Bez miejsca to dodatek.</param>
+    private KitView Build(ModelKit kit, KitLook look, float spread, IReadOnlyList<(string? Slot, ReadyPart Part)> tried)
     {
         CheckShape(kit);
+        foreach (var slot in tried.Select(part => part.Slot).OfType<string>())
+            look = look.Choose(slot, KitLook.None);
         var kept = FindKept(kit, look);
-        if (tried is not null)
-            foreach (var slot in look.Choices.Keys)
-                kept[FindSlot(kit, slot)] = false;
         var moves = kit.Slots.Select((_, number) => spread == 0 ? Vector3.Zero : FindMove(kit, number) * spread).ToArray();
         var pieces = new List<(ModelPart, KitPiece)>();
         var hidden = FindHidden(kit, look);
         for (var slot = 0; slot < kit.Slots.Count; slot++)
             if (kept[slot])
                 pieces.AddRange(CreateOriginal(kit, slot, moves[slot], hidden, look.Proportions));
-        if (tried is not null)
-            pieces.AddRange(CreateOwn(look.Choices.Keys.FirstOrDefault(), "", new(tried, Vector3.Zero), Vector3.Zero, look.Proportions));
-        else
-            foreach (var (slot, id) in FindOwn(kit, look))
-            {
-                var part = Uncover(Place(kit, id), hidden);
-                pieces.AddRange(CreateOwn(slot, id, part, slot is not null ? moves[FindSlot(kit, slot)] : spread == 0 ? Vector3.Zero
-                    : FindMove(part.Part.Meshes.SelectMany(mesh => mesh.Vertices).Select(vertex => vertex.Position)) * spread * 2, look.Proportions));
-            }
+        foreach (var (slot, part) in tried)
+            pieces.AddRange(CreateOwn(slot, "", new(part, Vector3.Zero), Vector3.Zero, look.Proportions));
+        foreach (var (slot, id) in FindOwn(kit, look))
+        {
+            var part = Uncover(Place(kit, id), hidden);
+            pieces.AddRange(CreateOwn(slot, id, part, slot is not null ? moves[FindSlot(kit, slot)] : spread == 0 ? Vector3.Zero
+                : FindMove(part.Part.Meshes.SelectMany(mesh => mesh.Vertices).Select(vertex => vertex.Position)) * spread * 2, look.Proportions));
+        }
         return Finish(pieces);
     }
 
@@ -1242,7 +1269,7 @@ internal sealed class ModelWorkshop : IModelWorkshop
                 return known.Part;
             if (!File.Exists(path))
                 throw new InvalidDataException($"W folderze zestawu nie ma pliku części „{part.Name}” ({part.File}).");
-            var ready = new PartReader(_source, _decode).Load(File.ReadAllBytes(path));
+            var ready = new PartReader(_source, _decode, _textureFiles).Load(File.ReadAllBytes(path));
             _ready[part.File] = (time, ready); // Kopie części czytają ten sam plik, więc mają też wspólne tekstury.
             return ready;
         }

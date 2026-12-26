@@ -130,12 +130,21 @@
 
               <TextBlock Text="Zestaw w projektancie modeli" Style="{DynamicResource Caption}" Margin="0,0,0,2" />
               <TextBlock Text="{Binding KitsText}" Style="{StaticResource OptionalText}" Margin="0,0,0,8" />
-              <DockPanel Margin="0,0,0,12" Visibility="{Binding HasKits, Converter={StaticResource ShowWhen}}">
-                <Button x:Name="UseButton" DockPanel.Dock="Right" Content="Dodaj do zestawu" Style="{DynamicResource PrimaryButton}" Click="UseInKit" IsEnabled="{Binding CanUse}" Margin="8,0,0,0"
-                        ToolTip="Otwiera zestaw, dopasowuje zaznaczone elementy do jego jednostki i od razu je zakłada" />
-                <ComboBox x:Name="KitBox" ItemsSource="{Binding Kits}" SelectedItem="{Binding SelectedKit}" AutomationProperties.Name="Zestaw" />
-              </DockPanel>
-              <Button Content="Usuń z biblioteki" Click="RemoveItems" HorizontalAlignment="Left" ToolTip="Usuwa plik z folderu biblioteki. Zestawy mają własne kopie." />
+              <StackPanel Margin="0,0,0,12" Visibility="{Binding HasKits, Converter={StaticResource ShowWhen}}">
+                <ComboBox x:Name="KitBox" ItemsSource="{Binding Kits}" SelectedItem="{Binding SelectedKit}" Margin="0,0,0,8" AutomationProperties.Name="Zestaw" />
+                <WrapPanel>
+                  <Button x:Name="TryButton" Content="Przymierz" Style="{DynamicResource PrimaryButton}" Click="TryInKit" IsEnabled="{Binding CanUse}" Margin="0,0,8,0"
+                          ToolTip="Otwiera zestaw i pokazuje zaznaczone elementy na jego jednostce. Wybierzesz tam części i dokładność, a do zestawu trafią dopiero po zatwierdzeniu." />
+                  <Button x:Name="UseButton" Content="Dodaj do zestawu" Click="UseInKit" IsEnabled="{Binding CanUse}"
+                          ToolTip="Otwiera zestaw, dopasowuje zaznaczone elementy do jego jednostki i od razu je zakłada, w całości i z pełną dokładnością" />
+                </WrapPanel>
+              </StackPanel>
+              <TextBlock Text="Plik w bibliotece" Style="{DynamicResource Caption}" Margin="0,0,0,2" />
+              <WrapPanel>
+                <Button x:Name="ReplaceButton" Content="Podmień plik…" Click="ReplaceFile" IsEnabled="{Binding CanReplace}" Margin="0,0,8,0"
+                        ToolTip="Wskaż nową wersję, na przykład poprawioną w Blenderze. Etykiety zostają, a zestawy z częściami z tego elementu zaproponują aktualizację." />
+                <Button Content="Usuń z biblioteki" Click="RemoveItems" ToolTip="Usuwa plik z folderu biblioteki. Zestawy mają własne kopie." />
+              </WrapPanel>
             </StackPanel>
           </ScrollViewer>
         </DockPanel>
