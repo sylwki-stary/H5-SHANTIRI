@@ -58,7 +58,7 @@ internal sealed record PartChoice(string Name, MovePart? Part)
 internal sealed record JoinedRow(int Index, string Name);
 
 /// <summary>Stan widoku Animacje: projekty, a w otwartym jednostka, jej ruchy, przepis na każdy z nich, podgląd i zapis do moda. Pliki gry pozostają bez zmian.</summary>
-internal sealed class MovesModel : INotifyPropertyChanged
+internal sealed partial class MovesModel : INotifyPropertyChanged
 {
     private const double SlowestPercent = 25, FastestPercent = 300;
     private static readonly (double, double) TempoLimit = (10, 1000);
@@ -94,7 +94,15 @@ internal sealed class MovesModel : INotifyPropertyChanged
         Player.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(AnimationPlayer.Pose))
+            {
                 PropertyChanged?.Invoke(this, new(nameof(OriginalPose)));
+                FollowPlace();
+            }
+            else if (e.PropertyName == nameof(AnimationPlayer.IsPlaying))
+            {
+                _shownPose = ChosenPose;
+                ShowPose();
+            }
             else if (e.PropertyName is null)
                 ShowMove();
         };
@@ -238,8 +246,8 @@ internal sealed class MovesModel : INotifyPropertyChanged
     /// <summary>Suwaki. Zamach, uderzenie i powrót ma tylko ruch, w którym gra zapisała chwilę trafienia.</summary>
     public IReadOnlyList<PlaceRow> Rows { get; private set; } = [];
     public bool CanMirror => _unit?.Abilities.Mirror == true;
-    public bool CanHoldFeet => _unit?.Abilities.Feet == true && Edit.Power != 1;
-    public bool CanHoldWeapon => _unit?.Abilities.Weapon == true && Edit.Power != 1;
+    public bool CanHoldFeet => _unit?.Abilities.Feet == true && (Edit.Power != 1 || Edit.Poses.Count > 0);
+    public bool CanHoldWeapon => _unit?.Abilities.Weapon == true && (Edit.Power != 1 || Edit.Poses.Count > 0);
 
     public bool IsMirrored
     {
@@ -311,8 +319,13 @@ internal sealed class MovesModel : INotifyPropertyChanged
 
     public void RemoveJoined(JoinedRow row) => ChangeMix(mix => mix with { Next = [.. mix.Next.Index().Where(item => item.Index != row.Index).Select(item => item.Item)] });
 
-    // Przesunięte znaczniki dotyczyły poprzedniego złożenia.
-    private void ChangeMix(Func<MoveMix, MoveMix> change, string field = "") => Change(field, edit => change(edit.Mix) is var mix && mix == edit.Mix ? edit : edit with { Mix = mix, Markers = [] });
+    // Przesunięte znaczniki dotyczyły poprzedniego złożenia. Ustawione pozy zostają przy swojej chwili ruchu, także po przycięciu jego początku.
+    private void ChangeMix(Func<MoveMix, MoveMix> change, string field = "") => Change(field, edit => change(edit.Mix) is var mix && mix == edit.Mix ? edit : edit with
+    {
+        Mix = mix,
+        Markers = [],
+        Poses = mix.From == edit.Mix.From ? edit.Poses : [.. edit.Poses.Select(pose => pose with { Time = pose.Time + edit.Mix.From - mix.From })],
+    });
 
     // Dźwięk i efekt
 
@@ -344,6 +357,7 @@ internal sealed class MovesModel : INotifyPropertyChanged
                 .. edit.Mix.Next.Count > 0 && timing.Markers.Count(marker => marker.Marker.Text == MoveTiming.Hit) > 1 ? (string[])["Ruch ma kilka trafień. Gra zadaje obrażenia przy ostatnim."] : [],
                 .. CanJoin ? [] : (string[])["Do marszu nie da się dołączyć innego ruchu, bo gra przesuwa jednostkę z jedną prędkością przez cały klip."],
                 .. edit.IsMirrored ? (string[])["Pozostałe ruchy dalej zaczynają się w zwykłej postawie, więc przejście może być widoczne. Najlepiej odbić też postawę i marsz."] : [],
+                .. edit.Poses.Count > 0 && (edit.IsMirrored || edit.Power != 1) ? (string[])["Lustro i siła nie zmieniają ustawionych póz."] : [],
             ]);
         }
     }
@@ -479,6 +493,9 @@ internal sealed class MovesModel : INotifyPropertyChanged
         Moves = [.. unit.Animations.Select(animation => new MoveRow(animation))];
         MarkMoves();
         PropertyChanged?.Invoke(this, new(nameof(Moves)));
+        PropertyChanged?.Invoke(this, new(nameof(PoseBone)));
+        ReadPoseBones();
+        PropertyChanged?.Invoke(this, new(nameof(PoseBones)));
         _isFilling = false;
         var first = unit.Animations.FirstOrDefault(animation => animation.Name.StartsWith("attack", StringComparison.OrdinalIgnoreCase)) ?? unit.Animations[0];
         Player.Show(library, unit.Model, unit.Animations, isSame && shown?.Animation is not null ? shown : new(first), isSame);
@@ -647,6 +664,8 @@ internal sealed class MovesModel : INotifyPropertyChanged
             Rows = rows;
         foreach (var row in rows.Concat(TrimRows).Concat(ScoreRows))
             row.Refresh();
+        _blend?.Refresh();
+        _shownPose = ChosenPose;
         PropertyChanged?.Invoke(this, new(null));
     }
 

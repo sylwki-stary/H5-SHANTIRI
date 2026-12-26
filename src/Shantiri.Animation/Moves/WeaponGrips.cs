@@ -79,6 +79,15 @@ internal sealed class WeaponGrips
         return [.. near.GroupBy(item => item.Holder).Select(group => (group.Key, group.Sum(item => item.Share) / sum))];
     }
 
+    /// <summary>Broń trzymana oburącz idzie za ręką, którą ustawiono, a druga za bronią.</summary>
+    /// <param name="posed">Na ile każdą z dłoni ustawiono ręcznie.</param>
+    private static (int Holder, float Share)[] Lead((int Holder, float Share)[] holders, Dictionary<int, float> posed)
+    {
+        var (sum, most) = (posed.Values.Sum(), posed.Values.DefaultIfEmpty().Max());
+        return sum == 0 ? holders : [.. holders.SelectMany(item => item.Holder != Both ? [item]
+            : posed.Where(hand => hand.Value > 0).Select(hand => (hand.Key, item.Share * most * hand.Value / sum)).Append((Both, item.Share * (1 - most))).Where(part => part.Item2 > 0))];
+    }
+
     public static (Vector3 Position, Quaternion Rotation) Blend((int Holder, float Share)[] holders, Func<int, (Vector3 Position, Quaternion Rotation)> find)
     {
         var (position, rotation, sum) = (Vector3.Zero, Quaternion.Identity, 0f);
@@ -105,14 +114,24 @@ internal sealed class WeaponGrips
     /// <summary>Broń idzie za tym, co ją trzyma, a druga dłoń wraca na swoje miejsce na niej. Puszczona broń zostaje tam, gdzie kładzie ją gra.</summary>
     /// <param name="before">Poza, z której pochodzi chwyt.</param>
     /// <param name="holdsHands">Czy druga dłoń ma wrócić na broń.</param>
-    public void Hold(BoneTransform[] pose, BonePlace[] world, BonePlace[] before, Grip grip, float time, bool holdsHands)
+    /// <param name="offsets">Zmiany kości z ustawionej pozy albo null.</param>
+    public void Hold(BoneTransform[] pose, BonePlace[] world, BonePlace[] before, Grip grip, float time, bool holdsHands, BoneOffset[]? offsets = null)
     {
         var bone = grip.Weapon.Bone;
-        var holders = FindHolders(grip, time);
+        var posed = grip.Hands.Keys.ToDictionary(hand => hand.End, hand => offsets is null ? 0 : _rig.FindOwn(hand, _rig.Hands).Max(own => offsets[own].Share));
+        var holders = Lead(FindHolders(grip, time), posed);
         if (grip.Weapon.IsFree)
         {
             var (position, rotation) = Blend(holders, Follow);
             _rig.SetWorld(pose, world, bone, position, rotation);
+        }
+        if (offsets?[bone] is { Share: > 0 } offset)
+        {
+            // Broń obraca się w dłoni, która ją trzyma.
+            var (pivot, _) = Blend(holders, holder => (holder == Both ? grip.Hands.Keys.Aggregate(Vector3.Zero, (sum, hand) => sum + world[hand.End].Position / grip.Hands.Count) : world[holder < 0 ? bone : holder].Position, Quaternion.Identity));
+            var turned = Quaternion.Normalize(world[bone].Rotation * offset.Turn);
+            var way = Vector3.Transform(world[bone].Position - pivot, turned * Quaternion.Conjugate(world[bone].Rotation));
+            _rig.SetWorld(pose, world, bone, pivot + way + offset.Move, turned);
         }
         if (!holdsHands || !grip.Weapon.TakesTwoHands)
             return;
@@ -121,7 +140,7 @@ internal sealed class WeaponGrips
             // Dłoń, za którą poszła broń, już ją trzyma. Broń schowana przy pasie nie ma ciągnąć dłoni.
             var isHeld = holders.Where(item => item.Holder == Both || item.Holder != hand.End && grip.Hands.Keys.Any(other => other.End == item.Holder)).Sum(item => item.Share);
             var near = Math.Clamp((FindDistance(grip.Weapon, before, hand.End) - closest - _rig.Size * 0.03f) / (_rig.Size * 0.1f), 0, 1);
-            var helps = isHeld * (1 - near * near * (3 - 2 * near));
+            var helps = isHeld * (1 - near * near * (3 - 2 * near)) * (1 - posed[hand.End]);
             if (helps <= 0)
                 continue;
             var turn = Quaternion.Normalize(world[bone].Rotation * Quaternion.Conjugate(before[bone].Rotation));

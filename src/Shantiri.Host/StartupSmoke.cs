@@ -229,7 +229,7 @@ internal static class StartupSmoke
         session.Cache = CacheSize.Automatic;
     }
 
-    /// <summary>Dokłada do gry jednostkę ze szkieletem, zmienia tempo jej ruchu, zapisuje je w modzie, przywraca oryginał, cofa, dołącza drugi ruch i zakłada drugi projekt.</summary>
+    /// <summary>Dokłada do gry jednostkę ze szkieletem, zmienia tempo jej ruchu, ustawia pozę, zapisuje je w modzie, przywraca oryginał, cofa, dołącza drugi ruch i zakłada drugi projekt.</summary>
     private static async Task CheckMoves(MainWindow window, CoreSession session, string game, StringWriter errors)
     {
         const string unit = "Characters/Moving.(Character).xdb";
@@ -238,13 +238,14 @@ internal static class StartupSmoke
             Add(unit, "<Character><Model href=\"Moving.(Model).xdb#xpointer(/Model)\"/><ArenaAnimSet href=\"Moving.(AnimSet).xdb#xpointer(/AnimSet)\"/></Character>"u8.ToArray());
             Add("Characters/Moving.(Model).xdb", """
                 <Model>
-                  <Geometry href="#n:inline(Geometry)" id="g"><Geometry><uid>00000000-0000-0000-0000-000000000001</uid><NumMeshes>1</NumMeshes></Geometry></Geometry>
+                  <Geometry href="#n:inline(Geometry)" id="g"><Geometry><uid>00000000-0000-0000-0000-000000000006</uid><NumMeshes>1</NumMeshes></Geometry></Geometry>
                   <Skeleton href="#n:inline(Skeleton)" id="s"><Skeleton><uid>00000000-0000-0000-0000-000000000005</uid></Skeleton></Skeleton>
                 </Model>
                 """u8.ToArray());
             Add("Characters/Moving.(AnimSet).xdb", "<AnimSet><animations><Item><Kind>attack00</Kind><Anim href=\"Moving.(BasicSkelAnim).xdb#xpointer(/BasicSkelAnim)\"/></Item></animations></AnimSet>"u8.ToArray());
             Add("Characters/Moving.(BasicSkelAnim).xdb", "<BasicSkelAnim><uid>00000000-0000-0000-0000-000000000002</uid></BasicSkelAnim>"u8.ToArray());
             Add("bin/Skeletons/00000000-0000-0000-0000-000000000005", CreateSkeleton());
+            Add("bin/Geometries/00000000-0000-0000-0000-000000000006", CreateGeometry(hasBones: true));
 
             void Add(string name, byte[] content)
             {
@@ -281,6 +282,7 @@ internal static class StartupSmoke
         Find<ComboBox>(view).First(box => box.Name == "NextBox").SelectedIndex = 0;
         if (!await WaitFor(() => timeline.Timing is { Duration: > 59 and < 60 } && Find<ItemsControl>(view).First(list => list.Name == "JoinedItems").Items.Count == 1))
             errors.WriteLine($"Drugi ruch nie dołączył się do pierwszego. {ReadTexts()}");
+        await CheckPoses();
         // Drugi projekt tej samej jednostki zaczyna od ruchów z gry, a pierwszy zostaje przy swoich.
         Find<ListBox>(view).First(list => list.Name == "Tabs").SelectedIndex = 0;
         await Task.Delay(100);
@@ -293,6 +295,32 @@ internal static class StartupSmoke
         window.Shell.GoBack();
         if (!await WaitFor(() => timeline.Timing is { Duration: > 59 and < 60 }))
             errors.WriteLine($"„Wstecz” nie wróciło do pierwszego projektu ruchów. {ReadTexts()}");
+
+        // Poza powstaje w chwili, na której stoi podgląd, kopia trafia w inną, a „Usuń pozę” i „Cofnij” działają na nich po kolei.
+        async Task CheckPoses()
+        {
+            var viewport = Find<ModelViewport>(view).First(known => known.Name == "Viewport");
+            Find<CheckBox>(view).First(box => box.Name == "PosingBox").IsChecked = true;
+            timeline.Place = 10;
+            Find<ComboBox>(view).First(box => box.Name == "BoneBox").SelectedIndex = 0;
+            if (!await WaitFor(() => viewport is { Placed: not null, ChosenBone: not null, Bones.Count: > 0 } && IsEnabled("AddPoseButton")))
+                errors.WriteLine($"Nie da się wybrać kości do ustawienia pozy. {ReadTexts()}");
+            Click("AddPoseButton");
+            await WaitFor(() => IsEnabled("CopyPoseButton"));
+            Click("CopyPoseButton");
+            timeline.Place = 20;
+            await WaitFor(() => IsEnabled("PastePoseButton"));
+            Click("PastePoseButton");
+            if (!await WaitFor(() => timeline is { Poses.Count: 2, ChosenPose: 1 }))
+                errors.WriteLine($"Skopiowana poza nie trafiła na oś czasu. {ReadTexts()}");
+            Click("RemovePoseButton");
+            if (!await WaitFor(() => timeline is { Poses.Count: 1, ChosenPose: null }))
+                errors.WriteLine("Poza nie zniknęła z osi czasu.");
+            Click("UndoButton");
+            if (!await WaitFor(() => timeline.Poses?.Count == 2))
+                errors.WriteLine("„Cofnij” nie przywróciło usuniętej pozy.");
+            Find<CheckBox>(view).First(box => box.Name == "PosingBox").IsChecked = false;
+        }
 
         string ReadTexts() => string.Join(' ', Find<TextBlock>(view).Where(text => text.IsVisible).Select(text => text.Text));
 
@@ -968,10 +996,11 @@ internal static class StartupSmoke
     }
 
     /// <summary>Siatka z jednym trójkątem, w blokach: numer, długość razy dwa, treść.</summary>
-    private static byte[] CreateGeometry()
+    /// <param name="hasBones">Rusza nią pierwsza kość szkieletu.</param>
+    private static byte[] CreateGeometry(bool hasBones = false)
     {
         byte[] positions = [.. new float[] { 0, 0, 0, 1, 0, 0, 0, 0, 1 }.SelectMany(BitConverter.GetBytes)];
-        byte[] part = [.. Vector(2, 3, positions), .. Vector(3, 3, new byte[60]), .. Vector(5, 3, [0, 0, 1, 0, 2, 0]), .. Vector(7, 1, [0, 0, 1, 0, 2, 0])];
+        byte[] part = [.. Vector(2, 3, positions), .. Vector(3, 3, new byte[60]), .. hasBones ? Vector(4, 3, new byte[72]) : [], .. Vector(5, 3, [0, 0, 1, 0, 2, 0]), .. Vector(7, 1, [0, 0, 1, 0, 2, 0])];
         return Block(1, Block(2, Block(1, Block(1, part))));
 
         static byte[] Vector(byte tag, int count, byte[] data) => Block(tag, [.. Block(1, BitConverter.GetBytes(count)), .. Block(2, data)]);

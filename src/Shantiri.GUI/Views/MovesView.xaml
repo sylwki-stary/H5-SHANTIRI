@@ -139,9 +139,9 @@
             <TextBlock Text="{Binding EmptyText}" Style="{StaticResource OptionalText}" MaxWidth="460" HorizontalAlignment="Center" VerticalAlignment="Center" />
             <DockPanel Visibility="{Binding IsReady, Converter={StaticResource ShowWhen}}">
               <StackPanel DockPanel.Dock="Bottom">
-                <views:MoveTimeline x:Name="Timeline" Timing="{Binding Timing}" Place="{Binding Player.Time}" Margin="0,8,0,0" TrackBrush="{DynamicResource ButtonBackground}" StrikeBrush="{DynamicResource Selection}"
-                                    MarkerBrush="{DynamicResource SecondaryText}" HitBrush="{DynamicResource Accent}" PlaceBrush="{DynamicResource PrimaryText}" AutomationProperties.Name="Oś czasu ruchu"
-                                    ToolTip="Kliknij oś, żeby przejść do tej chwili. Przeciągnij znacznik, żeby przenieść go do innej pozy. „Trafienie” to chwila, w której cel dostaje cios. „Wejście” i „wyjście” to miejsca, w których gra łączy ten ruch z sąsiednimi." />
+                <views:MoveTimeline x:Name="Timeline" Timing="{Binding Timing}" Place="{Binding Player.Time}" Poses="{Binding Poses, Mode=OneWay}" ChosenPose="{Binding ChosenPose, Mode=OneWay}" Margin="0,8,0,0" TrackBrush="{DynamicResource ButtonBackground}" StrikeBrush="{DynamicResource Selection}"
+                                    MarkerBrush="{DynamicResource SecondaryText}" HitBrush="{DynamicResource Accent}" PlaceBrush="{DynamicResource PrimaryText}" PoseBrush="{DynamicResource SuccessText}" AutomationProperties.Name="Oś czasu ruchu"
+                                    ToolTip="Kliknij oś, żeby przejść do tej chwili. Przeciągnij znacznik, żeby przenieść go do innej pozy. „Trafienie” to chwila, w której cel dostaje cios. „Wejście” i „wyjście” to miejsca, w których gra łączy ten ruch z sąsiednimi. Romb to ustawiona poza: kliknij ją, przeciągnij albo usuń klawiszem Delete." />
                 <DockPanel Margin="0,8,0,0">
                   <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                     <CheckBox x:Name="CompareBox" Content="Oryginał obok" IsChecked="{Binding IsComparing}" VerticalAlignment="Center" Margin="12,0,0,0" ToolTip="Ruch z gry, w swoim tempie i od tej samej chwili" />
@@ -174,6 +174,7 @@
                 </Grid.ColumnDefinitions>
                 <views:ModelViewport x:Name="Viewport" Grid.Column="1" Subject="{Binding Title, Mode=OneWay}" Model="{Binding Model, Mode=OneWay}" Pose="{Binding Player.Pose, Mode=OneWay}" Light="{Binding Lighting.Light}"
                                      Options="{Binding Preview, Mode=OneWay}" SharpTextures="{Binding SharpTextures, Mode=OneWay}" Renderer="{Binding Renderer}" Background="{DynamicResource FrameBackground}"
+                                     Bones="{Binding PosePoints, Mode=OneWay}" ChosenBone="{Binding ChosenBone, Mode=OneWay}" Placed="{Binding PoseTarget, Mode=OneWay}" BonePicked="PickBone" PlaceDragged="DragBone" Painted="EndBoneDrag"
                                      AutomationProperties.Name="Zmieniony ruch" FocusVisualStyle="{DynamicResource FocusFrameInside}" />
                 <views:PreviewBar Grid.Column="1" Viewport="{Binding ElementName=Viewport}" />
                 <views:ModelViewport x:Name="OriginalViewport" Leader="{Binding ElementName=Viewport}" Model="{Binding OriginalModel, Mode=OneWay}" Pose="{Binding OriginalPose, Mode=OneWay}" Light="{Binding Lighting.Light}"
@@ -227,10 +228,35 @@
             <ScrollViewer x:Name="Page" VerticalScrollBarVisibility="Auto" Focusable="False">
               <StackPanel IsEnabled="{Binding HasMove}" Margin="0,0,8,0">
                 <ItemsControl x:Name="MoveSliders" ItemsSource="{Binding Rows}" ItemTemplate="{StaticResource MoveSlider}" Focusable="False" />
-                <CheckBox x:Name="FeetBox" Content="Stopy na ziemi" IsChecked="{Binding HoldsFeet}" IsEnabled="{Binding CanHoldFeet}" Margin="0,2,0,6" ToolTip="Przy innej sile stopy zostają tam, gdzie stawia je gra." />
-                <CheckBox x:Name="WeaponBox" Content="Dłonie na broni" IsChecked="{Binding HoldsWeapon}" IsEnabled="{Binding CanHoldWeapon}" Margin="0,0,0,12" ToolTip="Przy innej sile druga dłoń nie odrywa się od broni." />
+                <CheckBox x:Name="FeetBox" Content="Stopy na ziemi" IsChecked="{Binding HoldsFeet}" IsEnabled="{Binding CanHoldFeet}" Margin="0,2,0,6" ToolTip="Przy innej sile i w Twoich pozach stopy zostają tam, gdzie stawia je gra." />
+                <CheckBox x:Name="WeaponBox" Content="Dłonie na broni" IsChecked="{Binding HoldsWeapon}" IsEnabled="{Binding CanHoldWeapon}" Margin="0,0,0,12" ToolTip="Przy innej sile i w Twoich pozach druga dłoń nie odrywa się od broni." />
                 <CheckBox x:Name="MirrorBox" Content="Lustro" IsChecked="{Binding IsMirrored}" IsEnabled="{Binding CanMirror}" Margin="0,0,0,6" ToolTip="Lewa strona robi to, co prawa. Broń przechodzi do drugiej ręki." />
                 <CheckBox x:Name="ReverseBox" Content="Od tyłu" IsChecked="{Binding IsReversed}" Margin="0,0,0,12" ToolTip="Ruch gra od końca do początku." />
+                <TextBlock Text="Własne pozy" Style="{DynamicResource SectionHeading}" Margin="0,4,0,6" />
+                <CheckBox x:Name="PosingBox" Content="Ustawiaj na podglądzie" IsChecked="{Binding IsPosing}" IsEnabled="{Binding CanPose}" Margin="0,0,0,8"
+                          ToolTip="Zatrzymuje ruch i pokazuje kości. Obróć rękę, głowę albo broń kolorowymi pierścieniami, a program płynnie połączy tę pozę z resztą ruchu." />
+                <StackPanel x:Name="PosePanel" Visibility="{Binding IsPosing, Converter={StaticResource ShowWhen}}" Margin="0,0,0,8">
+                  <TextBlock Text="Stań na osi czasu w wybranej chwili, kliknij kość i pociągnij za uchwyt." Style="{DynamicResource Secondary}" TextWrapping="Wrap" Margin="0,0,0,8" />
+                  <ComboBox x:Name="BoneBox" PreviewMouseWheel="ScrollPage" ItemsSource="{Binding PoseBones}" SelectedItem="{Binding PoseBone}" DisplayMemberPath="Name" Margin="0,0,0,8" AutomationProperties.Name="Kość do ustawienia" />
+                  <WrapPanel IsEnabled="{Binding HasPoseBone}" Margin="0,0,0,4">
+                    <RadioButton x:Name="TurnBoneRadio" Content="Obróć" IsChecked="{Binding IsTurningBone}" GroupName="PoseTool" Margin="0,0,16,4" />
+                    <RadioButton x:Name="MoveBoneRadio" Content="Przesuń" IsChecked="{Binding IsMovingBone}" IsEnabled="{Binding CanMoveBone}" GroupName="PoseTool" Margin="0,0,0,4" ToolTipService.ShowOnDisabled="True"
+                                 ToolTip="Przesunąć można biodra, broń, dłoń i stopę. Dłoń i stopa same zginają łokieć i kolano." />
+                  </WrapPanel>
+                  <WrapPanel>
+                    <Button x:Name="AddPoseButton" Content="Dodaj pozę" Click="AddPose" IsEnabled="{Binding CanAddPose}" Margin="0,0,8,8" ToolTip="Zapamiętuje w tej chwili to, co widać. Ruch między sąsiednimi pozami przechodzi od jednej do drugiej." />
+                    <Button x:Name="CopyPoseButton" Content="Kopiuj" Click="CopyPose" IsEnabled="{Binding HasPose}" Margin="0,0,8,8" ToolTip="Kopiuje pozę, na której stoi podgląd" />
+                    <Button x:Name="PastePoseButton" Content="Wklej" Click="PastePose" IsEnabled="{Binding CanPastePose}" Margin="0,0,8,8" ToolTip="Wstawia skopiowaną pozę w tej chwili, także w innym ruchu" />
+                    <Button x:Name="RemovePoseButton" Content="Usuń pozę" Click="RemovePose" IsEnabled="{Binding HasPose}" Margin="0,0,8,8" />
+                    <Button x:Name="ResetBoneButton" Content="Kość jak w grze" Click="ResetBone" IsEnabled="{Binding CanResetBone}" Margin="0,0,0,8" ToolTip="Zaznaczona kość wraca w tej pozie do ruchu z gry" />
+                  </WrapPanel>
+                  <!-- Tekst jest pod przyciskami, bo ma różną długość, a przyciski nie mogą uciekać spod myszy. -->
+                  <TextBlock x:Name="PoseBlock" Text="{Binding PoseText}" Style="{StaticResource OptionalText}" Margin="0,0,0,8" />
+                  <StackPanel IsEnabled="{Binding HasPose}">
+                    <ItemsControl x:Name="PoseSliders" ItemsSource="{Binding PoseRows}" ItemTemplate="{StaticResource MoveSlider}" Focusable="False" ToolTip="Tyle trwa wejście w pierwszą pozę i wyjście z ostatniej. Między pozami ruch przechodzi od jednej do drugiej." />
+                    <CheckBox x:Name="HoldBox" Content="Trzymaj do brzegu ruchu" IsChecked="{Binding HoldsPose}" ToolTip="Pierwsza poza obowiązuje już od początku ruchu, a ostatnia aż do końca. Jedna taka poza zmienia cały ruch." />
+                  </StackPanel>
+                </StackPanel>
                 <TextBlock Text="Składanie" Style="{DynamicResource SectionHeading}" Margin="0,4,0,6" />
                 <ItemsControl x:Name="TrimSliders" ItemsSource="{Binding TrimRows}" ItemTemplate="{StaticResource MoveSlider}" Focusable="False" />
                 <StackPanel IsEnabled="{Binding CanMix}">

@@ -32,6 +32,8 @@ public partial class MovesView : UserControl, IResourceView, IPlaceView
                 model.Settle();
         };
         Timeline.MarkerMoved += (index, time) => Model.MoveMarker(index, time);
+        Timeline.PoseMoved += (index, time) => Model.ShiftPose(index, time);
+        Timeline.PoseRemoved += () => Model.RemovePose();
         Timeline.Held += isHeld =>
         {
             Model.Player.IsHeld = isHeld;
@@ -113,6 +115,22 @@ public partial class MovesView : UserControl, IResourceView, IPlaceView
     private void TogglePlaying(object sender, RoutedEventArgs e) => Model.Player.TogglePlaying();
 
     private void ResetCamera(object sender, RoutedEventArgs e) => Viewport.ResetCamera();
+
+    private void PickBone(int bone) => Model.PickBone(bone);
+
+    private void DragBone(PlaceDrag drag) => Model.DragBone(drag);
+
+    private void EndBoneDrag() => Model.EndBoneDrag();
+
+    private void AddPose(object sender, RoutedEventArgs e) => Model.AddPose();
+
+    private void CopyPose(object sender, RoutedEventArgs e) => Model.CopyPose();
+
+    private void PastePose(object sender, RoutedEventArgs e) => Model.PastePose();
+
+    private void RemovePose(object sender, RoutedEventArgs e) => Model.RemovePose();
+
+    private void ResetBone(object sender, RoutedEventArgs e) => Model.ResetBone();
 
     private void EndSliding(object sender, DragCompletedEventArgs e) => Model.EndEdit();
 

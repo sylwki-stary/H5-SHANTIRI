@@ -22,6 +22,19 @@ public sealed class MoveShaper : IMoveShaper
         return new(rig.HasSides, rig.Feet.Count > 0, rig.Weapons.Count > 0 && rig.Hands.Count > 0, rig.HasParts);
     }
 
+    public IReadOnlyList<PoseBone> FindPoseBones(ModelContent model)
+    {
+        if (model.Skeleton is not { Bones.Count: > 0 } skeleton)
+            return [];
+        var rig = new MoveRig(model);
+        var isUseful = ModelBones.Find(skeleton, model.Parts.Select(part => part.Mesh)).Select(bone => !bone.IsFree).ToArray();
+        // Kość główna to zwykle tylko miejsce jednostki na polu bitwy, więc liczy się dopiero wtedy, gdy sama rusza siatką.
+        for (var bone = isUseful.Length - 1; bone >= 0; bone--)
+            if (isUseful[bone] && skeleton.Bones[bone].Parent is >= 0 and var parent && skeleton.Bones[parent].Parent >= 0)
+                isUseful[parent] = true;
+        return [.. Enumerable.Range(0, isUseful.Length).Where(bone => isUseful[bone]).Select(bone => new PoseBone(bone, rig.CanMove(bone)))];
+    }
+
     public MixedMove Compose(ModelContent model, ModelAnimation animation, AnimationContent original, MoveMix mix, Func<string, (string Name, AnimationContent Content)> find) =>
         mix.IsEmpty || model.Skeleton is not { Bones.Count: > 0 } ? MoveMixer.Describe(animation.Key, original) : new MoveMixer(new(model), find).Mix(animation, original, mix);
 
@@ -32,14 +45,14 @@ public sealed class MoveShaper : IMoveShaper
         var clip = original.Clip;
         var timing = new MoveTiming(clip, edit);
         var steps = Math.Max(2, (int)MathF.Ceiling(timing.Duration / Math.Clamp(clip.TimeStep, 1 / 120f, LongestStep) - 1e-3f) + 1);
-        // Poza trafienia ma własną klatkę, żeby szybkie uderzenie nie traciło swojego szczytu między dwiema innymi.
+        // Poza trafienia i każda ustawiona mają własną klatkę, żeby szybkie uderzenie nie traciło swojego szczytu między dwiema innymi.
         float[] times = [.. Enumerable.Range(0, steps).Select(frame => timing.Duration * frame / (steps - 1))];
-        times = [.. times, .. timing.Markers.Select(marker => marker.Marker.Time).Where(time => time < timing.Duration && times.All(other => Math.Abs(other - time) > 1e-3f)).Distinct()];
+        times = [.. times, .. timing.Markers.Select(marker => marker.Marker.Time).Concat(edit.Poses.Where(pose => pose.Time >= 0 && pose.Time <= clip.Duration).Select(pose => timing.ToNew(pose.Time))).Where(time => time < timing.Duration && times.All(other => Math.Abs(other - time) > 1e-3f)).Distinct()];
         Array.Sort(times);
         var count = times.Length;
         float[] sources = [.. times.Select(timing.ToSource)];
 
-        var shaper = new Frames(new(model), clip, original.MovementSpeed, IsLooped(name), edit);
+        var shaper = new Frames(new(model), clip, original.MovementSpeed, PoseTrack.IsLooped(name), edit);
         var speed = original.MovementSpeed * clip.Duration / timing.Duration;
         var poses = new BoneTransform[count][];
         Parallel.For(0, count, frame => poses[frame] = shaper.Create(sources[frame], times[frame] * speed));
@@ -65,11 +78,6 @@ public sealed class MoveShaper : IMoveShaper
         };
     }
 
-    /// <summary>Animacje, które gra powtarza, dopóki jednostka czeka albo idzie.</summary>
-    // H5-Render: docs/pseudocode/animation.md (kolejka klipów)
-    internal static bool IsLooped(string names) => names.Split(", ").Any(name => name.StartsWith("idle", StringComparison.OrdinalIgnoreCase)
-        || name.StartsWith("move", StringComparison.OrdinalIgnoreCase) && !name.Contains("start", StringComparison.OrdinalIgnoreCase) && !name.Contains("end", StringComparison.OrdinalIgnoreCase));
-
     /// <summary>Pozy zmienionego ruchu. Po utworzeniu niczego nie zmienia, więc klatki mogą powstawać równolegle.</summary>
     private sealed class Frames
     {
@@ -79,6 +87,7 @@ public sealed class MoveShaper : IMoveShaper
         private readonly MoveEdit _edit;
         private readonly BoneTransform[]? _center; // Null, gdy środek ruchu zmienia się w czasie.
         private readonly WeaponGrips? _grips;
+        private readonly PoseTrack? _track;
         private readonly WeaponGrips? _held; // Kto trzyma broń w ruchu przed odbiciem.
 
         public Frames(MoveRig rig, ClipContent clip, float speed, bool isLooped, MoveEdit edit)
@@ -86,6 +95,11 @@ public sealed class MoveShaper : IMoveShaper
             (_rig, _poses, _duration, _edit) = (rig, new(rig, clip, speed), clip.Duration, edit);
             if (edit.IsMirrored)
                 _held = new(rig, clip.Duration, _poses.Place);
+            if (edit.Power == 1 && edit.Poses.Count == 0)
+                return;
+            _grips = new(rig, clip.Duration, Read);
+            if (edit.Poses.Count > 0)
+                _track = new(edit.Poses, clip.Duration, isLooped);
             if (edit.Power == 1)
                 return;
             var samples = Enumerable.Range(0, MeanSamples).Select(i => Read(clip.Duration * i / MeanSamples)).ToArray();
@@ -93,7 +107,6 @@ public sealed class MoveShaper : IMoveShaper
             // Postawa i marsz wychylają się w obie strony od średniej pozy. Cios zaczyna i kończy się w postawie, więc rośnie od niej i nie skacze przy cięciu.
             // Śmierć kończy się inaczej, niż zaczyna, dlatego jej środek idzie razem z ruchem.
             _center = isLooped ? FindMean(samples) : first.Zip(last).All(pair => Math.Abs(Quaternion.Dot(pair.First.Rotation, pair.Second.Rotation)) > SamePose) ? first : null;
-            _grips = new(rig, clip.Duration, Read);
         }
 
         /// <param name="time">Chwila klipu z gry.</param>
@@ -103,6 +116,8 @@ public sealed class MoveShaper : IMoveShaper
             var pose = Read(time);
             if (_edit.Power != 1)
                 pose = Strengthen(pose, time, _center ?? FindMean([.. Enumerable.Range(0, WindowSamples).Select(i => Read(Math.Clamp(time + Window * (2f * i / (WindowSamples - 1) - 1), 0, _duration)))]));
+            if (_track is not null)
+                pose = Arrange(pose, time);
             return _poses.Travel(pose, -travel);
         }
 
@@ -173,6 +188,49 @@ public sealed class MoveShaper : IMoveShaper
             }
             foreach (var grip in _grips!.All)
                 _grips.Hold(result, world, before, grip, time, _edit.HoldsWeapon);
+            return result;
+        }
+
+        /// <summary>Dokłada ustawione pozy. Obrócone ciało zostawia stopy na ziemi, a broń idzie za dłonią, którą obrócono.</summary>
+        private BoneTransform[] Arrange(BoneTransform[] pose, float time)
+        {
+            BoneOffset[] offsets = [.. _rig.Skeleton.Bones.Select(bone => _track!.Find(bone.Name, time))];
+            if (offsets.All(offset => offset.Share == 0))
+                return pose;
+            var before = _rig.ToWorld(pose);
+            BoneTransform[] result = [.. pose];
+            var weapons = _grips!.All.Select(grip => grip.Weapon.Bone).ToHashSet();
+            var held = _edit.HoldsFeet ? _rig.Feet.Select(foot => foot.End).ToHashSet() : [];
+            for (var bone = 0; bone < pose.Length; bone++)
+                if (offsets[bone].Share > 0 && !weapons.Contains(bone) && !held.Contains(bone))
+                    result[bone] = pose[bone] with { Rotation = Quaternion.Normalize(pose[bone].Rotation * offsets[bone].Turn) };
+            var world = _rig.ToWorld(result);
+            for (var bone = 0; bone < pose.Length; bone++)
+                if (offsets[bone].Move != default && !weapons.Contains(bone) && _rig.IsCarrier(bone))
+                    _rig.SetWorld(result, world, bone, world[bone].Position + offsets[bone].Move, world[bone].Rotation);
+
+            foreach (var hand in _rig.Hands.Where(hand => offsets[hand.End].Move != default))
+                _rig.Reach(result, world, hand, world[hand.End].Position + offsets[hand.End].Move, world[hand.End].Rotation);
+            if (_edit.HoldsFeet)
+            {
+                // Noga ustawiona ręcznie stoi tak, jak ją ustawiono.
+                BonePlace[] wanted = [.. before];
+                foreach (var foot in _rig.Feet)
+                {
+                    var free = _rig.FindOwn(foot, _rig.Feet).Where(bone => bone != foot.End).Max(bone => offsets[bone].Share);
+                    var turn = Quaternion.Slerp(before[foot.End].Rotation, world[foot.End].Rotation, free);
+                    wanted[foot.End] = new(Matrix4x4.CreateTranslation(Vector3.Lerp(before[foot.End].Position, world[foot.End].Position, free) + offsets[foot.End].Move), Quaternion.Normalize(turn * offsets[foot.End].Turn));
+                }
+                foreach (var foot in _rig.Feet)
+                    _rig.Approach(result, world, foot, wanted);
+                foreach (var foot in _rig.Feet)
+                    _rig.Reach(result, world, foot, wanted[foot.End].Position, wanted[foot.End].Rotation);
+            }
+            else
+                foreach (var foot in _rig.Feet.Where(foot => offsets[foot.End].Move != default))
+                    _rig.Reach(result, world, foot, world[foot.End].Position + offsets[foot.End].Move, world[foot.End].Rotation);
+            foreach (var grip in _grips.All)
+                _grips.Hold(result, world, before, grip, time, _edit.HoldsWeapon, offsets);
             return result;
         }
 
