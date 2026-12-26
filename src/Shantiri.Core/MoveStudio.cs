@@ -23,6 +23,12 @@ public interface IMoveShaper
     /// <param name="find">Podaje nazwę i animację z gry według klucza.</param>
     MixedMove Compose(ModelContent model, ModelAnimation animation, AnimationContent original, MoveMix mix, Func<string, (string Name, AnimationContent Content)> find);
 
+    /// <summary>Przenosi ruch innej jednostki na szkielet tej.</summary>
+    /// <param name="stance">Ruch, od którego pierwszej klatki jednostka stoi w swojej postawie.</param>
+    /// <param name="donorStance">To samo u jednostki, od której jest ruch.</param>
+    /// <exception cref="InvalidDataException">Budowa jednostek za bardzo się różni.</exception>
+    AnimationContent Transfer(ModelContent model, AnimationContent stance, ModelContent donor, AnimationContent donorStance, string name, AnimationContent content);
+
     /// <param name="name">Nazwa animacji. Postawa i marsz powtarzają się, więc ich siła liczy się od średniej pozy.</param>
     /// <param name="original">Animacja z gry albo wynik <see cref="Compose"/>.</param>
     /// <returns>Ta sama animacja z nowym klipem. Przepis bez zmian oddaje animację bez zmian.</returns>
@@ -44,7 +50,11 @@ public sealed record MoveCheck(IReadOnlyList<string> Sharers, IReadOnlyList<stri
 /// <summary>Ruch gotowy do pokazania.</summary>
 /// <param name="Source">Złożony ruch przed zmianą tempa. Do jego chwil odnosi się <see cref="MoveTiming"/>. Bez składania to animacja z gry.</param>
 /// <param name="Content">Animacja po wszystkich zmianach.</param>
-public sealed record ShownMove(AnimationContent Source, AnimationContent Content);
+public sealed record ShownMove(AnimationContent Source, AnimationContent Content)
+{
+    /// <summary>Cały klip, z którego wycięto kawałek. Null, gdy to klip z gry.</summary>
+    public AnimationContent? Base { get; init; }
+}
 
 /// <summary>Otwiera i zapisuje ruchy jednostek. Implementuje to moduł Assets. Każda metoda czyta albo zapisuje pliki, więc wołaj ją poza wątkiem okna.</summary>
 public interface IMoveStudio
@@ -52,6 +62,11 @@ public interface IMoveStudio
     /// <param name="library">Spis z powiązaniami.</param>
     /// <exception cref="InvalidDataException">Obiekt nie ma modelu ze szkieletem albo animacji. Powód jest w treści.</exception>
     MoveUnit Open(IResourceLibrary library, ResourceFile file);
+
+    /// <summary>Otwiera jednostkę, od której przyjdą ruchy. W przepisie wskazuje je <see cref="BorrowedMove"/> z tą ścieżką i kluczem animacji.</summary>
+    /// <param name="path">Plik postaci. Liczą się jej ruchy z gry, bez zmian zapisanych w modach przez SHANTIRI.</param>
+    /// <exception cref="InvalidDataException">Nie ma takiej jednostki albo jej budowa jest zbyt różna.</exception>
+    MoveUnit OpenDonor(IResourceLibrary library, MoveUnit unit, string path);
 
     /// <summary>Animacja z gry po zmianach, dokładnie taka, jaka trafi do moda.</summary>
     ShownMove Show(IResourceLibrary library, MoveUnit unit, ModelAnimation animation, MoveEdit edit);

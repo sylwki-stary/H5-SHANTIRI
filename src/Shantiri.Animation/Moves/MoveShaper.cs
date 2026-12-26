@@ -11,7 +11,6 @@ public sealed class MoveShaper : IMoveShaper
     private const int MeanSamples = 24;
     private const float Window = 0.35f; // Sekundy w każdą stronę.
     private const int WindowSamples = 9;
-    private const float SamePose = 0.94f; // cos połowy kąta, około 40°
     private const float MostForward = 1.3f;
 
     public MoveAbilities Check(ModelContent model)
@@ -36,7 +35,24 @@ public sealed class MoveShaper : IMoveShaper
     }
 
     public MixedMove Compose(ModelContent model, ModelAnimation animation, AnimationContent original, MoveMix mix, Func<string, (string Name, AnimationContent Content)> find) =>
-        mix.IsEmpty || model.Skeleton is not { Bones.Count: > 0 } ? MoveMixer.Describe(animation.Key, original) : new MoveMixer(new(model), find).Mix(animation, original, mix);
+        mix.IsEmpty || model.Skeleton is not { Bones.Count: > 0 } ? MoveMixer.Describe(animation.Key, original)
+        : mix.Base is { } key ? Rebase(animation, original, find(key).Content, mix, new(new(model), find)) : new MoveMixer(new(model), find).Mix(animation, original, mix);
+
+    public AnimationContent Transfer(ModelContent model, AnimationContent stance, ModelContent donor, AnimationContent donorStance, string name, AnimationContent content)
+    {
+        var (own, other) = (new MoveRig(model), new MoveRig(donor));
+        return new MoveTransfer(own, new ClipPoses(own, stance.Clip, stance.MovementSpeed).Place(0), other, new ClipPoses(other, donorStance.Clip, donorStance.MovementSpeed).Place(0)).Transfer(name, content);
+    }
+
+    private static MixedMove Rebase(ModelAnimation animation, AnimationContent original, AnimationContent other, MoveMix mix, MoveMixer mixer)
+    {
+        var source = MoveMixer.Replace(original, other);
+        var mixed = mix with { Base = null } is { IsEmpty: false } rest ? mixer.Mix(animation, source, rest) : MoveMixer.Describe(animation.Key, source);
+        // Dźwięk i efekt zostają własne, więc ich trafienie jest tam, gdzie w klipie z gry.
+        float? hit = original.Clip.Markers.FirstOrDefault(marker => marker.Text == MoveTiming.Hit) is { Text: not null } marker ? marker.Time : null;
+        var first = mixed.Segments[0] with { SourceStart = 0, Hit = mixed.Segments[0].Hit is { } known && hit is { } time ? (known.Index, time) : null };
+        return mixed with { Base = source, Segments = [first, .. mixed.Segments.Skip(1)] };
+    }
 
     public AnimationContent Shape(ModelContent model, string name, AnimationContent original, MoveEdit edit)
     {
@@ -106,7 +122,7 @@ public sealed class MoveShaper : IMoveShaper
             var (first, last) = (Read(0), Read(clip.Duration));
             // Postawa i marsz wychylają się w obie strony od średniej pozy. Cios zaczyna i kończy się w postawie, więc rośnie od niej i nie skacze przy cięciu.
             // Śmierć kończy się inaczej, niż zaczyna, dlatego jej środek idzie razem z ruchem.
-            _center = isLooped ? FindMean(samples) : first.Zip(last).All(pair => Math.Abs(Quaternion.Dot(pair.First.Rotation, pair.Second.Rotation)) > SamePose) ? first : null;
+            _center = isLooped ? FindMean(samples) : MoveMixer.IsSame(first, last) ? first : null;
         }
 
         /// <param name="time">Chwila klipu z gry.</param>

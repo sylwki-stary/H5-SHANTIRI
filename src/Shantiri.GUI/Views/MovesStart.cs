@@ -4,13 +4,16 @@ using Shantiri.Core;
 namespace Shantiri.GUI.Views;
 
 /// <summary>Ekran startowy zakładki Animacje: nowy projekt dla wybranej jednostki i wszystkie dotychczasowe.</summary>
-internal sealed class MovesStart(CoreSession session) : INotifyPropertyChanged
+internal sealed class MovesStart : INotifyPropertyChanged
 {
-    private TemplateRow[] _all = [];
-    private IResourceLibrary? _library;
-    private string? _unit;
+    private readonly CoreSession _session;
     private string _suggested = "";
-    private bool _isFilling;
+
+    public MovesStart(CoreSession session)
+    {
+        _session = session;
+        Picker.Changed += SuggestName;
+    }
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -19,31 +22,7 @@ internal sealed class MovesStart(CoreSession session) : INotifyPropertyChanged
 
     // Nowy projekt
 
-    /// <summary>Szukany tekst w nazwach jednostek.</summary>
-    public string Text
-    {
-        get;
-        set
-        {
-            field = value;
-            Filter();
-        }
-    } = "";
-
-    public IReadOnlyList<TemplateRow> Units { get; private set; } = [];
-    public string UnitsText { get; private set; } = "";
-
-    public TemplateRow? Unit
-    {
-        get => _isFilling ? null : Units.FirstOrDefault(row => row.File.Path == _unit);
-        set
-        {
-            if (value is null || value.File.Path == _unit)
-                return;
-            _unit = value.File.Path;
-            SuggestName();
-        }
-    }
+    public UnitPicker Picker { get; } = new();
 
     public string Name
     {
@@ -55,8 +34,8 @@ internal sealed class MovesStart(CoreSession session) : INotifyPropertyChanged
         }
     } = "";
 
-    public string NameHint => Name.Trim().Length > 0 && !session.Moves.IsNameFree(Name) ? "Masz już projekt o tej nazwie." : "";
-    public bool CanCreate => Unit is not null && Name.Trim().Length > 0 && NameHint.Length == 0;
+    public string NameHint => Name.Trim().Length > 0 && !_session.Moves.IsNameFree(Name) ? "Masz już projekt o tej nazwie." : "";
+    public bool CanCreate => Picker.Unit is not null && Name.Trim().Length > 0 && NameHint.Length == 0;
 
     // Dotychczasowe projekty
 
@@ -78,28 +57,18 @@ internal sealed class MovesStart(CoreSession session) : INotifyPropertyChanged
 
     public void Show()
     {
-        Projects = [.. session.Moves.Items.Reverse().Select(project => new ProjectRow(project.Id, project.Name, Describe(project)))];
+        Projects = [.. _session.Moves.Items.Reverse().Select(project => new ProjectRow(project.Id, project.Name, Describe(project)))];
         Selected = null;
         SuggestName();
-    }
-
-    public void Follow(IResourceLibrary? library)
-    {
-        _library = library;
-        // Podczas odświeżania typy nie są jeszcze znane, więc lista zostaje.
-        if (library is null or { HasLinks: true } || _all.Length == 0)
-            _all = [.. (library?.Files ?? []).Where(file => file.ObjectType == "Character").Select(file => new TemplateRow(file, file.ShortName, file.Folder))
-                .OrderBy(row => row.Name, StringComparer.CurrentCultureIgnoreCase)];
-        Filter();
     }
 
     public void Create()
     {
         if (!CanCreate)
             return;
-        var name = Name;
+        var (name, path) = (Name, Picker.Unit!.File.Path);
         Name = _suggested = "";
-        Created?.Invoke(name, _unit!);
+        Created?.Invoke(name, path);
     }
 
     private static string Describe(MoveProject project)
@@ -110,24 +79,11 @@ internal sealed class MovesStart(CoreSession session) : INotifyPropertyChanged
         return $"{unit}, {(project.Edits.Moves.Count == 0 ? "bez zmian" : ResourceText.Count(project.Edits.Moves.Count, "zmieniony ruch", "zmienione ruchy", "zmienionych ruchów"))}{state}";
     }
 
-    private void Filter()
-    {
-        var words = Text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        // Lista gubi na stałe zaznaczenie, które dostała, zanim ma jego pozycję. Dlatego najpierw je oddaje, a dostaje na końcu.
-        _isFilling = true;
-        PropertyChanged?.Invoke(this, new(nameof(Unit)));
-        Units = [.. _all.Where(row => words.All(word => row.File.Path.Contains(word, StringComparison.OrdinalIgnoreCase)))];
-        PropertyChanged?.Invoke(this, new(nameof(Units)));
-        _isFilling = false;
-        UnitsText = Units.Count > 0 ? "" : _library is { HasLinks: true } ? "Brak jednostek o tej nazwie." : "Jednostki pojawią się, gdy skończy się odczyt powiązań między plikami.";
-        Notify();
-    }
-
     /// <summary>Podpowiada nazwę, o ile użytkownik nie wpisał własnej.</summary>
     private void SuggestName()
     {
-        if (_all.FirstOrDefault(row => row.File.Path == _unit) is { } unit && (Name.Trim().Length == 0 || Name == _suggested))
-            Name = _suggested = session.Moves.FindFreeName(unit.Name);
+        if (Picker.Chosen is { } unit && (Name.Trim().Length == 0 || Name == _suggested))
+            Name = _suggested = _session.Moves.FindFreeName(unit.Name);
         Notify();
     }
 

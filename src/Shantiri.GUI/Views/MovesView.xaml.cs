@@ -151,6 +151,16 @@ public partial class MovesView : UserControl, IResourceView, IPlaceView
         Model.Join(row);
     }
 
+    private void AddDonor(object sender, RoutedEventArgs e) => Model.AddDonor();
+
+    private void AddDonorClicked(object sender, MouseButtonEventArgs e)
+    {
+        if (IsOnItem(sender, e))
+            Model.AddDonor();
+    }
+
+    private void RemoveDonor(object sender, RoutedEventArgs e) => Model.RemoveDonor((DonorRow)((FrameworkElement)sender).DataContext);
+
     // Kółko nad zwiniętą listą ma przewijać panel, a nie po cichu zmieniać wybór.
     private void ScrollPage(object sender, MouseWheelEventArgs e)
     {

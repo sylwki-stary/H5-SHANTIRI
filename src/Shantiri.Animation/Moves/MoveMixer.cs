@@ -172,7 +172,7 @@ internal sealed class MoveMixer(MoveRig rig, Func<string, (string Name, Animatio
     }
 
     /// <summary>Poza między dwiema innymi. Broń, którą obie trzymają w tej samej dłoni, zostaje w niej przez całe przejście.</summary>
-    private BoneTransform[] Blend(BoneTransform[] first, BoneTransform[] second, float share)
+    public BoneTransform[] Blend(BoneTransform[] first, BoneTransform[] second, float share)
     {
         BoneTransform[] pose = [.. first.Zip(second).Select(pair => new BoneTransform(Vector3.Lerp(pair.First.Position, pair.Second.Position, share),
             Quaternion.Slerp(pair.First.Rotation, pair.Second.Rotation, share), Matrix4x4.Lerp(pair.First.Scale, pair.Second.Scale, share)))];
@@ -210,12 +210,50 @@ internal sealed class MoveMixer(MoveRig rig, Func<string, (string Name, Animatio
         }
     }
 
+    /// <summary>Ruch wraca do pozy, od której zaczął.</summary>
+    public static bool IsSame(BoneTransform[] first, BoneTransform[] last)
+    {
+        const float same = 0.94f; // cos połowy kąta, około 40°
+        return first.Zip(last).All(pair => Math.Abs(Quaternion.Dot(pair.First.Rotation, pair.Second.Rotation)) > same);
+    }
+
+    /// <summary>Cały ruch zaczyna od innego klipu. Dźwięk, efekt i widoczność siatek zostają własne, a klip gra tak szybko jak w swojej animacji.</summary>
+    /// <exception cref="InvalidDataException">Tylko jeden z ruchów przesuwa jednostkę.</exception>
+    public static AnimationContent Replace(AnimationContent own, AnimationContent other)
+    {
+        if (own.MovementSpeed == 0 != (other.MovementSpeed == 0))
+            throw new InvalidDataException("Marsz może zastąpić tylko inny marsz, bo gra przesuwa jednostkę z prędkością zapisaną przy ruchu.");
+        var rate = FindRate(other, own);
+        var duration = other.Clip.Duration / rate;
+        var known = other.Clip.Tracks.Select(track => track.Bone).ToHashSet();
+        float[] times = [.. Enumerable.Range(0, 31).Select(i => duration * i / 30)], sources = [.. times.Select(time => time / duration * own.Clip.Duration)];
+        return own with
+        {
+            MovementSpeed = other.MovementSpeed * rate,
+            Clip = other.Clip with
+            {
+                Name = own.Clip.Name,
+                Duration = duration,
+                TimeStep = other.Clip.TimeStep / rate,
+                Tracks =
+                [
+                    .. other.Clip.Tracks.Select(track => track with { Position = Pace(track.Position), Rotation = Pace(track.Rotation), Scale = Pace(track.Scale) }),
+                    .. own.Clip.Tracks.Where(track => !known.Contains(track.Bone)).Select(track => ClipWriter.CreateTrack(track.Bone, times, [.. sources.Select(time => BoneMotion.Sample(track, time, ClipAnimator.FindFrame(own.Clip, time)))])),
+                ],
+                Numbers = [.. own.Clip.Numbers.Select(track => track with { Curve = ClipWriter.CreateNumbers(track.Curve, own.Clip, times, sources) })],
+                Markers = [.. other.Clip.Markers.Select(marker => marker with { Time = marker.Time / rate })],
+            },
+        };
+
+        MotionCurve Pace(MotionCurve curve) => rate == 1 ? curve : curve with { Knots = [.. curve.Knots.Select(knot => knot / rate)] };
+    }
+
     // Klip może mieć w opisie własne tempo. W złożonym ruchu obowiązuje tempo podstawowego.
     private static float FindRate(AnimationContent content, AnimationContent original) => content.SpeedFactor > 0 && original.SpeedFactor > 0 ? content.SpeedFactor / original.SpeedFactor : 1;
 
     private static float FindPassage(float first, float second) => Math.Min(Passage, Math.Min(first, second) / 3);
 
-    private static float Smooth(float part) => Math.Clamp(part, 0, 1) is var place ? place * place * (3 - 2 * place) : 0;
+    public static float Smooth(float part) => Math.Clamp(part, 0, 1) is var place ? place * place * (3 - 2 * place) : 0;
 
     /// <summary>Znaczniki kawałka klipu, licząc od jego początku.</summary>
     private static IReadOnlyList<ClipMarker> FindMarkers(ClipContent clip, float from, float to, float scale) =>

@@ -97,6 +97,12 @@ internal sealed class MoveRig
     /// <summary>Kość niosąca całe ciało: główna albo jej bezpośrednia podrzędna.</summary>
     public bool IsCarrier(int bone) => Skeleton.Bones[bone].Parent is var parent && (parent < 0 || Skeleton.Bones[parent].Parent < 0);
 
+    /// <summary>Obrót kości w pozie, w której zapisano siatkę.</summary>
+    public Quaternion FindBind(int bone) => FindTurn(_bind[bone]);
+
+    /// <summary>Lewa strona modelu, który patrzy w stronę -Y, ma dodatnie X.</summary>
+    public bool IsLeft(int bone) => _bind[bone].Translation.X > 0;
+
     /// <summary>Kość można przesunąć: niesie ciało, jest bronią albo końcem ręki lub nogi.</summary>
     public bool CanMove(int bone) => Skeleton.Bones[bone].Parent >= 0 && !IsWeapon[bone] && IsCarrier(bone) || Weapons.Any(weapon => weapon.Bone == bone) || Hands.Concat(Feet).Any(limb => limb.End == bone);
 

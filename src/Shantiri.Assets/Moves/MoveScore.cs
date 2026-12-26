@@ -67,7 +67,7 @@ internal sealed class MoveScore
         if (!ChangesEffect)
             yield break;
         var target = $"{path}.(Effect).xdb";
-        files[target] = new EffectWriter(_clean, target).Write([.. _parts.Index().SelectMany(part => FindEffectParts(part.Item.Animation, part.Item.Effect, part.Index > 0))],
+        files[target] = new EffectWriter(_clean, target).Write([.. _parts.Index().Where(part => part.Item.Content.Effect is not null).SelectMany(part => FindEffectParts(part.Item.Animation, part.Item.Effect, part.Index > 0))],
             SceneReader.TryRead(() => _clean.ReadObject(_clean.ReadObject(_parts[0].Animation.Field)?.Find("Effect"))));
         yield return ("Effect", ObjectText.CreateLink("Effect", target, "Effect"));
     }

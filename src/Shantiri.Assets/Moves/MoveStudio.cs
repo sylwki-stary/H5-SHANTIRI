@@ -21,6 +21,7 @@ public sealed class MoveStudio(IMoveShaper shaper) : IMoveStudio
 
     private readonly ConditionalWeakTable<ResourceLibrary, ResourceLibrary> _originals = [];
     private readonly ConditionalWeakTable<MoveUnit, ConcurrentDictionary<string, AnimationContent>> _clips = [];
+    private readonly ConditionalWeakTable<ResourceLibrary, ConcurrentDictionary<string, MoveUnit>> _donors = [];
     private readonly ConditionalWeakTable<MoveUnit, Composed> _composed = [];
 
     /// <param name="Data">Plik z klipem.</param>
@@ -52,14 +53,22 @@ public sealed class MoveStudio(IMoveShaper shaper) : IMoveStudio
             : ObjectDesign.FindClips(source.FindAnimations(known, source.ReadObject(known)).Where(animation => animation is { IsEffect: false, Effect: null, Field: { Link.File: not null } or { Object.Id: not null } }));
     }
 
+    public MoveUnit OpenDonor(IResourceLibrary library, MoveUnit unit, string path)
+    {
+        var donor = OpenDonor(FindOriginal((ResourceLibrary)library), path);
+        // Zbyt różna budowa wychodzi dopiero przy przenoszeniu, więc jeden ruch przechodzi od razu.
+        ReadBorrowed((ResourceLibrary)library, unit, new(path, donor.Animations[0].Key));
+        return donor;
+    }
+
     public ShownMove Show(IResourceLibrary library, MoveUnit unit, ModelAnimation animation, MoveEdit edit)
     {
         var (source, content, _) = Create((ResourceLibrary)library, unit, animation, edit);
-        return new(source, content);
+        return new(source.Content, content) { Base = source.Base };
     }
 
     /// <summary>Składa ruch, zmienia go i układa na nowo dźwięk i efekt.</summary>
-    private (AnimationContent Source, AnimationContent Content, MoveScore Score) Create(ResourceLibrary game, MoveUnit unit, ModelAnimation animation, MoveEdit edit)
+    private (MixedMove Source, AnimationContent Content, MoveScore Score) Create(ResourceLibrary game, MoveUnit unit, ModelAnimation animation, MoveEdit edit)
     {
         if (!_composed.TryGetValue(unit, out var composed) || composed.Move != animation.Key || composed.Mix != edit.Mix)
         {
@@ -68,10 +77,12 @@ public sealed class MoveStudio(IMoveShaper shaper) : IMoveStudio
         }
         var source = composed.Result;
         var score = new MoveScore(FindOriginal(game), source, edit, Find);
-        return (source.Content, score.Put(shaper.Shape(unit.Model, animation.Name, source.Content, edit)), score);
+        return (source, score.Put(shaper.Shape(unit.Model, animation.Name, source.Content, edit)), score);
 
         (ModelAnimation Animation, AnimationContent Content) Find(string key)
         {
+            if (BorrowedMove.Parse(key) is { } borrowed)
+                return ReadBorrowed(game, unit, borrowed);
             var known = unit.Animations.FirstOrDefault(other => other.Key == key) ?? throw new InvalidDataException($"{animation.Name}: jednostka nie ma już ruchu, z którego jest złożony.");
             return (known, ReadOriginal(game, unit, known));
         }
@@ -148,6 +159,22 @@ public sealed class MoveStudio(IMoveShaper shaper) : IMoveStudio
 
     private AnimationContent ReadOriginal(ResourceLibrary game, MoveUnit unit, ModelAnimation animation) =>
         _clips.GetOrCreateValue(unit).GetOrAdd(animation.Key, _ => new AnimationReader(FindOriginal(game)).Read(animation));
+
+    /// <summary>Ruch innej jednostki, już na szkielecie tej. Dźwięk idzie razem z nim, a efekt nie, bo trzyma się kości tamtej jednostki.</summary>
+    private (ModelAnimation Animation, AnimationContent Content) ReadBorrowed(ResourceLibrary game, MoveUnit unit, BorrowedMove borrowed)
+    {
+        var donor = OpenDonor(FindOriginal(game), borrowed.Unit);
+        var animation = donor.Animations.FirstOrDefault(known => known.Key == borrowed.Key) ?? throw new InvalidDataException($"{donor.File.ShortName} nie ma już ruchu, który tu pożyczono.");
+        return (animation, _clips.GetOrCreateValue(unit).GetOrAdd(borrowed.ToString(), _ =>
+            shaper.Transfer(unit.Model, ReadStance(game, unit), donor.Model, ReadStance(game, donor), animation.Name, ReadOriginal(game, donor, animation)) with { Effect = null }));
+    }
+
+    private MoveUnit OpenDonor(ResourceLibrary clean, string path) => _donors.GetOrCreateValue(clean)
+        .GetOrAdd(path, _ => Open(clean, clean.GetFile(path) ?? throw new InvalidDataException($"Gra nie ma pliku {path}, od którego pochodzi pożyczony ruch.")));
+
+    /// <summary>Ruch, w którym jednostka czeka na polu bitwy. Bez niego musi wystarczyć pierwszy.</summary>
+    private AnimationContent ReadStance(ResourceLibrary game, MoveUnit unit) =>
+        ReadOriginal(game, unit, unit.Animations.FirstOrDefault(animation => animation.Name.Split(", ").Any(name => name.StartsWith("idle", StringComparison.OrdinalIgnoreCase))) ?? unit.Animations[0]);
 
     private List<ChangedClip> Shape(ResourceLibrary game, MoveUnit unit, UnitMoveEdits edits)
     {
